@@ -379,6 +379,10 @@ public final class StatsNetworking {
                 }
                 if (PlayerRegistryStore.setType(payload.uuid(), nextType)) {
                     syncPlayerAcrossAeObjectives(server, payload.uuid(), nextType);
+                    ScoreboardConfigStore.resyncSidebarObjective(
+                        server,
+                        server.getScoreboard().getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR)
+                    );
                     sendSnapshot(player, false, "Tipo actualizado a " + nextType.name() + ".", false);
                 } else {
                     sendSnapshot(player, false, "UUID no encontrada en el registro.", true);
@@ -426,7 +430,13 @@ public final class StatsNetworking {
             }
             case "delete_entry" -> {
                 switch (PlayerRegistryStore.deleteEntryAndFiles(server, payload.uuid())) {
-                    case OK -> sendSnapshot(player, false, "Registro y archivos eliminados: " + payload.uuid(), false);
+                    case OK -> {
+                        ScoreboardConfigStore.resyncSidebarObjective(
+                            server,
+                            server.getScoreboard().getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR)
+                        );
+                        sendSnapshot(player, false, "Registro y archivos eliminados: " + payload.uuid(), false);
+                    }
                     case ONLINE -> sendSnapshot(player, false, "No se puede borrar: el jugador/bot está conectado.", true);
                     case NOT_FOUND -> sendSnapshot(player, false, "UUID no encontrada en el registro.", true);
                     case IO_ERROR -> sendSnapshot(player, false, "Error de disco al borrar archivos.", true);
@@ -671,6 +681,7 @@ public final class StatsNetworking {
         String msg = filled > 0
             ? ("Scoreboard '" + objName + "' creada (" + filled + " entradas rellenadas).")
             : ("Scoreboard '" + objName + "' creada.");
+        ScoreboardConfigStore.resyncSidebarObjective(server, created);
         sendSnapshot(player, false, msg, false);
     }
 
@@ -1042,6 +1053,7 @@ public final class StatsNetworking {
         cfg.tracker = needsTracker ? nextCriterionRaw : "";
         cfg.area = area;
         ScoreboardConfigStore.put(nextName, cfg);
+        ScoreboardConfigStore.resyncSidebarObjective(server, finalObj);
 
         sendSnapshot(player, false, "Scoreboard '" + nextName + "' actualizada.", false);
     }
@@ -1718,6 +1730,10 @@ public final class StatsNetworking {
             return;
         }
         if (PlayerRegistryStore.setName(uuidStr, name)) {
+            ScoreboardConfigStore.resyncSidebarObjective(
+                server,
+                server.getScoreboard().getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR)
+            );
             sendSnapshot(requester, false, "Nombre asignado: " + name + " (" + uuidStr + ")", false);
         } else {
             sendSnapshot(requester, false, "No se pudo asignar el nombre.", true);

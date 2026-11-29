@@ -28,6 +28,7 @@
 		"StatHandlerMixin",
 		"BlockItemMixin",
 		"ScreenHandlerMixin",
+		"ServerScoreboardMixin",
 		"LithiumHopperHelperMixin"
 	],
 	"client": [

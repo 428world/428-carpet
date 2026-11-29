@@ -8,19 +8,24 @@ import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
+import net.minecraft.network.packet.s2c.play.ScoreboardScoreUpdateS2CPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.scoreboard.ScoreHolder;
 import net.minecraft.scoreboard.Scoreboard;
 import net.minecraft.scoreboard.ScoreboardDisplaySlot;
+import net.minecraft.scoreboard.ScoreboardEntry;
 import net.minecraft.scoreboard.ScoreboardObjective;
+import net.minecraft.scoreboard.ServerScoreboard;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.stat.Stat;
@@ -36,6 +41,7 @@ import smp.aeternum.carpet.AeternumCarpetSettings;
 public final class ScoreboardConfigStore {
     public static final String TRACKER_DIG_ALL = "aeternum:dig_all";
     public static final String TRACKER_PLACED_BLOCKS = "aeternum:placed_blocks";
+    public static final String SIDEBAR_TOTAL_HOLDER = "Total";
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     private static Path filePath;
@@ -309,6 +315,67 @@ public final class ScoreboardConfigStore {
             s = s.substring(1);
         }
         return s.replaceAll("\\s+", "");
+    }
+
+    public static boolean isOwnerIncluded(String objectiveName, String ownerName) {
+        ObjectiveConfig cfg = getOrDefault(objectiveName);
+        if (ownerName == null || ownerName.isBlank()) {
+            return cfg.totalUnknown;
+        }
+        EnumSet<PlayerRegistryStore.EntryType> types = EnumSet.noneOf(PlayerRegistryStore.EntryType.class);
+        for (PlayerRegistryStore.Entry entry : PlayerRegistryStore.getEntriesSnapshot().values()) {
+            if (entry.name != null && entry.name.equalsIgnoreCase(ownerName)) {
+                types.add(entry.type != null ? entry.type : PlayerRegistryStore.EntryType.UNKNOWN);
+            }
+        }
+        if (types.isEmpty()) {
+            return cfg.totalUnknown;
+        }
+        boolean hasHuman = types.contains(PlayerRegistryStore.EntryType.HUMAN);
+        boolean hasBot = types.contains(PlayerRegistryStore.EntryType.BOT);
+        if (hasHuman && hasBot) return cfg.totalHumans || cfg.totalBots;
+        if (hasHuman) return cfg.totalHumans;
+        if (hasBot) return cfg.totalBots;
+        return cfg.totalUnknown;
+    }
+
+    public static int computeSidebarTotal(Scoreboard scoreboard, ScoreboardObjective objective) {
+        if (scoreboard == null || objective == null) {
+            return 0;
+        }
+        long sum = 0L;
+        String objName = objective.getName();
+        for (ScoreboardEntry entry : scoreboard.getScoreboardEntries(objective)) {
+            if (isOwnerIncluded(objName, entry.owner())) {
+                sum += entry.value();
+            }
+        }
+        if (sum > Integer.MAX_VALUE) return Integer.MAX_VALUE;
+        if (sum < Integer.MIN_VALUE) return Integer.MIN_VALUE;
+        return (int) sum;
+    }
+
+    public static ScoreboardScoreUpdateS2CPacket createSidebarTotalPacket(Scoreboard scoreboard, ScoreboardObjective objective) {
+        int total = computeSidebarTotal(scoreboard, objective);
+        return new ScoreboardScoreUpdateS2CPacket(
+            SIDEBAR_TOTAL_HOLDER,
+            objective.getName(),
+            total,
+            Optional.of(Text.literal("Total").formatted(Formatting.GOLD)),
+            Optional.empty()
+        );
+    }
+
+    public static void resyncSidebarObjective(MinecraftServer server, ScoreboardObjective objective) {
+        if (server == null || objective == null) {
+            return;
+        }
+        ServerScoreboard sb = server.getScoreboard();
+        if (sb.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR) != objective) {
+            return;
+        }
+        sb.stopSyncing(objective);
+        sb.startSyncing(objective);
     }
 
     private static void save() {
