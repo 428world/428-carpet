@@ -1,5 +1,34 @@
 # Changelog · AeternumCarpet (1.21.6)
 
+## Versión 2.2.0
+
+### Sistema `/stats` y Scoreboards (`commandStats`)
+- **Sidebar vanilla filtrada y `Total` en vivo (`ServerScoreboardMixin`)**:
+  - La sidebar de Minecraft ahora respeta los toggles `Incluir: Humans / Bots / Unknown` de cada objetivo, ocultando de la vista las entradas excluidas sin borrar sus puntajes reales de `scoreboard.dat`.
+  - Cuando `Total: ON` está activo, inyecta y mantiene actualizada en tiempo real la entrada virtual **`Total`** en la sidebar vanilla, sin guardarse en disco ni sumarse a sí misma.
+  - Re-sincronización automática en vivo al crear/editar objetivos o al cambiar tipo, nombre o borrar entradas del registro.
+- **Nueva pestaña `Consulta`**:
+  - Buscador por nick que consulta en paralelo la UUID **Online (Mojang v4)** y calcula la **Offline (v3)** (`OfflinePlayer:<nick>`), cruzándolas contra `PlayerRegistryStore`.
+  - Si la UUID existe en el registro, muestra su estado actual y permite **Asignar** el nombre, **Borrar** registro y archivos (con doble confirmación) o abrir su **Detalle**.
+- **Múltiples display slots simultáneos**:
+  - Refactorizado el manejo de slots en Scoreboards (`SIDEBAR`, `LIST`, `BELOW_NAME`) para poder asignar varios slots a la vez desde la creación/edición en `/stats`, manteniendo retrocompatibilidad con clientes `2.1.0` (`slot` + `slots`).
+- **Nuevas métricas de ordenación en `Registro`**:
+  - Añadidos modos de ordenación por `Ender + Inv`, `Minados`, `Crafteados` y `Horas jugadas`.
+
+### Proyectos y Materiales (`commandProjects`)
+- **Nuevo motor `ProjectRuntime` y mejoras de rendimiento**:
+  - Representación particionada por chunks de los esquemáticos de proyectos para optimizar actualizaciones de bloques y escaneos.
+  - Tracking incremental de cambios de estado de bloque en `ServerWorldMixin` hacia `MaterialsStore`.
+  - Carga/guardado asíncrono (`MaterialsAsyncIO`) y optimización de red en `MaterialsNetworking` (`WireMaterialList`, `WireSubregion`) con soporte de subida asíncrona de proyectos.
+
+### Documentación y Compatibilidad
+- Añadidas imágenes de showcase, actualizado `README.md` y ampliada la documentación de features y comandos.
+- **Compatibilidad Server-Side (`2.2.0` en dedicado)**:
+  - **Clientes `2.1.0`:** compatibilidad completa con el servidor `2.2.0` (incluyendo sidebar filtrada + `Total` y creación/edición de slots). Solo requieren actualizar a `2.2.0` si quieren la nueva pestaña `Consulta`, asignar múltiples slots a la vez desde la UI o los nuevos modos de ordenación en `Registro`.
+  - **Clientes `2.0.0` / Vanilla:** disfrutan de todas las mejoras server-side (sidebar filtrada + `Total`, `/stats scoreboard`, reglas, `/waypoints`, optimizaciones de `ProjectRuntime`). Los clientes `2.0.0` mantienen el bloqueo de `ProtocolHandshake v2` para abrir la UI de `/stats` y `/projects`.
+
+---
+
 ## Versión 2.1.0
 
 ### Sistema `/stats` y Scoreboards (`commandStats`)

@@ -72,7 +72,7 @@ public final class MaterialsNetworking {
 			ServerPlayerEntity player = c.player();
 			player.closeHandledScreen();
 			player.sendMessage(
-				Text.literal("[Proyectos] Necesitas actualizar AeternumCarpet a 2.1.0 para subir proyectos (disponible en " + ProtocolHandshake.UPDATE_LOCATION + ").")
+				Text.literal("[Proyectos] Necesitas actualizar AeternumCarpet a 2.2.0 para subir proyectos (disponible en " + ProtocolHandshake.UPDATE_LOCATION + ").")
 					.formatted(Formatting.YELLOW),
 				false
 			);
@@ -133,7 +133,7 @@ public final class MaterialsNetworking {
 			if (!ProtocolHandshake.hasVersion(player, 2)) {
 				player.closeHandledScreen();
 				player.sendMessage(
-					Text.literal("[Proyectos] Necesitas actualizar AeternumCarpet a 2.1.0 para descargar/cargar proyectos en Litematica (está en el canal de " + ProtocolHandshake.UPDATE_LOCATION + ").")
+					Text.literal("[Proyectos] Necesitas actualizar AeternumCarpet a 2.2.0 para descargar/cargar proyectos en Litematica (está en el canal de " + ProtocolHandshake.UPDATE_LOCATION + ").")
 						.formatted(Formatting.YELLOW),
 					false
 				);

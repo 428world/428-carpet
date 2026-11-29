@@ -123,7 +123,7 @@ public final class StatsNetworking {
         if (!ProtocolHandshake.hasVersion(player, 2)) {
             if (openScreen) {
                 player.sendMessage(
-                    Text.literal("[Stats] Necesitas actualizar AeternumCarpet a 2.1.0 para abrir la interfaz de /stats (está en el canal de " + ProtocolHandshake.UPDATE_LOCATION + ").")
+                    Text.literal("[Stats] Necesitas actualizar AeternumCarpet a 2.2.0 para abrir la interfaz de /stats (está en el canal de " + ProtocolHandshake.UPDATE_LOCATION + ").")
                         .formatted(Formatting.YELLOW),
                     false
                 );
@@ -217,6 +217,7 @@ public final class StatsNetworking {
             if (obj == listObj) slots.add("LIST");
             if (obj == belowObj) slots.add("BELOW_NAME");
             snap.slots = slots;
+            snap.slot = slots.isEmpty() ? "" : slots.get(0);
             snap.entryCount = sb.getScoreboardEntries(obj).size();
             ObjectiveConfig cfg = ScoreboardConfigStore.getOrDefault(obj.getName());
             if (cfg.tracker != null && !cfg.tracker.isEmpty()) {
@@ -657,7 +658,7 @@ public final class StatsNetworking {
             false,
             null
         );
-        applyObjectiveSlots(sb, created, req.slots);
+        applyObjectiveSlots(sb, created, resolveRequestedSlots(req.slots, req.slot));
 
         ObjectiveConfig cfg = new ObjectiveConfig();
         cfg.totalEnabled = req.totalEnabled;
@@ -1041,7 +1042,7 @@ public final class StatsNetworking {
             finalObj.setDisplayName(MotdMarkup.parse(disp));
         }
 
-        applyObjectiveSlots(sb, finalObj, req.slots);
+        applyObjectiveSlots(sb, finalObj, resolveRequestedSlots(req.slots, req.slot));
 
         ObjectiveConfig cfg = new ObjectiveConfig();
         cfg.totalEnabled = req.totalEnabled;
@@ -1126,6 +1127,16 @@ public final class StatsNetworking {
         return new AreaRegion();
     }
 
+    private static List<String> resolveRequestedSlots(List<String> slots, String legacySlot) {
+        if (slots != null) {
+            return slots;
+        }
+        if (legacySlot != null && !legacySlot.isEmpty()) {
+            return List.of(legacySlot);
+        }
+        return List.of();
+    }
+
     private static void applyObjectiveSlots(Scoreboard sb, ScoreboardObjective target, List<String> slotNames) {
         EnumSet<ScoreboardDisplaySlot> desired = EnumSet.noneOf(ScoreboardDisplaySlot.class);
         if (slotNames != null) {
@@ -1163,7 +1174,8 @@ public final class StatsNetworking {
         public String displayName = "";
         public String criterion = "dummy";
         public boolean fillFromStats;
-        public List<String> slots = List.of();
+        public List<String> slots;
+        public String slot;
         public String chatAlias = "";
         public boolean totalEnabled;
         public boolean totalHumans = true;
@@ -1182,7 +1194,8 @@ public final class StatsNetworking {
         public String name = "";
         public String criterion = "dummy";
         public String displayName = "";
-        public List<String> slots = List.of();
+        public List<String> slots;
+        public String slot;
         public String chatAlias = "";
         public boolean totalEnabled;
         public boolean totalHumans = true;
@@ -1225,6 +1238,7 @@ public final class StatsNetworking {
         public String displayName = "";
         public String displayNameMarkup = "";
         public String criterion = "dummy";
+        public String slot = "";
         public List<String> slots = List.of();
         public int entryCount;
         public String chatAlias = "";

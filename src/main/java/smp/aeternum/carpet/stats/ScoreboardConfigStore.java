@@ -17,6 +17,8 @@ import java.util.Optional;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
+import net.minecraft.network.packet.Packet;
+import net.minecraft.network.packet.s2c.play.ScoreboardScoreResetS2CPacket;
 import net.minecraft.network.packet.s2c.play.ScoreboardScoreUpdateS2CPacket;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.tag.ItemTags;
@@ -361,7 +363,7 @@ public final class ScoreboardConfigStore {
             SIDEBAR_TOTAL_HOLDER,
             objective.getName(),
             total,
-            Optional.of(Text.literal("Total").formatted(Formatting.GOLD)),
+            Optional.empty(),
             Optional.empty()
         );
     }
@@ -374,8 +376,33 @@ public final class ScoreboardConfigStore {
         if (sb.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR) != objective) {
             return;
         }
-        sb.stopSyncing(objective);
-        sb.startSyncing(objective);
+        for (Packet<?> pkt : buildSidebarScoreSyncPackets(sb, objective)) {
+            server.getPlayerManager().sendToAll(pkt);
+        }
+    }
+
+    private static List<Packet<?>> buildSidebarScoreSyncPackets(ServerScoreboard sb, ScoreboardObjective objective) {
+        List<Packet<?>> packets = new ArrayList<>();
+        String objName = objective.getName();
+        for (ScoreboardEntry entry : sb.getScoreboardEntries(objective)) {
+            if (isOwnerIncluded(objName, entry.owner())) {
+                packets.add(new ScoreboardScoreUpdateS2CPacket(
+                    entry.owner(),
+                    objName,
+                    entry.value(),
+                    Optional.ofNullable(entry.display()),
+                    Optional.ofNullable(entry.numberFormatOverride())
+                ));
+            } else {
+                packets.add(new ScoreboardScoreResetS2CPacket(entry.owner(), objName));
+            }
+        }
+        if (getOrDefault(objName).totalEnabled) {
+            packets.add(createSidebarTotalPacket(sb, objective));
+        } else {
+            packets.add(new ScoreboardScoreResetS2CPacket(SIDEBAR_TOTAL_HOLDER, objName));
+        }
+        return packets;
     }
 
     private static void save() {
