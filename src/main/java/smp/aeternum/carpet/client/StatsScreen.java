@@ -41,6 +41,8 @@ import smp.aeternum.carpet.network.StatsNetworking.EditObjectiveRequest;
 import smp.aeternum.carpet.network.StatsNetworking.ItemSlotSnapshot;
 import smp.aeternum.carpet.network.StatsNetworking.AccountSideSnapshot;
 import smp.aeternum.carpet.network.StatsNetworking.MigrationCheckResult;
+import smp.aeternum.carpet.network.StatsNetworking.NameLookupResult;
+import smp.aeternum.carpet.network.StatsNetworking.NameLookupSide;
 import smp.aeternum.carpet.network.StatsNetworking.PlayerDetailSnapshot;
 import smp.aeternum.carpet.network.StatsNetworking.PlayerStatSnapshot;
 import smp.aeternum.carpet.network.StatsNetworking.RegistryEntrySnapshot;
@@ -79,6 +81,7 @@ public final class StatsScreen extends UiScreen {
         REGISTRY,
         SCOREBOARDS,
         UNEXPECTED,
+        LOOKUP,
         GUIDE
     }
 
@@ -190,6 +193,12 @@ public final class StatsScreen extends UiScreen {
     private String migrateTargetNameInput = "";
     private MigrationCheckResult migrationCheck;
     private boolean migrationChecking;
+    private UiTextField lookupQueryField;
+    private String lookupQueryInput = "";
+    private boolean lookupQueryInFlight;
+    private NameLookupResult lookupQueryResult;
+    private String armedLookupDeleteUuid;
+    private long armedLookupDeleteUntilMs;
     private String migrateDataChoice = "KEEP_A";
     private String migrateStatsChoice = "MERGE";
     private String migrateAdvChoice = "MERGE";
@@ -272,6 +281,13 @@ public final class StatsScreen extends UiScreen {
         }
         if (activeTab == Tab.SCOREBOARDS && selectedObjectiveName != null && !selectedObjectiveName.equals(loadedObjectiveName)) {
             requestSelectedObjectiveDetail();
+        }
+        if (lookupQueryResult != null) {
+            syncLookupSideWithRegistry(lookupQueryResult.online);
+            syncLookupSideWithRegistry(lookupQueryResult.offline);
+            if (activeTab == Tab.LOOKUP) {
+                init();
+            }
         }
     }
 
@@ -722,6 +738,8 @@ public final class StatsScreen extends UiScreen {
                 ClientPlayNetworking.send(new StatsRegistryActionPayload("rescan", "", ""));
             });
             addDrawableChild(rescanButton);
+        } else if (activeTab == Tab.LOOKUP) {
+            initLookupTabWidgets(contentTop);
         }
     }
 
@@ -818,6 +836,12 @@ public final class StatsScreen extends UiScreen {
         if (armedObjectiveDelete != null && System.currentTimeMillis() > armedObjectiveDeleteUntilMs) {
             armedObjectiveDelete = null;
         }
+        if (armedLookupDeleteUuid != null && System.currentTimeMillis() > armedLookupDeleteUntilMs) {
+            armedLookupDeleteUuid = null;
+            if (activeTab == Tab.LOOKUP) {
+                init();
+            }
+        }
         renderBackground(c, mx, my, delta);
 
         long anomalyCount = entries.stream().filter(e -> e.anomaly).count();
@@ -836,6 +860,8 @@ public final class StatsScreen extends UiScreen {
             renderRegistryTab(c, mx, my, delta);
         } else if (activeTab == Tab.SCOREBOARDS) {
             renderScoreboardsTab(c, mx, my, delta);
+        } else if (activeTab == Tab.LOOKUP) {
+            renderLookupTab(c, mx, my);
         } else {
             renderUnexpectedTab(c, mx, my, delta);
         }
@@ -869,6 +895,7 @@ public final class StatsScreen extends UiScreen {
                 case REGISTRY -> "Click en el tipo para rotar: UNKNOWN \u2192 HUMAN \u2192 BOT";
                 case SCOREBOARDS -> "Datos de scoreboard.dat  ·  Shift + 2 clics en × para borrar objetivo";
                 case UNEXPECTED -> "Archivos fuera de formato <uuid>.dat / <uuid>.json";
+                case LOOKUP -> "Consulta UUID Online (v4) y Offline (v3) por nick para asignar o borrar en el registro";
             };
             c.drawText(textRenderer, hint, panelX + 14, footerY + 14, AeternumTheme.TEXT_MUTED, false);
         }
@@ -1000,6 +1027,7 @@ public final class StatsScreen extends UiScreen {
         x += drawTabButton(c, x, ty + 3, "Scoreboards (" + scoreboards.size() + ")", activeTab == Tab.SCOREBOARDS, false, mx, my) + 6;
         String unexpLabel = "Archivos raros (" + unexpectedFiles.size() + ")";
         x += drawTabButton(c, x, ty + 3, unexpLabel, activeTab == Tab.UNEXPECTED, !unexpectedFiles.isEmpty(), mx, my) + 6;
+        x += drawTabButton(c, x, ty + 3, "Consulta", activeTab == Tab.LOOKUP, false, mx, my) + 6;
         drawTabButton(c, x, ty + 3, "Guía", activeTab == Tab.GUIDE, false, mx, my);
     }
 
@@ -2707,7 +2735,17 @@ public final class StatsScreen extends UiScreen {
                 }
                 return true;
             }
-            int guideX = unexpX + unexpW + 6;
+            int lookupX = unexpX + unexpW + 6;
+            int lookupW = textRenderer.getWidth("Consulta") + 18;
+            if (mx >= lookupX && mx < lookupX + lookupW && my >= tabY && my < tabY + 18) {
+                if (activeTab != Tab.LOOKUP) {
+                    activeTab = Tab.LOOKUP;
+                    listScroll = targetListScroll = 0;
+                    init();
+                }
+                return true;
+            }
+            int guideX = lookupX + lookupW + 6;
             int guideW = textRenderer.getWidth("Guía") + 18;
             if (mx >= guideX && mx < guideX + guideW && my >= tabY && my < tabY + 18) {
                 if (activeTab != Tab.GUIDE) {
@@ -3148,6 +3186,12 @@ public final class StatsScreen extends UiScreen {
                 return true;
             }
         }
+        if (activeTab == Tab.LOOKUP && lookupQueryField != null && lookupQueryField.isFocused()) {
+            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+                triggerNameLookup();
+                return true;
+            }
+        }
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
@@ -3190,6 +3234,23 @@ public final class StatsScreen extends UiScreen {
     };
 
     public void acceptPlayerDetail(String uuid, String json) {
+        if ("__name_lookup__".equals(uuid)) {
+            try {
+                NameLookupResult res = GSON.fromJson(json, NameLookupResult.class);
+                this.lookupQueryResult = res;
+                this.lookupQueryInFlight = false;
+                if (res != null) {
+                    syncLookupSideWithRegistry(res.online);
+                    syncLookupSideWithRegistry(res.offline);
+                }
+                if (activeTab == Tab.LOOKUP) {
+                    init();
+                }
+            } catch (Exception ignored) {
+                this.lookupQueryInFlight = false;
+            }
+            return;
+        }
         if (uuid != null && uuid.startsWith("__migrate_check__:")) {
             String targetUuid = uuid.substring("__migrate_check__:".length());
             if (!targetUuid.equals(inspectingPlayerUuid)) return;
@@ -3601,6 +3662,192 @@ public final class StatsScreen extends UiScreen {
             c.drawText(textRenderer, "Tip: ambos tienen ítems; si quieres rescatar de los dos, usa antes 'Abrir editor inv.'",
                 contentX + 160, optStartY + 76, 0xFFE5C46B, false);
         }
+    }
+
+    private void drawLookupSideCard(DrawContext c, int x, int y, int w, int h, String heading, NameLookupSide side, boolean offlineCaseNote) {
+        boolean found = side != null && side.found && side.account != null;
+        boolean inRegistry = found && side.inRegistry;
+        int bg = inRegistry ? 0xFF16241C : AeternumTheme.CARD_BG;
+        int border = inRegistry ? 0xFF43A06A : (found ? AeternumTheme.BORDER_SUBTLE : 0xFF5A2A2A);
+        AeternumTheme.drawCard(c, x, y, w, h, bg, border);
+
+        c.drawTextWithShadow(textRenderer, heading, x + 10, y + 8, AeternumTheme.TEXT_PRIMARY);
+        if (side == null) {
+            return;
+        }
+        if (!found) {
+            String err = side.error != null && !side.error.isBlank() ? side.error : "Sin resultados.";
+            c.drawText(textRenderer, AeternumTheme.ellipsize(textRenderer, err, w - 20), x + 10, y + 26, 0xFFF29A9A, false);
+            return;
+        }
+
+        AccountSideSnapshot acc = side.account;
+        String statusText = inRegistry ? "ENCONTRADO EN EL REGISTRO" : "No existe en el registro";
+        int statusCol = inRegistry ? 0xFF8BE0B2 : AeternumTheme.TEXT_MUTED;
+        c.drawTextWithShadow(textRenderer, statusText, x + 10, y + 22, statusCol);
+
+        c.drawText(textRenderer, AeternumTheme.ellipsize(textRenderer, "UUID: " + acc.uuid, w - 20),
+            x + 10, y + 36, AeternumTheme.TEXT_SECONDARY, false);
+
+        String targetAssign = (side.canonicalName != null && !side.canonicalName.isBlank())
+            ? side.canonicalName
+            : (lookupQueryResult != null ? lookupQueryResult.queryName : "");
+        c.drawText(textRenderer, AeternumTheme.ellipsize(textRenderer, "Nick: " + targetAssign, w - 20),
+            x + 10, y + 48, AeternumTheme.TEXT_PRIMARY, false);
+
+        if (inRegistry) {
+            RegistryEntrySnapshot reg = entriesByUuid.get(acc.uuid);
+            String currentName = (reg != null && reg.name != null && !reg.name.isBlank()) ? reg.name : "(sin nick)";
+            String typeTxt = reg != null && reg.type != null ? reg.type : acc.type;
+            c.drawText(textRenderer, AeternumTheme.ellipsize(textRenderer, "Actual: " + currentName + "  [" + typeTxt + "]", w - 20),
+                x + 10, y + 60, AeternumTheme.ACCENT_GOLD, false);
+
+            int bx = x + 10;
+            int by = y + 74;
+            bx += drawPresenceBadge(c, bx, by, "data", acc.hasData) + 4;
+            bx += drawPresenceBadge(c, bx, by, "stats", acc.hasStats) + 4;
+            drawPresenceBadge(c, bx, by, "adv", acc.hasAdv);
+
+            String extra = "Inv: " + acc.invSlots + "  ·  Ender: " + acc.enderSlots + (acc.online ? "  ·  ONLINE" : "");
+            c.drawText(textRenderer, AeternumTheme.ellipsize(textRenderer, extra, w - 20),
+                x + 10, y + 92, acc.online ? 0xFF8BE0B2 : AeternumTheme.TEXT_MUTED, false);
+        } else {
+            String note = offlineCaseNote
+                ? "Calculada con OfflinePlayer:<nick> (sensible a mayúsculas)."
+                : "La cuenta existe en Mojang, pero no tiene entrada en el registro.";
+            c.drawText(textRenderer, AeternumTheme.ellipsize(textRenderer, note, w - 20),
+                x + 10, y + 64, AeternumTheme.TEXT_MUTED, false);
+        }
+    }
+
+    private void initLookupTabWidgets(int contentTop) {
+        int areaX = panelX + 12;
+        int areaW = panelW - 24;
+        int btnW = 98;
+        int fieldW = Math.max(140, areaW - btnW - 8);
+        lookupQueryField = new UiTextField(textRenderer, areaX, contentTop + 8, fieldW, 20, "Escribe un nick (1-16 caracteres)…");
+        lookupQueryField.setMaxLength(16);
+        lookupQueryField.setText(lookupQueryInput);
+        lookupQueryField.setChangedListener(s -> lookupQueryInput = s);
+        addDrawableChild(lookupQueryField);
+
+        UiButton searchBtn = UiButton.primary(areaX + areaW - btnW, contentTop + 8, btnW, 20,
+            lookupQueryInFlight ? "…" : "Consultar", b -> triggerNameLookup());
+        searchBtn.active = !lookupQueryInFlight;
+        addDrawableChild(searchBtn);
+
+        if (lookupQueryInFlight || lookupQueryResult == null) {
+            return;
+        }
+
+        int cardGap = 10;
+        int cardW = (areaW - cardGap) / 2;
+        int cardY = contentTop + 42;
+        int cardH = 148;
+
+        addLookupSideButtons(areaX, cardY, cardW, cardH, lookupQueryResult.online);
+        addLookupSideButtons(areaX + cardW + cardGap, cardY, cardW, cardH, lookupQueryResult.offline);
+    }
+
+    private void addLookupSideButtons(int cardX, int cardY, int cardW, int cardH, NameLookupSide side) {
+        if (side == null || !side.found || side.account == null || !side.inRegistry) {
+            return;
+        }
+        String uuid = side.account.uuid;
+        RegistryEntrySnapshot entry = entriesByUuid.get(uuid);
+        String assignName = (side.canonicalName != null && !side.canonicalName.isBlank())
+            ? side.canonicalName
+            : (lookupQueryResult != null ? lookupQueryResult.queryName : "");
+        boolean alreadySameName = entry != null && assignName.equals(entry.name);
+
+        int btnY = cardY + cardH - 28;
+        int gap = 4;
+        int btnW = Math.max(52, (cardW - 20 - gap * 2) / 3);
+
+        UiButton assignBtn = UiButton.primary(cardX + 10, btnY, btnW, 18,
+            alreadySameName ? "Asignado" : "Asignar", b -> {
+                if (assignName.isBlank()) return;
+                statusMessage = "Asignando nombre '" + assignName + "'…";
+                statusError = false;
+                ClientPlayNetworking.send(new StatsRegistryActionPayload("assign_entry_name", uuid, assignName));
+            });
+        assignBtn.active = !alreadySameName && !assignName.isBlank();
+        addDrawableChild(assignBtn);
+
+        boolean armed = uuid.equals(armedLookupDeleteUuid);
+        UiButton deleteBtn = UiButton.danger(cardX + 10 + btnW + gap, btnY, btnW, 18,
+            armed ? "¿Borrar?" : "Borrar", b -> {
+                if (side.account.online) return;
+                if (!uuid.equals(armedLookupDeleteUuid)) {
+                    armedLookupDeleteUuid = uuid;
+                    armedLookupDeleteUntilMs = System.currentTimeMillis() + 4000L;
+                    init();
+                    return;
+                }
+                armedLookupDeleteUuid = null;
+                statusMessage = "Borrando entrada " + uuid + "…";
+                statusError = false;
+                ClientPlayNetworking.send(new StatsRegistryActionPayload("delete_entry", uuid, ""));
+            });
+        deleteBtn.active = !side.account.online;
+        addDrawableChild(deleteBtn);
+
+        UiButton detailBtn = UiButton.secondary(cardX + 10 + (btnW + gap) * 2, btnY, btnW, 18,
+            "Detalle", b -> {
+                if (entry == null) return;
+                activeTab = Tab.REGISTRY;
+                openPlayerDetail(entry);
+            });
+        detailBtn.active = entry != null;
+        addDrawableChild(detailBtn);
+    }
+
+    private void triggerNameLookup() {
+        if (lookupQueryInFlight) return;
+        String name = lookupQueryField != null ? lookupQueryField.getText().trim() : lookupQueryInput.trim();
+        if (name.isEmpty() || name.length() > 16) {
+            statusMessage = "Ingresa un nombre válido (1-16 caracteres).";
+            statusError = true;
+            return;
+        }
+        lookupQueryInput = name;
+        lookupQueryInFlight = true;
+        armedLookupDeleteUuid = null;
+        statusMessage = "Consultando UUID Online y Offline para '" + name + "'…";
+        statusError = false;
+        ClientPlayNetworking.send(new StatsRegistryActionPayload("lookup_name_uuids", "", name));
+        init();
+    }
+
+    private void syncLookupSideWithRegistry(NameLookupSide side) {
+        if (side == null || side.account == null || side.account.uuid == null) return;
+        side.inRegistry = entriesByUuid.containsKey(side.account.uuid);
+    }
+
+    private void renderLookupTab(DrawContext c, int mx, int my) {
+        int areaX = panelX + 12;
+        int areaW = panelW - 24;
+        int contentTop = tabBarY() + TAB_BAR_H;
+        int cardY = contentTop + 42;
+
+        if (lookupQueryInFlight) {
+            c.drawTextWithShadow(textRenderer, "Consultando Mojang (v4) y calculando Offline (v3)…",
+                areaX, cardY + 6, AeternumTheme.TEXT_SECONDARY);
+            return;
+        }
+        if (lookupQueryResult == null) {
+            c.drawText(textRenderer, "Escribe un nick y pulsa Consultar para comprobar si su UUID Online (v4) u Offline (v3) está en el registro.",
+                areaX, cardY + 6, AeternumTheme.TEXT_SECONDARY, false);
+            c.drawText(textRenderer, "Nota: Offline (v3) distingue mayúsculas y minúsculas (OfflinePlayer:<nick>).",
+                areaX, cardY + 20, AeternumTheme.TEXT_MUTED, false);
+            return;
+        }
+
+        int cardGap = 10;
+        int cardW = (areaW - cardGap) / 2;
+        int cardH = 148;
+        drawLookupSideCard(c, areaX, cardY, cardW, cardH, "Online \u00B7 Mojang (v4)", lookupQueryResult.online, false);
+        drawLookupSideCard(c, areaX + cardW + cardGap, cardY, cardW, cardH, "Offline \u00B7 No Premium (v3)", lookupQueryResult.offline, true);
     }
 
     private void drawMigrateSideCard(DrawContext c, int x, int y, int w, int h, String heading, AccountSideSnapshot side) {

@@ -367,6 +367,8 @@ public final class StatsNetworking {
             case "tp_player_last_pos" -> teleportToLastPosition(server, player, payload.uuid());
             case "check_migration" -> handleCheckMigration(server, player, payload.uuid(), payload.value());
             case "execute_migration" -> handleExecuteMigration(server, player, payload.uuid(), payload.value());
+            case "lookup_name_uuids" -> handleLookupNameUuids(server, player, payload.value());
+            case "assign_entry_name" -> handleAssignEntryName(server, player, payload.uuid(), payload.value());
             case "set_type" -> {
                 EntryType nextType;
                 try {
@@ -1626,6 +1628,100 @@ public final class StatsNetworking {
         result.ok = false;
         result.error = error;
         ServerPlayNetworking.send(requester, new PlayerDetailPayload("__migrate_check__:" + srcUuidStr, GSON.toJson(result)));
+    }
+
+    public static final class NameLookupSide {
+        public boolean found;
+        public boolean inRegistry;
+        public String error = "";
+        public String canonicalName = "";
+        public AccountSideSnapshot account;
+    }
+
+    public static final class NameLookupResult {
+        public String queryName = "";
+        public NameLookupSide online = new NameLookupSide();
+        public NameLookupSide offline = new NameLookupSide();
+    }
+
+    private static void handleLookupNameUuids(MinecraftServer server, ServerPlayerEntity requester, String rawName) {
+        String name = rawName != null ? rawName.trim() : "";
+        if (name.isEmpty() || name.length() > 16) {
+            sendSnapshot(requester, false, "Ingresa un nombre válido (1-16 caracteres).", true);
+            return;
+        }
+
+        NameLookupResult result = new NameLookupResult();
+        result.queryName = name;
+
+        UUID offlineUuid = UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
+        String offlineUuidStr = offlineUuid.toString();
+        result.offline.found = true;
+        result.offline.canonicalName = name;
+        result.offline.inRegistry = PlayerRegistryStore.getEntriesSnapshot().containsKey(offlineUuidStr);
+        result.offline.account = inspectAccountSide(server, offlineUuidStr, name);
+
+        String encoded = URLEncoder.encode(name, StandardCharsets.UTF_8);
+        HttpRequest request = HttpRequest.newBuilder()
+            .uri(URI.create("https://api.mojang.com/users/profiles/minecraft/" + encoded))
+            .timeout(Duration.ofSeconds(6))
+            .GET()
+            .build();
+
+        HTTP_CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+            .whenComplete((response, throwable) -> server.execute(() -> {
+                if (requester.isDisconnected()) return;
+                if (throwable != null) {
+                    result.online.found = false;
+                    result.online.error = "Error consultando Mojang: " + throwable.getMessage();
+                } else {
+                    int code = response.statusCode();
+                    if (code == 204 || code == 404) {
+                        result.online.found = false;
+                        result.online.error = "No existe cuenta Mojang (Premium) con el nombre '" + name + "'.";
+                    } else if (code != 200) {
+                        result.online.found = false;
+                        result.online.error = "Mojang respondió HTTP " + code + ".";
+                    } else {
+                        try {
+                            JsonObject obj = GSON.fromJson(response.body(), JsonObject.class);
+                            String rawId = obj != null && obj.has("id") ? obj.get("id").getAsString() : "";
+                            String canonicalName = obj != null && obj.has("name") ? obj.get("name").getAsString() : name;
+                            String formattedUuid = formatCompactUuid(rawId);
+                            if (formattedUuid == null) {
+                                result.online.found = false;
+                                result.online.error = "Mojang devolvió una UUID inválida.";
+                            } else {
+                                result.online.found = true;
+                                result.online.canonicalName = canonicalName;
+                                result.online.inRegistry = PlayerRegistryStore.getEntriesSnapshot().containsKey(formattedUuid);
+                                result.online.account = inspectAccountSide(server, formattedUuid, canonicalName);
+                            }
+                        } catch (Exception ex) {
+                            result.online.found = false;
+                            result.online.error = "Error leyendo respuesta de Mojang.";
+                        }
+                    }
+                }
+                ServerPlayNetworking.send(requester, new PlayerDetailPayload("__name_lookup__", GSON.toJson(result)));
+            }));
+    }
+
+    private static void handleAssignEntryName(MinecraftServer server, ServerPlayerEntity requester, String uuidStr, String rawName) {
+        String name = rawName != null ? rawName.trim() : "";
+        if (name.isEmpty() || name.length() > 16) {
+            sendSnapshot(requester, false, "Nombre inválido (1-16 caracteres).", true);
+            return;
+        }
+        if (uuidStr == null || !PlayerRegistryStore.getEntriesSnapshot().containsKey(uuidStr)) {
+            sendSnapshot(requester, false, "UUID no encontrada en el registro.", true);
+            return;
+        }
+        if (PlayerRegistryStore.setName(uuidStr, name)) {
+            sendSnapshot(requester, false, "Nombre asignado: " + name + " (" + uuidStr + ")", false);
+        } else {
+            sendSnapshot(requester, false, "No se pudo asignar el nombre.", true);
+        }
     }
 
     private static AccountSideSnapshot inspectAccountSide(MinecraftServer server, String uuidStr, String fallbackName) {
