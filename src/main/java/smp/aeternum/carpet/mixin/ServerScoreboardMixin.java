@@ -7,7 +7,6 @@ import java.util.Set;
 import net.minecraft.network.packet.Packet;
 import net.minecraft.network.packet.s2c.play.ScoreboardDisplayS2CPacket;
 import net.minecraft.network.packet.s2c.play.ScoreboardObjectiveUpdateS2CPacket;
-import net.minecraft.network.packet.s2c.play.ScoreboardScoreResetS2CPacket;
 import net.minecraft.network.packet.s2c.play.ScoreboardScoreUpdateS2CPacket;
 import net.minecraft.scoreboard.ScoreHolder;
 import net.minecraft.scoreboard.ScoreboardDisplaySlot;
@@ -27,6 +26,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import smp.aeternum.carpet.stats.ScoreboardConfigStore;
+import smp.aeternum.carpet.stats.ScoreboardConfigStore.ObjectiveConfig;
 
 @Mixin(value = ServerScoreboard.class, priority = 900)
 public abstract class ServerScoreboardMixin {
@@ -54,9 +54,10 @@ public abstract class ServerScoreboardMixin {
         }
         ServerScoreboard self = (ServerScoreboard) (Object) this;
         String objName = objective.getName();
+        ObjectiveConfig cfg = ScoreboardConfigStore.getOrDefault(objName);
         List<Packet<?>> packets = Lists.newArrayList();
         packets.add(new ScoreboardObjectiveUpdateS2CPacket(objective, ScoreboardObjectiveUpdateS2CPacket.ADD_MODE));
-        if (ScoreboardConfigStore.getOrDefault(objName).totalEnabled) {
+        if (cfg.totalEnabled) {
             packets.add(ScoreboardConfigStore.createSidebarTotalPacket(self, objective));
         }
         for (ScoreboardDisplaySlot slot : ScoreboardDisplaySlot.values()) {
@@ -65,7 +66,7 @@ public abstract class ServerScoreboardMixin {
             }
         }
         for (ScoreboardEntry entry : self.getScoreboardEntries(objective)) {
-            if (ScoreboardConfigStore.isOwnerIncluded(objName, entry.owner())) {
+            if (ScoreboardConfigStore.isOwnerIncluded(cfg, entry.owner())) {
                 packets.add(new ScoreboardScoreUpdateS2CPacket(
                     entry.owner(),
                     objName,
@@ -94,9 +95,6 @@ public abstract class ServerScoreboardMixin {
     ) {
         if (aeternum$isSidebarObjective(objective)
             && !ScoreboardConfigStore.isOwnerIncluded(objective.getName(), scoreHolder.getNameForScoreboard())) {
-            playerManager.sendToAll(
-                new ScoreboardScoreResetS2CPacket(scoreHolder.getNameForScoreboard(), objective.getName())
-            );
             return;
         }
         playerManager.sendToAll(packet);
@@ -112,9 +110,7 @@ public abstract class ServerScoreboardMixin {
         if (aeternum$isSidebarObjective(objective)
             && syncableObjectives.contains(objective)
             && ScoreboardConfigStore.getOrDefault(objective.getName()).totalEnabled) {
-            server.getPlayerManager().sendToAll(
-                ScoreboardConfigStore.createSidebarTotalPacket((ServerScoreboard) (Object) this, objective)
-            );
+            ScoreboardConfigStore.markSidebarTotalDirty();
         }
     }
 
@@ -127,9 +123,7 @@ public abstract class ServerScoreboardMixin {
         if (aeternum$isSidebarObjective(objective)
             && syncableObjectives.contains(objective)
             && ScoreboardConfigStore.getOrDefault(objective.getName()).totalEnabled) {
-            server.getPlayerManager().sendToAll(
-                ScoreboardConfigStore.createSidebarTotalPacket((ServerScoreboard) (Object) this, objective)
-            );
+            ScoreboardConfigStore.markSidebarTotalDirty();
         }
     }
 

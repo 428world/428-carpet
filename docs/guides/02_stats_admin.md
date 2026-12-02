@@ -36,12 +36,13 @@ Cada tarjeta muestra métricas rápidas:
 - `M:` Bloques minados.
 - `C:` Ítems crafteados.
 
-### Detalle de Jugador
+### Detalle de Jugador y Migración
 Haz clic en cualquier tarjeta para abrir su vista detallada:
 - Estadísticas completas traducidas y formateadas.
 - Inventario, armadura y Ender Chest con tooltips.
 - Acceso directo al editor `/viewinv` (si está habilitado).
-- Última posición registrada y clasificación manual (`HUMAN` / `BOT` / `UNKNOWN`).
+- Última posición registrada (`TP última pos.`) y clasificación manual (`HUMAN` / `BOT` / `UNKNOWN`).
+- **Subpestaña `Migrar`:** migra cuentas entre `Premium (v4)` y `No Premium (v3)` por nick, con comprobación previa, comparativa `A vs B`, fusión/conservación de `data`/`stats`/`adv` y respaldo automático en `world/migrationbackup/`.
 
 ### Detección y Subsanación de Anomalías
 - **Consultar online / Mojang:** Resuelve nombres de UUIDs sin nombre consultando a Mojang.
@@ -65,11 +66,21 @@ Haz clic en cualquier tarjeta para abrir su vista detallada:
     - `Custom`: delimitado por contorno cerrado (hasta **1,000,000 de bloques**), evaluado por la posición del bloque.
 - **Filtros de tabla:** `Todos`, `Humans`, `Bots`, `Ambos`, `Unknown`.
 - **Ordenamiento:** `Score ↓`, `Score ↑`, `Nombre`, `Tipo`.
-- **Edición y visualización:** Puedes editar puntajes inline, calcular totales, asignar alias de chat y fijar o quitar el objetivo del sidebar (`ae-*`).
+- **Edición y visualización:** Puedes editar puntajes inline, asignar múltiples display slots a la vez (`SIDEBAR`, `LIST`, `BELOW_NAME`), configurar `Cálculo de Total` (`Total: ON/OFF` + `Incluir: Humans / Bots / Unknown`), asignar alias de chat y filtrar objetivos `ae-*` (`ae-*: OFF/ON`).
+- **Sidebar vanilla en vivo:** La sidebar de Minecraft filtra automáticamente las entradas excluidas según `Humans / Bots / Unknown` (sin borrar sus puntajes reales de `scoreboard.dat`) y muestra la fila virtual `Total` actualizada en tiempo real cuando `Total: ON` está activo.
 
 ---
 
-## 4. Comandos Rápidos y API JSON
+## 4. Pestaña: Consulta
+
+Buscador por nick para identificar entradas antiguas sin nombre en el registro:
+- Consulta en paralelo la UUID **Online · Mojang (v4)** y calcula la **Offline · No Premium (v3)** (`OfflinePlayer:<nick>`, sensible a mayúsculas).
+- Cruza ambas UUIDs contra `PlayerRegistryStore` mostrando si existen en el registro, su nick actual, tipo y archivos (`data`, `stats`, `adv`).
+- Si la entrada existe en el registro, permite **Asignar** el nick, **Borrar** registro y archivos (con doble confirmación y bloqueo si está conectado) o abrir su **Detalle**.
+
+---
+
+## 5. Comandos Rápidos y API JSON
 
 ### Para todos los jugadores
 ```text
@@ -91,7 +102,7 @@ Haz clic en cualquier tarjeta para abrir su vista detallada:
 
 ---
 
-## 5. Integración con AeternumBot (Discord)
+## 6. Integración con AeternumBot (Discord)
 
 La clasificación de jugadores y la API `/stats api` están diseñadas para trabajar junto con **AeternumBot** (`Commands/scoreboard.py`):
 

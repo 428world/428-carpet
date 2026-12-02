@@ -140,6 +140,7 @@ public class AeternumCarpet implements ModInitializer {
 		ServerTickEvents.END_SERVER_TICK.register(FakePlayerReloadManager::tick);
 		ServerTickEvents.END_SERVER_TICK.register(PlayerSitManager::tickServer);
 		ServerTickEvents.END_SERVER_TICK.register(StatsNetworking::tick);
+		ServerTickEvents.END_SERVER_TICK.register(ScoreboardConfigStore::tick);
 		ServerTickEvents.END_SERVER_TICK.register(server -> MaterialsStore.tick());
 		ServerChunkEvents.CHUNK_LOAD.register(MaterialsStore::onChunkLoad);
 		ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message, player, params) -> {

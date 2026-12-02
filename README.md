@@ -17,9 +17,9 @@ Extensión de **Fabric Carpet** para **Minecraft 1.21.6** orientada a servidores
 ## Features y Comandos Principales
 
 - **Gestión de Scoreboards y Jugadores (`/stats`)** (`commandStats`):
-  - Interfaz visual para clasificar jugadores (`HUMAN`, `BOT`, `UNKNOWN`), detectar anomalías de archivos (`playerdata`, `stats`, `advancements`), consultar nombres en Mojang y ver resúmenes cacheados (`E:`, `I:`, `T:`, `M:`, `C:`).
+  - Interfaz visual para clasificar jugadores (`HUMAN`, `BOT`, `UNKNOWN`), detectar anomalías de archivos (`playerdata`, `stats`, `advancements`), consultar nombres en Mojang, ver resúmenes cacheados (`E:`, `I:`, `T:`, `M:`, `C:`), migrar cuentas (`Premium v4` / `No Premium v3`) y buscar UUIDs Online/Offline por nick en la pestaña **Consulta**.
   - Subvista de detalle al hacer clic en cualquier jugador: estadísticas completas traducidas y formateadas, inventario + armadura + Ender Chest con tooltips y acceso directo al editor (`/viewinv`).
-  - Editor de scoreboards con creación/edición en caliente, trackers custom (`aeternum:dig_all`, `aeternum:placed_blocks`), scoreboards por **área** (`Rectángulo` o `Custom` por contorno cerrado hasta 1M de bloques, evaluado por posición del bloque), cálculo de **Total**, filtros `Humans`/`Bots`/`Unknown`, alias de chat y edición inline de puntajes.
+  - Editor de scoreboards con creación/edición en caliente, trackers custom (`aeternum:dig_all`, `aeternum:placed_blocks`), scoreboards por **área** (`Rectángulo` o `Custom` por contorno cerrado hasta 1M de bloques, evaluado por posición del bloque), múltiples display slots simultáneos (`SIDEBAR`, `LIST`, `BELOW_NAME`), cálculo de **Total** y filtrado de bots en la sidebar vanilla en vivo, filtros `Humans`/`Bots`/`Unknown`, alias de chat y edición inline de puntajes.
   - Comando rápido `/stats scoreboard <categoría> <stat>` (y `hide`) para todos los jugadores: crea/sincroniza scoreboards `ae-*` solo con `HUMAN`s.
   - Endpoints JSON por RCON (`/stats api list|get|stat`) para integración con Discord (`aeternumbot`).
 - **Perímetros y World Eater (`/perimeter`)** (`commandPerimeters`):

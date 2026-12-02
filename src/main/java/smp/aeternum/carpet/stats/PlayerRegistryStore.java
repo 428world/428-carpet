@@ -42,6 +42,7 @@ public final class PlayerRegistryStore {
     private static Path filePath;
     private static Path unexpectedFilePath;
     private static Map<String, Entry> entries = new LinkedHashMap<>();
+    private static volatile Map<String, Integer> nameTypeMaskIndex = Map.of();
     private static List<String> unexpectedFiles = new ArrayList<>();
     private static final AtomicBoolean SUMMARY_REFRESH_RUNNING = new AtomicBoolean(false);
 
@@ -229,6 +230,8 @@ public final class PlayerRegistryStore {
 
         if (entriesChanged) {
             save();
+        } else {
+            rebuildNameTypeIndex();
         }
         if (unexpectedChanged) {
             saveUnexpected();
@@ -812,7 +815,46 @@ public final class PlayerRegistryStore {
         return true;
     }
 
+    public static boolean isNameIncluded(
+        String ownerName,
+        boolean includeHumans,
+        boolean includeBots,
+        boolean includeUnknown
+    ) {
+        if (ownerName == null || ownerName.isBlank()) {
+            return includeUnknown;
+        }
+        Integer maskObj = nameTypeMaskIndex.get(ownerName.toLowerCase(Locale.ROOT));
+        if (maskObj == null || maskObj == 0) {
+            return includeUnknown;
+        }
+        int mask = maskObj;
+        boolean hasHuman = (mask & 1) != 0;
+        boolean hasBot = (mask & 2) != 0;
+        if (hasHuman && hasBot) return includeHumans || includeBots;
+        if (hasHuman) return includeHumans;
+        if (hasBot) return includeBots;
+        return includeUnknown;
+    }
+
+    private static void rebuildNameTypeIndex() {
+        Map<String, Integer> next = new java.util.HashMap<>();
+        for (Entry entry : entries.values()) {
+            if (entry == null || entry.name == null || entry.name.isBlank()) {
+                continue;
+            }
+            int bit = switch (entry.type != null ? entry.type : EntryType.UNKNOWN) {
+                case HUMAN -> 1;
+                case BOT -> 2;
+                case UNKNOWN -> 4;
+            };
+            next.merge(entry.name.toLowerCase(Locale.ROOT), bit, (a, b) -> a | b);
+        }
+        nameTypeMaskIndex = next;
+    }
+
     private static void save() {
+        rebuildNameTypeIndex();
         if (filePath == null) {
             return;
         }

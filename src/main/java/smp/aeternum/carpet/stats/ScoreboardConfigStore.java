@@ -50,6 +50,7 @@ public final class ScoreboardConfigStore {
     private static Map<String, ObjectiveConfig> objectives = new LinkedHashMap<>();
     private static volatile boolean anyTrackerConfigured;
     private static final ThreadLocal<BlockPos> ACTIVE_BLOCK_POS = new ThreadLocal<>();
+    private static volatile boolean sidebarTotalDirty = false;
 
     private ScoreboardConfigStore() {
     }
@@ -320,41 +321,43 @@ public final class ScoreboardConfigStore {
     }
 
     public static boolean isOwnerIncluded(String objectiveName, String ownerName) {
-        ObjectiveConfig cfg = getOrDefault(objectiveName);
-        if (ownerName == null || ownerName.isBlank()) {
-            return cfg.totalUnknown;
-        }
-        EnumSet<PlayerRegistryStore.EntryType> types = EnumSet.noneOf(PlayerRegistryStore.EntryType.class);
-        for (PlayerRegistryStore.Entry entry : PlayerRegistryStore.getEntriesSnapshot().values()) {
-            if (entry.name != null && entry.name.equalsIgnoreCase(ownerName)) {
-                types.add(entry.type != null ? entry.type : PlayerRegistryStore.EntryType.UNKNOWN);
-            }
-        }
-        if (types.isEmpty()) {
-            return cfg.totalUnknown;
-        }
-        boolean hasHuman = types.contains(PlayerRegistryStore.EntryType.HUMAN);
-        boolean hasBot = types.contains(PlayerRegistryStore.EntryType.BOT);
-        if (hasHuman && hasBot) return cfg.totalHumans || cfg.totalBots;
-        if (hasHuman) return cfg.totalHumans;
-        if (hasBot) return cfg.totalBots;
-        return cfg.totalUnknown;
+        return isOwnerIncluded(getOrDefault(objectiveName), ownerName);
+    }
+
+    public static boolean isOwnerIncluded(ObjectiveConfig cfg, String ownerName) {
+        return PlayerRegistryStore.isNameIncluded(ownerName, cfg.totalHumans, cfg.totalBots, cfg.totalUnknown);
     }
 
     public static int computeSidebarTotal(Scoreboard scoreboard, ScoreboardObjective objective) {
         if (scoreboard == null || objective == null) {
             return 0;
         }
+        ObjectiveConfig cfg = getOrDefault(objective.getName());
         long sum = 0L;
-        String objName = objective.getName();
         for (ScoreboardEntry entry : scoreboard.getScoreboardEntries(objective)) {
-            if (isOwnerIncluded(objName, entry.owner())) {
+            if (isOwnerIncluded(cfg, entry.owner())) {
                 sum += entry.value();
             }
         }
         if (sum > Integer.MAX_VALUE) return Integer.MAX_VALUE;
         if (sum < Integer.MIN_VALUE) return Integer.MIN_VALUE;
         return (int) sum;
+    }
+
+    public static void markSidebarTotalDirty() {
+        sidebarTotalDirty = true;
+    }
+
+    public static void tick(MinecraftServer server) {
+        if (!sidebarTotalDirty || server == null) {
+            return;
+        }
+        sidebarTotalDirty = false;
+        ServerScoreboard sb = server.getScoreboard();
+        ScoreboardObjective sidebarObj = sb.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
+        if (sidebarObj != null && getOrDefault(sidebarObj.getName()).totalEnabled) {
+            server.getPlayerManager().sendToAll(createSidebarTotalPacket(sb, sidebarObj));
+        }
     }
 
     public static ScoreboardScoreUpdateS2CPacket createSidebarTotalPacket(Scoreboard scoreboard, ScoreboardObjective objective) {
@@ -384,8 +387,9 @@ public final class ScoreboardConfigStore {
     private static List<Packet<?>> buildSidebarScoreSyncPackets(ServerScoreboard sb, ScoreboardObjective objective) {
         List<Packet<?>> packets = new ArrayList<>();
         String objName = objective.getName();
+        ObjectiveConfig cfg = getOrDefault(objName);
         for (ScoreboardEntry entry : sb.getScoreboardEntries(objective)) {
-            if (isOwnerIncluded(objName, entry.owner())) {
+            if (isOwnerIncluded(cfg, entry.owner())) {
                 packets.add(new ScoreboardScoreUpdateS2CPacket(
                     entry.owner(),
                     objName,
@@ -397,7 +401,7 @@ public final class ScoreboardConfigStore {
                 packets.add(new ScoreboardScoreResetS2CPacket(entry.owner(), objName));
             }
         }
-        if (getOrDefault(objName).totalEnabled) {
+        if (cfg.totalEnabled) {
             packets.add(createSidebarTotalPacket(sb, objective));
         } else {
             packets.add(new ScoreboardScoreResetS2CPacket(SIDEBAR_TOTAL_HOLDER, objName));

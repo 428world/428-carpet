@@ -338,13 +338,14 @@ public final class StatsScreen extends UiScreen {
                     }
                 }
                 this.scoreboards = snap.scoreboards != null ? snap.scoreboards : List.of();
-                if (this.scoreboards.isEmpty()) {
+                List<ScoreboardObjectiveSnapshot> visibleObjectives = filteredObjectives();
+                if (visibleObjectives.isEmpty()) {
                     this.selectedObjectiveName = null;
                     this.loadedObjectiveName = null;
                     this.selectedObjectiveEntries = List.of();
                 } else if (this.selectedObjectiveName == null
-                    || this.scoreboards.stream().noneMatch(o -> o.name.equals(this.selectedObjectiveName))) {
-                    this.selectedObjectiveName = this.scoreboards.get(0).name;
+                    || visibleObjectives.stream().noneMatch(o -> o.name.equals(this.selectedObjectiveName))) {
+                    this.selectedObjectiveName = visibleObjectives.get(0).name;
                     this.loadedObjectiveName = null;
                     this.selectedObjectiveEntries = List.of();
                 }
