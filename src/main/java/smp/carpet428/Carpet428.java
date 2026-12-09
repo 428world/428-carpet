@@ -120,6 +120,7 @@ public class Carpet428 implements ModInitializer {
 			FakePlayerReloadManager.onServerStopping(server);
 			SyncmaticaCompat.onServerStopping();
 			MaterialsStore.onServerStopping();
+			smp.carpet428.perimeters.PerimeterStore.save();
 			ProtocolHandshake.onServerStopping();
 		});
 		ServerTickEvents.END_SERVER_TICK.register(PlayerExplorationGuard::tick);

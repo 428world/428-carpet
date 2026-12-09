@@ -42,12 +42,8 @@ public final class PerimeterNetworking {
         switch (payload.action()) {
             case "update" -> {
                 if (p == null) return;
-                if (p.palette == null || p.palette.isEmpty()) {
-                    player.sendMessage(Text.literal("[Perimeters] Añade al menos un bloque o #tag a la paleta antes de escanear.").formatted(Formatting.YELLOW), false);
-                    return;
-                }
                 if (!PerimeterScanner.start(server, p, player.getUuidAsString())) {
-                    player.sendMessage(Text.literal("[Perimeters] No se pudo iniciar el escaneo (dimensión inválida o paleta vacía).").formatted(Formatting.RED), false);
+                    player.sendMessage(Text.literal("[Perimeters] No se pudo iniciar el escaneo (dimensión inválida).").formatted(Formatting.RED), false);
                 }
             }
             case "cancel" -> {
@@ -172,6 +168,7 @@ public final class PerimeterNetworking {
                     p.maxY = Math.max(y1, y2);
                     p.maxZ = Math.max(z1, z2);
                     p.recomputeChunks();
+                    p.resetSolidCount();
                     PerimeterScanner.invalidateDirty(p.id);
                     PerimeterStore.save();
                     broadcastAll(server);
@@ -187,6 +184,7 @@ public final class PerimeterNetworking {
                 p.maxY = p.origMaxY;
                 p.maxZ = p.origMaxZ;
                 p.recomputeChunks();
+                p.resetSolidCount();
                 PerimeterScanner.invalidateDirty(p.id);
                 PerimeterStore.save();
                 broadcastAll(server);
@@ -312,6 +310,9 @@ public final class PerimeterNetworking {
         c.totalChunks = o.totalChunks;
         c.complete = o.complete;
         c.totalMatchedBlocks = o.totalMatchedBlocks;
+        c.solidBlocks = o.solidBlocks;
+        c.solidCounted = o.solidCounted;
+        c.composition = o.composition == null ? new java.util.HashMap<>() : new java.util.HashMap<>(o.composition);
         c.resultsTruncated = o.resultsTruncated;
         c.createdAt = o.createdAt;
         c.lastScanAt = o.lastScanAt;

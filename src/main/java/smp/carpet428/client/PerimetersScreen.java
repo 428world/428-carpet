@@ -3,11 +3,13 @@ package smp.carpet428.client;
 import com.google.gson.Gson;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.text.Text;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiButton;
@@ -18,16 +20,28 @@ import smp.carpet428.network.PerimeterNetworking.DataSnapshot;
 import smp.carpet428.perimeters.BlockCluster;
 import smp.carpet428.perimeters.Perimeter;
 
-/** Unified Perimeters screen with two tabs per perimeter: Análisis (palette/clusters) and Vigilancia (World Eater). */
+/**
+ * Perímetros: lista de zonas a la izquierda y, para la zona elegida, dos pestañas en la cabecera.
+ * Análisis va de arriba abajo: paleta, escaneo y resultados. Vigilancia es el monitor de World Eater.
+ */
 public final class PerimetersScreen extends UiScreen {
     private static final Gson GSON = new Gson();
-    private static final int SIDEBAR_W = 148;
-    private static final int SIDEBAR_ROW_H = 26;
-    private static final int CLUSTER_CARD_H = 38;
-    private static final int CLUSTER_GAP = 4;
-    private static final int CLUSTER_STRIDE = CLUSTER_CARD_H + CLUSTER_GAP;
-    private static final int PALETTE_TILE = 20;
-    private static final int PALETTE_GAP = 4;
+    private static final int SIDEBAR_W = 168;
+    private static final int ZONE_H = 42;
+    private static final int ZONE_GAP = 4;
+    private static final int NEW_ZONE_H = 30;
+    private static final int CHIP_H = 18;
+    private static final int CHIP_GAP = 4;
+    private static final int CHIP_ROWS = 2;
+    private static final int BLOCK_ROW_H = 14;
+    private static final int CLUSTER_H = 30;
+    private static final int CLUSTER_GAP = 3;
+    private static final int PRESET_ROW_H = 16;
+    private static final int FOOTER_H = 26;
+    private static final int BAR_FILL = 0xFF9E9EAE;
+    private static final int STALLED = 0xFFE89A9A;
+    private static final int LOW_Y = 0xFF8FD6A0;
+    private static final int AMBER = 0xFFE8C07A;
     private static final int TAB_ANALYSIS = 0;
     private static final int TAB_MONITOR = 1;
 
@@ -35,9 +49,9 @@ public final class PerimetersScreen extends UiScreen {
     private boolean canDelete;
     private String selectedId;
     private int activeTab = TAB_ANALYSIS;
-    private boolean showPresetsBar;
     private boolean savingPreset;
     private boolean editingBounds;
+    private boolean presetMenuOpen;
     private String lastPresetName = "";
     private UiTextField presetNameField;
     private final UiTextField[] boundFields = new UiTextField[6];
@@ -45,9 +59,22 @@ public final class PerimetersScreen extends UiScreen {
     private UiTextField stallSecField;
     private String syncedMonitorPerimeterId;
 
+    private UiButton tabAnalysisBtn, tabMonitorBtn, hudBtn;
+    private UiButton regionBtn, addBlockBtn, presetBtn, savePresetBtn, scanBtn, showAllBtn, hideAllBtn;
+    /** Pestañas de Resultados: lo que hay de la paleta, o de qué está hecha toda la zona. */
+    private UiButton paletteViewBtn, zoneViewBtn;
+    private boolean zoneView;
+    private static final int COMP_ROW_H = 18;
+    private UiButton weToggleBtn, spawnBotsBtn, killBotsBtn, autoYBtn, applyCfgBtn;
+
     private double sidebarScroll, targetSidebarScroll;
-    private double clusterScroll, targetClusterScroll;
+    private double listScroll, targetListScroll;
     private boolean draggingScrollbar;
+
+    /** Para estimar cuánto falta del escaneo en curso. */
+    private String etaId;
+    private long etaStartMs;
+    private int etaStartChunks;
 
     public PerimetersScreen(String json, boolean canDelete) {
         super(Text.literal("Perímetros"));
@@ -57,6 +84,7 @@ public final class PerimetersScreen extends UiScreen {
     }
 
     public void replaceData(String json, boolean canDelete) {
+        boolean hadDelete = this.canDelete;
         this.canDelete = canDelete;
         this.data = decode(json);
         pickDefaultSelection();
@@ -64,6 +92,7 @@ public final class PerimetersScreen extends UiScreen {
             Perimeter sel = selectedPerimeter();
             if (sel != null) picker.syncFromParent(sel.palette);
         }
+        if (hadDelete != canDelete && this.client != null && this.client.currentScreen == this) init();
         syncMonitorFields(false);
     }
 
@@ -94,76 +123,138 @@ public final class PerimetersScreen extends UiScreen {
         return findPerimeter(selectedId);
     }
 
+    private List<Perimeter> perimeters() {
+        return data.perimeters != null ? data.perimeters : List.of();
+    }
+
+    // ---------------------------------------------------------------- geometría
+
+    private void layoutPanel() {
+        computePanel(Math.min(760, (int) (width * 0.88)), Math.min(460, (int) (height * 0.85)));
+    }
+
+    private int contentX() { return panelX + SIDEBAR_W + 12; }
+    private int contentW() { return panelW - SIDEBAR_W - 26; }
+    private int bodyTop() { return panelY + 52; }
+    private int bodyBottom() { return panelY + panelH - FOOTER_H - 6; }
+    private int sidebarTop() { return panelY + 50; }
+    private int sidebarBottom() { return panelY + panelH - FOOTER_H - 2; }
+
+    private int boundsCardY() { return bodyTop() + 24; }
+    private int paletteLabelY() { return bodyTop() + (editingBounds ? 24 + 62 + 8 : 26); }
+    private int chipsTop() { return paletteLabelY() + 22; }
+    private int chipsH() { return CHIP_ROWS * (CHIP_H + CHIP_GAP) - CHIP_GAP; }
+    private int scanLabelY() { return chipsTop() + chipsH() + 8; }
+    private int scanRowY() { return scanLabelY() + 12; }
+    private int resultsLabelY() { return scanRowY() + 26; }
+    private int listTop() { return resultsLabelY() + 20; }
+    private int listBottom() { return bodyBottom(); }
+
+    // ---------------------------------------------------------------- init
+
     @Override
     protected void init() {
         clearChildren();
-        computePanel(Math.min(760, (int) (width * 0.88)), Math.min(460, (int) (height * 0.85)));
+        layoutPanel();
+        presetMenuOpen = false;
+        Perimeter sel = selectedPerimeter();
+        if (sel == null) {
+            editingBounds = false;
+            savingPreset = false;
+        }
 
-        if (activeTab == TAB_ANALYSIS && savingPreset) {
-            int cx = contentX();
-            int cy = panelY + 96;
-            int cw = contentW();
-            presetNameField = new UiTextField(textRenderer, cx, cy, Math.max(100, cw - 134), 20, "Nombre del preset...");
+        int right = panelX + panelW - 36;
+        hudBtn = UiButton.secondary(right - 50, panelY + 11, 50, 22, "HUD", b -> togglePin());
+        tabMonitorBtn = UiButton.secondary(hudBtn.getX() - 4 - 78, panelY + 11, 78, 22, "Vigilancia", b -> switchTab(TAB_MONITOR));
+        tabAnalysisBtn = UiButton.secondary(tabMonitorBtn.getX() - 4 - 70, panelY + 11, 70, 22, "Análisis", b -> switchTab(TAB_ANALYSIS));
+        tabAnalysisBtn.setVariant(activeTab == TAB_ANALYSIS ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+        tabMonitorBtn.setVariant(activeTab == TAB_MONITOR ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+        addDrawableChild(tabAnalysisBtn);
+        addDrawableChild(tabMonitorBtn);
+        addDrawableChild(hudBtn);
+
+        int cx = contentX();
+        int cw = contentW();
+
+        // Análisis
+        regionBtn = UiButton.secondary(cx + cw - 76, bodyTop(), 76, 18, "", b -> toggleBoundsEditor());
+        addBlockBtn = UiButton.secondary(0, 0, 66, 18, "+ Bloque", b -> openPicker());
+        presetBtn = UiButton.secondary(0, 0, 90, 18, "", b -> presetMenuOpen = !presetMenuOpen);
+        savePresetBtn = UiButton.ghost(0, 0, 120, 18, "Guardar como preset", b -> {
+            savingPreset = true;
+            editingBounds = false;
+            init();
+        });
+        scanBtn = UiButton.primary(0, 0, 96, 18, "", b -> toggleScan());
+        showAllBtn = UiButton.ghost(0, 0, 80, 16, "Mostrar todo", b -> PerimeterGuide.selectAll(sortedClusters(selectedPerimeter())));
+        hideAllBtn = UiButton.ghost(0, 0, 80, 16, "Ocultar todo", b -> PerimeterGuide.clear());
+        paletteViewBtn = UiButton.secondary(0, 0, 50, 16, "Paleta", b -> setZoneView(false));
+        zoneViewBtn = UiButton.secondary(0, 0, 78, 16, "Toda la zona", b -> setZoneView(true));
+        for (UiButton b : List.of(regionBtn, addBlockBtn, presetBtn, savePresetBtn, scanBtn, showAllBtn, hideAllBtn, paletteViewBtn, zoneViewBtn)) {
+            addDrawableChild(b);
+        }
+
+        presetNameField = null;
+        if (activeTab == TAB_ANALYSIS && savingPreset && sel != null) {
+            int y = paletteLabelY();
+            int fx = cx + 110;
+            int fw = Math.max(80, cw - 110 - 136);
+            presetNameField = new UiTextField(textRenderer, fx, y - 1, fw, 20, "Nombre del preset…");
             presetNameField.setMaxLength(40);
             if (!lastPresetName.isEmpty()) presetNameField.setText(lastPresetName);
-            presetNameField.setFocused(true);
             addDrawableChild(presetNameField);
-            addDrawableChild(UiButton.primary(cx + cw - 128, cy, 62, 20, "Guardar", b -> submitSavePreset()));
-            addDrawableChild(UiButton.secondary(cx + cw - 62, cy, 62, 20, "Cancelar", b -> {
+            setFocused(presetNameField);
+            presetNameField.setFocused(true);
+            addDrawableChild(UiButton.primary(cx + cw - 132, y - 1, 64, 20, "Guardar", b -> submitSavePreset()));
+            addDrawableChild(UiButton.secondary(cx + cw - 64, y - 1, 64, 20, "Cancelar", b -> {
                 savingPreset = false;
                 init();
             }));
-        } else {
-            presetNameField = null;
         }
 
-        Perimeter selForBounds = selectedPerimeter();
-        if (activeTab == TAB_ANALYSIS && editingBounds && selForBounds != null) {
-            int cx = contentX();
-            int cw = contentW();
-            int by = panelY + 94;
-            int[] vals = {
-                selForBounds.minX, selForBounds.minY, selForBounds.minZ,
-                selForBounds.maxX, selForBounds.maxY, selForBounds.maxZ
-            };
+        for (int i = 0; i < 6; i++) boundFields[i] = null;
+        if (activeTab == TAB_ANALYSIS && editingBounds && sel != null) {
+            int by = boundsCardY();
+            int[] vals = {sel.minX, sel.minY, sel.minZ, sel.maxX, sel.maxY, sel.maxZ};
             String[] ph = {"X1", "Y1", "Z1", "X2", "Y2", "Z2"};
             for (int i = 0; i < 6; i++) {
-                int row = i / 3;
-                int col = i % 3;
-                int fx = cx + 28 + col * 64;
-                int fy = by + 18 + row * 21;
-                UiTextField tf = new UiTextField(textRenderer, fx, fy, 58, 17, ph[i]);
+                UiTextField tf = new UiTextField(textRenderer, boundFieldX(cx, i), boundFieldY(by, i), 58, 17, ph[i]);
                 tf.setMaxLength(9);
                 tf.setTextPredicate(s -> s.isEmpty() || s.matches("-?\\d{0,8}"));
                 tf.setText(String.valueOf(vals[i]));
                 addDrawableChild(tf);
                 boundFields[i] = tf;
             }
-            int btnX = cx + cw - 134;
-            addDrawableChild(UiButton.primary(btnX, by + 17, 64, 18, "Aplicar", b -> submitBounds()));
-            addDrawableChild(UiButton.secondary(btnX + 68, by + 17, 62, 18, "Restaurar", b -> resetBounds()));
-            addDrawableChild(UiButton.secondary(btnX, by + 39, 130, 18, "Cancelar", b -> {
+            int btnX = cx + cw - 142;
+            addDrawableChild(UiButton.primary(btnX, by + 17, 66, 18, "Aplicar", b -> submitBounds()));
+            addDrawableChild(UiButton.secondary(btnX + 70, by + 17, 66, 18, "Restaurar", b -> resetBounds()));
+            addDrawableChild(UiButton.ghost(btnX, by + 39, 136, 18, "Cancelar", b -> {
                 editingBounds = false;
                 init();
             }));
-        } else {
-            for (int i = 0; i < 6; i++) boundFields[i] = null;
         }
 
-        if (activeTab == TAB_MONITOR && selectedPerimeter() != null) {
-            int cx = contentX();
-            int cw = contentW();
-            int c3Y = panelY + 238;
-            int fieldX = cx + cw - 120;
-            int r1Y = c3Y + 23;
-            int r2Y = c3Y + 46;
+        // Vigilancia
+        int c1Y = bodyTop();
+        int c2Y = c1Y + 86;
+        int c3Y = c2Y + 64;
+        weToggleBtn = UiButton.secondary(cx + cw - 110, c1Y + 8, 100, 20, "", b -> sendAction("we_toggle", ""));
+        spawnBotsBtn = UiButton.secondary(cx + cw - 178, c2Y + 18, 84, 20, "Spawn bots", b -> sendAction("we_spawn_bots", ""));
+        killBotsBtn = UiButton.secondary(cx + cw - 90, c2Y + 18, 80, 20, "Matar bots", b -> sendAction("we_kill_bots", ""));
+        autoYBtn = UiButton.ghost(cx + cw - 58, c3Y + 23, 48, 18, "Auto", b -> applyAutoY());
+        applyCfgBtn = UiButton.primary(cx + cw - 58, c3Y + 46, 48, 18, "Aplicar", b -> submitWeConfig());
+        for (UiButton b : List.of(weToggleBtn, spawnBotsBtn, killBotsBtn, autoYBtn, applyCfgBtn)) {
+            addDrawableChild(b);
+        }
 
-            targetYField = new UiTextField(textRenderer, fieldX, r1Y, 56, 18, "-64..320");
+        if (activeTab == TAB_MONITOR && sel != null) {
+            int fieldX = cx + cw - 120;
+            targetYField = new UiTextField(textRenderer, fieldX, c3Y + 23, 56, 18, "-64..320");
             targetYField.setMaxLength(4);
             targetYField.setTextPredicate(s -> s.isEmpty() || s.matches("-?\\d{0,3}"));
             addDrawableChild(targetYField);
 
-            stallSecField = new UiTextField(textRenderer, fieldX, r2Y, 56, 18, "5..600");
+            stallSecField = new UiTextField(textRenderer, fieldX, c3Y + 46, 56, 18, "5..600");
             stallSecField.setMaxLength(3);
             stallSecField.setTextPredicate(s -> s.isEmpty() || s.matches("\\d{0,3}"));
             addDrawableChild(stallSecField);
@@ -173,6 +264,169 @@ public final class PerimetersScreen extends UiScreen {
             targetYField = null;
             stallSecField = null;
             syncedMonitorPerimeterId = null;
+        }
+        layoutControls();
+    }
+
+    private static int boundFieldX(int cx, int i) { return cx + 28 + (i % 3) * 64; }
+    private static int boundFieldY(int by, int i) { return by + 18 + (i / 3) * 21; }
+
+    /** Coloca y muestra/oculta los botones según el estado actual. Se llama en cada frame. */
+    private void layoutControls() {
+        Perimeter sel = selectedPerimeter();
+        boolean has = sel != null;
+        boolean analysis = has && activeTab == TAB_ANALYSIS;
+        boolean monitor = has && activeTab == TAB_MONITOR;
+        int cx = contentX();
+        int cw = contentW();
+
+        tabAnalysisBtn.visible = has;
+        tabMonitorBtn.visible = has;
+        hudBtn.visible = has;
+        if (has) {
+            boolean pinned = sel.id.equals(data.pinnedId);
+            hudBtn.setLabel(pinned ? "• HUD" : "HUD");
+            hudBtn.setVariant(pinned ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+        }
+
+        regionBtn.visible = analysis && canDelete && !editingBounds;
+        regionBtn.setLabel("Región ▾");
+        regionBtn.setX(cx + cw - regionBtn.getWidth());
+        regionBtn.setY(bodyTop());
+
+        // Fila de la paleta: + Bloque · Preset ▾ · Guardar como preset, alineados a la derecha.
+        boolean paletteBar = analysis && !savingPreset;
+        int py = paletteLabelY() - 1;
+        boolean hasPresets = data.presets != null && !data.presets.isEmpty();
+        savePresetBtn.visible = paletteBar && !sel.palette.isEmpty();
+        presetBtn.visible = paletteBar && hasPresets;
+        addBlockBtn.visible = paletteBar;
+        if (!presetBtn.visible) presetMenuOpen = false;
+        String presetLabel = (!lastPresetName.isEmpty() && hasPresets && data.presets.containsKey(lastPresetName))
+            ? "Preset: " + Theme428.ellipsize(textRenderer, lastPresetName, 70) + " ▾"
+            : "Presets ▾";
+        presetBtn.setLabel(presetLabel);
+        presetBtn.setWidth(textRenderer.getWidth(presetLabel) + 16);
+        int x = cx + cw;
+        for (UiButton b : List.of(savePresetBtn, presetBtn, addBlockBtn)) {
+            if (!b.visible) continue;
+            x -= b.getWidth();
+            b.setX(x);
+            b.setY(py);
+            x -= 4;
+        }
+
+        scanBtn.visible = analysis;
+        if (analysis) {
+            scanBtn.setLabel(sel.scanning ? "Cancelar"
+                : (sel.dirtyChunkCount > 0 ? "↻ Update (" + sel.dirtyChunkCount + ")" : "↻ Update"));
+            scanBtn.setVariant(sel.scanning ? UiButton.Variant.SECONDARY : UiButton.Variant.PRIMARY);
+            scanBtn.setWidth(Math.max(80, textRenderer.getWidth(scanBtn.getMessage().getString()) + 18));
+            scanBtn.setX(cx + cw - scanBtn.getWidth());
+            scanBtn.setY(scanRowY());
+        }
+
+        paletteViewBtn.visible = analysis;
+        zoneViewBtn.visible = analysis;
+        if (analysis) {
+            int tx = cx + textRenderer.getWidth("RESULTADOS") + 8;
+            paletteViewBtn.setWidth(textRenderer.getWidth("Paleta") + 14);
+            zoneViewBtn.setWidth(textRenderer.getWidth("Toda la zona") + 14);
+            paletteViewBtn.setX(tx);
+            zoneViewBtn.setX(tx + paletteViewBtn.getWidth() + 4);
+            paletteViewBtn.setY(resultsLabelY() - 4);
+            zoneViewBtn.setY(resultsLabelY() - 4);
+            paletteViewBtn.setVariant(zoneView ? UiButton.Variant.SECONDARY : UiButton.Variant.PRIMARY);
+            zoneViewBtn.setVariant(zoneView ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+        }
+
+        boolean anyClusters = analysis && !zoneView && !sel.clusters.isEmpty();
+        showAllBtn.visible = anyClusters;
+        hideAllBtn.visible = anyClusters && PerimeterGuide.count() > 0;
+        hideAllBtn.setX(cx + cw - hideAllBtn.getWidth());
+        hideAllBtn.setY(resultsLabelY() - 4);
+        showAllBtn.setX(hideAllBtn.visible ? hideAllBtn.getX() - 4 - showAllBtn.getWidth() : cx + cw - showAllBtn.getWidth());
+        showAllBtn.setY(resultsLabelY() - 4);
+
+        weToggleBtn.visible = monitor;
+        spawnBotsBtn.visible = monitor;
+        killBotsBtn.visible = monitor && sel.weActiveBots > 0;
+        autoYBtn.visible = monitor;
+        applyCfgBtn.visible = monitor;
+        if (monitor) {
+            weToggleBtn.setLabel(sel.weEnabled ? "Vigilar: ON" : "Vigilar: OFF");
+            weToggleBtn.setVariant(sel.weEnabled ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+            spawnBotsBtn.setX(killBotsBtn.visible ? cx + cw - 178 : cx + cw - 94);
+        }
+    }
+
+    // ---------------------------------------------------------------- acciones
+
+    private void switchTab(int tab) {
+        if (activeTab == tab) return;
+        activeTab = tab;
+        savingPreset = false;
+        editingBounds = false;
+        init();
+    }
+
+    private void togglePin() {
+        Perimeter sel = selectedPerimeter();
+        if (sel == null) return;
+        String nextPin = sel.id.equals(data.pinnedId) ? "" : sel.id;
+        ClientPlayNetworking.send(new PerimeterActionPayload("pin_hud", nextPin, "", ""));
+    }
+
+    private void toggleBoundsEditor() {
+        editingBounds = !editingBounds;
+        savingPreset = false;
+        init();
+    }
+
+    private void openPicker() {
+        Perimeter sel = selectedPerimeter();
+        if (sel != null && this.client != null) {
+            this.client.setScreen(new BlockPalettePickerScreen(this, sel));
+        }
+    }
+
+    private void toggleScan() {
+        Perimeter sel = selectedPerimeter();
+        if (sel == null) return;
+        sendAction(sel.scanning ? "cancel" : "update", "");
+    }
+
+    private void sendAction(String action, String arg) {
+        Perimeter sel = selectedPerimeter();
+        if (sel == null) return;
+        ClientPlayNetworking.send(new PerimeterActionPayload(action, sel.id, arg, ""));
+    }
+
+    private void setZoneView(boolean on) {
+        if (zoneView == on) return;
+        zoneView = on;
+        listScroll = targetListScroll = 0;
+        init();
+    }
+
+    /** Tipos de bloque de la zona, de más a menos. */
+    private static List<Map.Entry<String, Long>> composition(Perimeter p) {
+        if (p.composition == null || p.composition.isEmpty()) return List.of();
+        List<Map.Entry<String, Long>> out = new ArrayList<>(p.composition.entrySet());
+        out.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+        return out;
+    }
+
+    private void selectZone(Perimeter p) {
+        if (p.id.equals(selectedId)) return;
+        selectedId = p.id;
+        listScroll = targetListScroll = 0;
+        init();
+    }
+
+    private void openNewZoneChat() {
+        if (this.client != null) {
+            this.client.setScreen(new ChatScreen("/perimeter "));
         }
     }
 
@@ -196,455 +450,7 @@ public final class PerimetersScreen extends UiScreen {
         lastPresetName = name;
         ClientPlayNetworking.send(new PerimeterActionPayload("save_preset", p.id, name, ""));
         savingPreset = false;
-        showPresetsBar = false;
         init();
-    }
-
-    private int contentX() { return panelX + SIDEBAR_W + 10; }
-    private int contentW() { return panelW - SIDEBAR_W - 24; }
-    private int sidebarTop() { return panelY + 50; }
-    private int sidebarBottom() { return panelY + panelH - 38; }
-
-    private int paletteBoxY() {
-        return panelY + 94 + (showPresetsBar && !savingPreset ? 22 : 0) + (savingPreset ? 26 : 0) + (editingBounds ? 66 : 0);
-    }
-
-    private int clusterHeaderY() { return paletteBoxY() + 62; }
-    private int listTop() { return clusterHeaderY() + 20; }
-    private int listBottom() { return panelY + panelH - 38; }
-
-    private int maxClusterScrollPx(int count) {
-        int totalH = count * CLUSTER_STRIDE - CLUSTER_GAP;
-        return Math.max(0, totalH - (listBottom() - listTop()));
-    }
-
-    @Override
-    public void render(DrawContext c, int mx, int my, float delta) {
-        computePanel(Math.min(760, (int) (width * 0.88)), Math.min(460, (int) (height * 0.85)));
-        Perimeter sel = selectedPerimeter();
-
-        List<Perimeter> perimeters = data.perimeters != null ? data.perimeters : List.of();
-        int sTop = sidebarTop(), sBot = sidebarBottom();
-        int maxS = Math.max(0, perimeters.size() * SIDEBAR_ROW_H - (sBot - sTop));
-        targetSidebarScroll = Math.max(0, Math.min(targetSidebarScroll, maxS));
-        sidebarScroll += (targetSidebarScroll - sidebarScroll) * Math.min(1.0, delta * 0.45 + 0.25);
-
-        List<BlockCluster> clusters = sortedClusters(sel);
-        int lTop = listTop(), lBot = listBottom();
-        int maxC = maxClusterScrollPx(clusters.size());
-        targetClusterScroll = Math.max(0, Math.min(targetClusterScroll, maxC));
-        clusterScroll += (targetClusterScroll - clusterScroll) * Math.min(1.0, delta * 0.45 + 0.25);
-
-        renderBackground(c, mx, my, delta);
-        drawWindowFrame(c, "PERIMETERS", perimeters.size() + " región(es) · /perimeter <nombre> <pos1> <pos2>");
-        drawCloseButton(c, mx, my);
-
-        // Sidebar
-        c.fill(panelX + 1, panelY + 44, panelX + SIDEBAR_W, panelY + panelH - 36, Theme428.SIDEBAR_BG);
-        c.fill(panelX + SIDEBAR_W, panelY + 44, panelX + SIDEBAR_W + 1, panelY + panelH - 36, Theme428.BORDER_SUBTLE);
-
-        c.enableScissor(panelX + 2, sTop, panelX + SIDEBAR_W - 1, sBot);
-        for (int i = 0; i < perimeters.size(); i++) {
-            Perimeter p = perimeters.get(i);
-            int ry = sTop + i * SIDEBAR_ROW_H - (int) Math.round(sidebarScroll);
-            if (ry + SIDEBAR_ROW_H < sTop || ry > sBot) continue;
-            boolean isSel = p.id.equals(selectedId);
-            boolean isPinned = p.id.equals(data.pinnedId);
-            boolean hover = my >= sTop && my < sBot && mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= ry && my < ry + SIDEBAR_ROW_H - 2;
-            if (isSel) {
-                c.fill(panelX + 4, ry, panelX + SIDEBAR_W - 4, ry + SIDEBAR_ROW_H - 2, Theme428.CARD_SELECTED);
-                c.fill(panelX + 4, ry, panelX + 7, ry + SIDEBAR_ROW_H - 2, Theme428.ACCENT_GOLD);
-            } else if (hover) {
-                c.fill(panelX + 4, ry, panelX + SIDEBAR_W - 4, ry + SIDEBAR_ROW_H - 2, Theme428.CARD_HOVER);
-            }
-            String prefix = isPinned ? "\u2022 " : "";
-            String lbl = Theme428.ellipsize(textRenderer, prefix + p.name, SIDEBAR_W - 32);
-            c.drawTextWithShadow(textRenderer, lbl, panelX + 10, ry + 4, isSel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
-            String sub = p.weEnabled
-                ? "WE " + formatWeStatus(p.weStatus)
-                : ((!p.complete && p.totalChunks > 0 && p.scannedChunks > 0)
-                    ? ((p.scannedChunks * 100) / p.totalChunks) + "%"
-                    : p.clusters.size() + "z · " + p.totalMatchedBlocks + "b");
-            c.drawText(textRenderer, sub, panelX + 10, ry + 14, p.weEnabled ? Theme428.ACCENT_GOLD : Theme428.TEXT_MUTED, false);
-
-            if (canDelete) {
-                int dx = panelX + SIDEBAR_W - 18;
-                boolean overDel = hover && mx >= dx;
-                c.drawText(textRenderer, "\u00D7", dx + 3, ry + 7, overDel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
-            }
-        }
-        c.disableScissor();
-
-        int cx = contentX();
-        int cw = contentW();
-        String tooltipText = null;
-
-        if (sel == null) {
-            c.drawCenteredTextWithShadow(textRenderer, "No hay perímetros definidos.", cx + cw / 2, panelY + panelH / 2 - 12, Theme428.TEXT_SECONDARY);
-            c.drawCenteredTextWithShadow(textRenderer, "Usa /perimeter <nombre> <pos1> <pos2> para crear uno.", cx + cw / 2, panelY + panelH / 2 + 4, Theme428.TEXT_MUTED);
-        } else {
-            // Top header bar: perimeter bounds + Tabs (Análisis | Vigilancia) + HUD
-            String boundsTxt = "[" + sel.minX + "," + sel.minY + "," + sel.minZ + "] .. [" + sel.maxX + "," + sel.maxY + "," + sel.maxZ + "]";
-            c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, sel.name + "  " + boundsTxt, cw - 204), cx, panelY + 51, Theme428.TEXT_PRIMARY);
-
-            int tabY = panelY + 46;
-            boolean pinned = sel.id.equals(data.pinnedId);
-            drawPillButton(c, cx + cw - 198, tabY, 64, 20, "Análisis", activeTab == TAB_ANALYSIS, mx, my);
-            drawPillButton(c, cx + cw - 130, tabY, 72, 20, "Vigilancia", activeTab == TAB_MONITOR, mx, my);
-            drawPillButton(c, cx + cw - 54, tabY, 54, 20, pinned ? "\u2022 HUD" : "HUD", pinned, mx, my);
-
-            if (activeTab == TAB_ANALYSIS) {
-                tooltipText = renderAnalysisTab(c, sel, clusters, cx, cw, mx, my, delta);
-            } else {
-                renderMonitorTab(c, sel, cx, cw, mx, my, delta);
-            }
-        }
-
-        Theme428.drawFooter(c, panelX, panelY + panelH - 36, panelW, panelY + panelH);
-        String footerText = activeTab == TAB_ANALYSIS
-            ? "Clic en una zona para mostrar/ocultar · Update re-escanea al instante"
-            : "Vigilancia en game-ticks reales · Los eventos se envían al bot de Discord";
-        c.drawText(textRenderer, footerText, panelX + 14, panelY + panelH - 22, Theme428.TEXT_MUTED, false);
-
-        super.render(c, mx, my, delta);
-        if (tooltipText != null) {
-            c.drawTooltip(textRenderer, Text.literal(tooltipText), mx, my);
-        }
-    }
-
-    private String renderAnalysisTab(DrawContext c, Perimeter sel, List<BlockCluster> clusters, int cx, int cw, int mx, int my, float delta) {
-        String tooltipText = null;
-        int actY = panelY + 70;
-        drawPillButton(c, cx, actY, 68, 18, "+ Bloques", false, mx, my);
-        drawPillButton(c, cx + 72, actY, 56, 18, "Presets", showPresetsBar, mx, my);
-        String updLabel = sel.scanning
-            ? "Cancelar"
-            : (sel.dirtyChunkCount > 0 ? "Update (" + sel.dirtyChunkCount + ")" : "Update");
-        drawPillButton(c, cx + 132, actY, 68, 18, updLabel, sel.scanning, mx, my);
-        if (canDelete) {
-            drawPillButton(c, cx + 204, actY, 52, 18, "Región", editingBounds, mx, my);
-        }
-
-        if (showPresetsBar && !savingPreset) {
-            int py = panelY + 92;
-            int px = cx;
-            for (String presetName : data.presets.keySet()) {
-                String shownName = Theme428.ellipsize(textRenderer, presetName, 76);
-                int pw = textRenderer.getWidth(shownName) + 22;
-                if (px + pw > cx + cw - 108) break;
-                boolean overPill = mx >= px && mx < px + pw && my >= py && my < py + 18;
-                boolean overDel = overPill && mx >= px + pw - 14;
-                boolean active = presetName.equals(lastPresetName);
-                Theme428.drawCard(c, px, py, pw, 18,
-                    active ? Theme428.CARD_SELECTED : (overPill ? Theme428.CARD_HOVER : Theme428.CARD_BG),
-                    active ? Theme428.ACCENT_GOLD : (overPill ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE));
-                c.drawTextWithShadow(textRenderer, shownName, px + 6, py + 5,
-                    active ? Theme428.ACCENT_GOLD : Theme428.TEXT_PRIMARY);
-                c.drawText(textRenderer, "\u00D7", px + pw - 11, py + 5,
-                    overDel ? 0xFFFF6B6B : Theme428.TEXT_MUTED, false);
-                if (overDel) {
-                    tooltipText = "Eliminar preset '" + presetName + "'";
-                } else if (overPill) {
-                    tooltipText = "Clic para cargar '" + presetName + "' · Para editar, modifica la paleta y guarda con este nombre";
-                }
-                px += pw + 4;
-            }
-            drawPillButton(c, cx + cw - 104, py, 104, 18, "+ Guardar Preset", false, mx, my);
-        }
-
-        if (savingPreset && presetNameField != null) {
-            presetNameField.renderBox(c, cx, panelY + 96, Math.max(100, cw - 134), 20, mx, my, delta);
-        }
-
-        if (editingBounds) {
-            int by = panelY + 94;
-            Theme428.drawCard(c, cx, by, cw, 62, Theme428.CARD_BG, Theme428.BORDER_SUBTLE);
-            int rx1 = sel.hasOrigBounds ? sel.origMinX : sel.minX;
-            int ry1 = sel.hasOrigBounds ? sel.origMinY : sel.minY;
-            int rz1 = sel.hasOrigBounds ? sel.origMinZ : sel.minZ;
-            int rx2 = sel.hasOrigBounds ? sel.origMaxX : sel.maxX;
-            int ry2 = sel.hasOrigBounds ? sel.origMaxY : sel.maxY;
-            int rz2 = sel.hasOrigBounds ? sel.origMaxZ : sel.maxZ;
-            String refTxt = "Ref inicial: [" + rx1 + ", " + ry1 + ", " + rz1 + "] .. [" + rx2 + ", " + ry2 + ", " + rz2 + "]";
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, refTxt, cw - 16), cx + 8, by + 5, Theme428.TEXT_MUTED, false);
-            c.drawText(textRenderer, "P1:", cx + 8, by + 22, Theme428.TEXT_SECONDARY, false);
-            c.drawText(textRenderer, "P2:", cx + 8, by + 43, Theme428.TEXT_SECONDARY, false);
-            for (int i = 0; i < 6; i++) {
-                if (boundFields[i] != null) {
-                    int row = i / 3;
-                    int col = i % 3;
-                    boundFields[i].renderBox(c, cx + 28 + col * 64, by + 18 + row * 21, 58, 17, mx, my, delta);
-                }
-            }
-        }
-
-        int pBoxY = paletteBoxY();
-        Theme428.drawCard(c, cx, pBoxY, cw, 56, Theme428.CARD_BG, Theme428.BORDER_SUBTLE);
-        c.drawText(textRenderer, "PALETA (" + sel.palette.size() + ") · clic en un bloque para quitar", cx + 8, pBoxY + 5, Theme428.TEXT_MUTED, false);
-
-        if (sel.palette.isEmpty()) {
-            c.drawText(textRenderer, "Paleta vacía — pulsa '+ Bloques' o carga un Preset para empezar.", cx + 8, pBoxY + 28, Theme428.TEXT_SECONDARY, false);
-        } else {
-            int tileX0 = cx + 8;
-            int tileY0 = pBoxY + 17;
-            int perRow = Math.max(1, (cw - 16) / (PALETTE_TILE + PALETTE_GAP));
-            int maxTiles = Math.min(sel.palette.size(), perRow);
-            for (int i = 0; i < maxTiles; i++) {
-                String entry = sel.palette.get(i);
-                int tx = tileX0 + i * (PALETTE_TILE + PALETTE_GAP);
-                boolean hover = mx >= tx && mx < tx + PALETTE_TILE && my >= tileY0 && my < tileY0 + PALETTE_TILE;
-                Theme428.drawCard(c, tx, tileY0, PALETTE_TILE, PALETTE_TILE,
-                    hover ? Theme428.CARD_HOVER : Theme428.SIDEBAR_BG,
-                    hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-                c.drawItem(PerimeterHudOverlay.iconForEntry(entry), tx + 2, tileY0 + 2);
-                if (entry.startsWith("#")) {
-                    c.drawText(textRenderer, "#", tx + 2, tileY0 + 1, Theme428.ACCENT_GOLD, false);
-                }
-                if (hover) {
-                    tooltipText = PerimeterHudOverlay.shortName(entry) + " (" + entry + ") · clic para quitar";
-                }
-            }
-            if (sel.palette.size() > maxTiles) {
-                String more = "+" + (sel.palette.size() - maxTiles);
-                c.drawText(textRenderer, more, tileX0 + maxTiles * (PALETTE_TILE + PALETTE_GAP), tileY0 + 6, Theme428.TEXT_MUTED, false);
-            }
-        }
-
-        int chY = clusterHeaderY();
-        String cTitle = !sel.complete && sel.totalChunks > 0
-            ? "Escaneando: " + sel.scannedChunks + "/" + sel.totalChunks + " chunks..."
-            : "Zonas detectadas (" + clusters.size() + ") · " + sel.totalMatchedBlocks + " bloques";
-        c.drawText(textRenderer, cTitle, cx, chY + 4, Theme428.TEXT_SECONDARY, false);
-        drawPillButton(c, cx + cw - 116, chY, 52, 16, "Todo", false, mx, my);
-        drawPillButton(c, cx + cw - 60, chY, 60, 16, "Limpiar", false, mx, my);
-
-        int lTop = listTop(), lBot = listBottom();
-        if (clusters.isEmpty()) {
-            String emptyMsg = sel.complete ? "No se encontraron bloques de la paleta." : "Sin resultados todavía — pulsa Update.";
-            c.drawCenteredTextWithShadow(textRenderer, emptyMsg, cx + cw / 2, lTop + (lBot - lTop) / 2 - 4, Theme428.TEXT_MUTED);
-        } else {
-            int cardW = cw - 6;
-            c.enableScissor(panelX + SIDEBAR_W + 2, lTop, panelX + panelW - 8, lBot);
-            for (int i = 0; i < clusters.size(); i++) {
-                int cy = lTop + i * CLUSTER_STRIDE - (int) Math.round(clusterScroll);
-                if (cy + CLUSTER_CARD_H < lTop || cy > lBot) continue;
-
-                BlockCluster cl = clusters.get(i);
-                boolean focused = PerimeterGuide.isSelected(cl);
-                boolean hover = my >= lTop && my < lBot && mx >= cx && mx < cx + cardW && my >= cy && my < cy + CLUSTER_CARD_H;
-                int bg = focused ? Theme428.CARD_SELECTED : (hover ? Theme428.CARD_HOVER : Theme428.CARD_BG);
-                int border = focused ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE;
-                Theme428.drawCard(c, cx, cy, cardW, CLUSTER_CARD_H, bg, border);
-
-                c.drawItem(PerimeterHudOverlay.iconForEntry(cl.blockId), cx + 6, cy + 11);
-                String title = PerimeterHudOverlay.shortName(cl.blockId) + "  \u00D7" + cl.count;
-                c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, title, cardW - 120), cx + 28, cy + 6, Theme428.TEXT_PRIMARY);
-                String coords = "Centro [" + cl.centerX + ", " + cl.centerY + ", " + cl.centerZ + "]  ("
-                    + (cl.maxX - cl.minX + 1) + "\u00D7" + (cl.maxY - cl.minY + 1) + "\u00D7" + (cl.maxZ - cl.minZ + 1) + ")";
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, coords, cardW - 120), cx + 28, cy + 21, Theme428.TEXT_SECONDARY, false);
-
-                String tag = focused ? "Ocultar" : "Mostrar";
-                int tagX = cx + cardW - textRenderer.getWidth(tag) - 10;
-                c.drawTextWithShadow(textRenderer, tag, tagX, cy + 15, focused ? Theme428.ACCENT_GOLD : Theme428.TEXT_MUTED);
-            }
-            c.disableScissor();
-            Theme428.drawScrollbar(c, panelX + panelW - 12, lTop, lBot,
-                clusters.size() * CLUSTER_STRIDE - CLUSTER_GAP, lBot - lTop, clusterScroll, draggingScrollbar);
-        }
-        return tooltipText;
-    }
-
-    private void renderMonitorTab(DrawContext c, Perimeter sel, int cx, int cw, int mx, int my, float delta) {
-        // Card 1: Monitor status
-        int c1Y = panelY + 74;
-        Theme428.drawCard(c, cx, c1Y, cw, 86, Theme428.CARD_BG, sel.weEnabled ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE);
-        c.drawTextWithShadow(textRenderer, "MONITOR DE WORLD EATER", cx + 10, c1Y + 8, Theme428.ACCENT_GOLD);
-
-        String statusLabel = formatWeStatus(sel.weStatus);
-        int stColor = switch (sel.weStatus != null ? sel.weStatus : "IDLE") {
-            case "STALLED" -> 0xFFFF6B6B;
-            case "LOW_Y" -> 0xFF5CE07B;
-            case "UNLOADED" -> Theme428.TEXT_MUTED;
-            case "RUNNING" -> Theme428.TEXT_PRIMARY;
-            default -> Theme428.TEXT_SECONDARY;
-        };
-        c.drawTextWithShadow(textRenderer, "Estado: " + statusLabel, cx + 10, c1Y + 24, stColor);
-
-        String tntYStr = sel.weCurrentTntY == Integer.MIN_VALUE ? "--" : String.valueOf(sel.weCurrentTntY);
-        c.drawText(textRenderer, "TNT Y actual: " + tntYStr + "   (Objetivo: Y <= " + sel.effectiveTargetLowY() + ")", cx + 10, c1Y + 40, Theme428.TEXT_SECONDARY, false);
-        c.drawText(textRenderer, "Chunks cargados: " + sel.weLoadedPct + "%   ·   Dimensión: " + sel.dimension, cx + 10, c1Y + 54, Theme428.TEXT_MUTED, false);
-
-        if (sel.weHint != null && !sel.weHint.isEmpty()) {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Posible blocker: " + sel.weHint, cw - 20), cx + 10, c1Y + 69, 0xFFFFB74D, false);
-        } else {
-            c.drawText(textRenderer, "La detección de atascos se pausa automáticamente si la zona se descarga.", cx + 10, c1Y + 69, Theme428.TEXT_MUTED, false);
-        }
-
-        drawPillButton(c, cx + cw - 112, c1Y + 8, 102, 20, sel.weEnabled ? "Vigilar: ON" : "Vigilar: OFF", sel.weEnabled, mx, my);
-
-        // Card 2: Bot Grid
-        int c2Y = panelY + 168;
-        Theme428.drawCard(c, cx, c2Y, cw, 64, Theme428.CARD_BG, Theme428.BORDER_SUBTLE);
-        c.drawTextWithShadow(textRenderer, "GRILLA DE BOTS (MÍNIMO SOLAPE)", cx + 10, c2Y + 8, Theme428.TEXT_PRIMARY);
-        c.drawText(textRenderer, "Bots necesarios: " + sel.wePreviewBots + "   ·   Activos en el server: " + sel.weActiveBots, cx + 10, c2Y + 24, Theme428.TEXT_SECONDARY, false);
-        c.drawText(textRenderer, "Usa el flujo normal de reloadFakePlayers al reiniciar.", cx + 10, c2Y + 40, Theme428.TEXT_MUTED, false);
-
-        drawPillButton(c, cx + cw - 178, c2Y + 20, 84, 22, "Spawn Bots", false, mx, my);
-        drawPillButton(c, cx + cw - 90, c2Y + 20, 80, 22, "Matar Bots", false, mx, my);
-
-        // Card 3: Dimension Target Y & Stall Timeout
-        int c3Y = panelY + 238;
-        Theme428.drawCard(c, cx, c3Y, cw, 72, Theme428.CARD_BG, Theme428.BORDER_SUBTLE);
-        c.drawTextWithShadow(textRenderer, "PARÁMETROS DE ALERTA", cx + 10, c3Y + 8, Theme428.TEXT_PRIMARY);
-
-        int fieldX = cx + cw - 120;
-        int btnX = cx + cw - 58;
-        int r1Y = c3Y + 23;
-        c.drawText(textRenderer, "Capa baja (Target Y)", cx + 10, r1Y + 5, Theme428.TEXT_SECONDARY, false);
-        if (targetYField != null) {
-            targetYField.renderBox(c, fieldX, r1Y, 56, 18, mx, my, delta);
-        }
-        drawPillButton(c, btnX, r1Y, 48, 18, "Auto", false, mx, my);
-
-        int r2Y = c3Y + 46;
-        c.drawText(textRenderer, "Atasco sin explosiones (s)", cx + 10, r2Y + 5, Theme428.TEXT_SECONDARY, false);
-        if (stallSecField != null) {
-            stallSecField.renderBox(c, fieldX, r2Y, 56, 18, mx, my, delta);
-        }
-        drawPillButton(c, btnX, r2Y, 48, 18, "Aplicar", false, mx, my);
-    }
-
-    private static String formatWeStatus(String status) {
-        if (status == null) return "INACTIVO";
-        return switch (status) {
-            case "RUNNING" -> "ACTIVO";
-            case "STALLED" -> "ATASCADO";
-            case "LOW_Y" -> "CAPA BAJA";
-            case "UNLOADED" -> "DESCARGADA";
-            default -> "INACTIVO";
-        };
-    }
-
-    private void drawPillButton(DrawContext c, int x, int y, int w, int h, String label, boolean active, int mx, int my) {
-        boolean hover = mx >= x && mx < x + w && my >= y && my < y + h;
-        int bg = active ? Theme428.CARD_SELECTED : (hover ? Theme428.CARD_HOVER : Theme428.CARD_BG);
-        int border = active ? Theme428.ACCENT_GOLD : (hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-        Theme428.drawCard(c, x, y, w, h, bg, border);
-        int tw = textRenderer.getWidth(label);
-        c.drawTextWithShadow(textRenderer, label, x + (w - tw) / 2, y + (h - 8) / 2, active ? Theme428.ACCENT_GOLD : Theme428.TEXT_PRIMARY);
-    }
-
-    private static List<BlockCluster> sortedClusters(Perimeter p) {
-        if (p == null || p.clusters == null) return List.of();
-        MinecraftClient mc = MinecraftClient.getInstance();
-        List<BlockCluster> copy = new ArrayList<>(p.clusters);
-        if (mc.player != null) {
-            copy.sort(Comparator.comparingInt(cl -> {
-                double dx = cl.centerX - mc.player.getX();
-                double dy = cl.centerY - mc.player.getY();
-                double dz = cl.centerZ - mc.player.getZ();
-                return (int) (dx * dx + dy * dy + dz * dz);
-            }));
-        }
-        return copy;
-    }
-
-    @Override
-    public boolean mouseClicked(double mx, double my, int button) {
-        if (button == 0 && isCloseButtonHit(mx, my)) {
-            close();
-            return true;
-        }
-        if (super.mouseClicked(mx, my, button)) return true;
-        if (button != 0) return false;
-
-        // Sidebar clicks
-        int sTop = sidebarTop(), sBot = sidebarBottom();
-        List<Perimeter> perimeters = data.perimeters != null ? data.perimeters : List.of();
-        if (mx >= panelX + 2 && mx < panelX + SIDEBAR_W && my >= sTop && my < sBot) {
-            int idx = (int) ((my - sTop + sidebarScroll) / SIDEBAR_ROW_H);
-            if (idx >= 0 && idx < perimeters.size()) {
-                Perimeter p = perimeters.get(idx);
-                if (canDelete && mx >= panelX + SIDEBAR_W - 18) {
-                    ClientPlayNetworking.send(new PerimeterActionPayload("delete", p.id, "", ""));
-                    return true;
-                }
-                selectedId = p.id;
-                clusterScroll = targetClusterScroll = 0;
-                if (activeTab == TAB_MONITOR) init();
-                return true;
-            }
-        }
-
-        Perimeter sel = selectedPerimeter();
-        if (sel == null) return false;
-
-        int cx = contentX();
-        int cw = contentW();
-
-        // Top tabs + HUD button
-        int tabY = panelY + 46;
-        if (my >= tabY && my < tabY + 20) {
-            if (mx >= cx + cw - 198 && mx < cx + cw - 134) {
-                activeTab = TAB_ANALYSIS;
-                init();
-                return true;
-            }
-            if (mx >= cx + cw - 130 && mx < cx + cw - 58) {
-                activeTab = TAB_MONITOR;
-                savingPreset = false;
-                init();
-                return true;
-            }
-            if (mx >= cx + cw - 54 && mx < cx + cw) {
-                String nextPin = sel.id.equals(data.pinnedId) ? "" : sel.id;
-                ClientPlayNetworking.send(new PerimeterActionPayload("pin_hud", nextPin, "", ""));
-                return true;
-            }
-        }
-
-        if (activeTab == TAB_MONITOR) {
-            return handleMonitorClick(sel, cx, cw, mx, my);
-        }
-        return handleAnalysisClick(sel, cx, cw, mx, my);
-    }
-
-    private boolean handleMonitorClick(Perimeter sel, int cx, int cw, double mx, double my) {
-        int c1Y = panelY + 74;
-        if (my >= c1Y + 8 && my < c1Y + 28 && mx >= cx + cw - 112 && mx < cx + cw - 10) {
-            ClientPlayNetworking.send(new PerimeterActionPayload("we_toggle", sel.id, "", ""));
-            return true;
-        }
-
-        int c2Y = panelY + 168;
-        if (my >= c2Y + 20 && my < c2Y + 42) {
-            if (mx >= cx + cw - 178 && mx < cx + cw - 94) {
-                ClientPlayNetworking.send(new PerimeterActionPayload("we_spawn_bots", sel.id, "", ""));
-                return true;
-            }
-            if (mx >= cx + cw - 90 && mx < cx + cw - 10) {
-                ClientPlayNetworking.send(new PerimeterActionPayload("we_kill_bots", sel.id, "", ""));
-                return true;
-            }
-        }
-
-        int c3Y = panelY + 238;
-        int btnX = cx + cw - 58;
-        int r1Y = c3Y + 23;
-        if (my >= r1Y && my < r1Y + 18 && mx >= btnX && mx < btnX + 48) {
-            int autoY = Perimeter.defaultLowYFor(sel.dimension);
-            int stall = Math.max(5, Math.min(600, parseIntOr(stallSecField, sel.weStallSeconds)));
-            if (targetYField != null) targetYField.setText(String.valueOf(autoY));
-            if (stallSecField != null) stallSecField.setText(String.valueOf(stall));
-            setFocused(null);
-            return sendWeConfig(sel, autoY, stall);
-        }
-
-        int r2Y = c3Y + 46;
-        if (my >= r2Y && my < r2Y + 18 && mx >= btnX && mx < btnX + 48) {
-            return submitWeConfig();
-        }
-        return false;
     }
 
     private int parseIntOr(UiTextField field, int fallback) {
@@ -658,22 +464,32 @@ public final class PerimetersScreen extends UiScreen {
         }
     }
 
-    private boolean submitWeConfig() {
+    private void applyAutoY() {
         Perimeter sel = selectedPerimeter();
-        if (sel == null) return false;
+        if (sel == null) return;
+        int autoY = Perimeter.defaultLowYFor(sel.dimension);
+        int stall = Math.max(5, Math.min(600, parseIntOr(stallSecField, sel.weStallSeconds)));
+        if (targetYField != null) targetYField.setText(String.valueOf(autoY));
+        if (stallSecField != null) stallSecField.setText(String.valueOf(stall));
+        setFocused(null);
+        sendWeConfig(sel, autoY, stall);
+    }
+
+    private void submitWeConfig() {
+        Perimeter sel = selectedPerimeter();
+        if (sel == null) return;
         int y = Math.max(-64, Math.min(320, parseIntOr(targetYField, sel.effectiveTargetLowY())));
         int s = Math.max(5, Math.min(600, parseIntOr(stallSecField, sel.weStallSeconds)));
         if (targetYField != null) targetYField.setText(String.valueOf(y));
         if (stallSecField != null) stallSecField.setText(String.valueOf(s));
         setFocused(null);
-        return sendWeConfig(sel, y, s);
+        sendWeConfig(sel, y, s);
     }
 
-    private boolean sendWeConfig(Perimeter sel, int targetY, int stallSec) {
+    private void sendWeConfig(Perimeter sel, int targetY, int stallSec) {
         int clampedY = Math.max(-64, Math.min(320, targetY));
         int clampedS = Math.max(5, Math.min(600, stallSec));
         ClientPlayNetworking.send(new PerimeterActionPayload("we_config", sel.id, String.valueOf(clampedY), String.valueOf(clampedS)));
-        return true;
     }
 
     private void submitBounds() {
@@ -698,112 +514,820 @@ public final class PerimetersScreen extends UiScreen {
         init();
     }
 
-    private boolean handleAnalysisClick(Perimeter sel, int cx, int cw, double mx, double my) {
-        int actY = panelY + 70;
-        if (my >= actY && my < actY + 18) {
-            if (mx >= cx && mx < cx + 68) {
-                if (this.client != null) {
-                    this.client.setScreen(new BlockPalettePickerScreen(this, sel));
+    // ---------------------------------------------------------------- datos derivados
+
+    private static List<BlockCluster> sortedClusters(Perimeter p) {
+        if (p == null || p.clusters == null) return List.of();
+        MinecraftClient mc = MinecraftClient.getInstance();
+        List<BlockCluster> copy = new ArrayList<>(p.clusters);
+        if (mc.player != null) {
+            copy.sort(Comparator.comparingDouble(cl -> {
+                double dx = cl.centerX - mc.player.getX();
+                double dy = cl.centerY - mc.player.getY();
+                double dz = cl.centerZ - mc.player.getZ();
+                return dx * dx + dy * dy + dz * dz;
+            }));
+        }
+        return copy;
+    }
+
+    /** Total por bloque, de mayor a menor. */
+    private static List<Map.Entry<String, Integer>> blockTotals(Perimeter p) {
+        Map<String, Integer> totals = new LinkedHashMap<>();
+        if (p != null && p.clusters != null) {
+            for (BlockCluster cl : p.clusters) totals.merge(cl.blockId, cl.count, Integer::sum);
+        }
+        List<Map.Entry<String, Integer>> out = new ArrayList<>(totals.entrySet());
+        out.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+        return out;
+    }
+
+    /** «Seleccionado: N bloques · M de T grupos» para los grupos resaltados de la zona, o null si no hay ninguno. */
+    private static String selectionSummary(Perimeter p) {
+        if (p == null || p.clusters == null || p.clusters.isEmpty()) return null;
+        int groups = 0;
+        long blocks = 0;
+        for (BlockCluster cl : p.clusters) {
+            if (PerimeterGuide.isSelected(cl)) {
+                groups++;
+                blocks += cl.count;
+            }
+        }
+        if (groups == 0) return null;
+        return "Seleccionado: " + fmt((int) Math.min(Integer.MAX_VALUE, blocks)) + (blocks == 1 ? " bloque · " : " bloques · ")
+            + groups + " de " + p.clusters.size() + (p.clusters.size() == 1 ? " grupo" : " grupos");
+    }
+
+    private static boolean partial(Perimeter p) {
+        return !p.complete && p.totalChunks > 0;
+    }
+
+    private int summaryH(Perimeter p, int blocks) {
+        if (blocks == 0) return 0;
+        return blocks * BLOCK_ROW_H + (partial(p) ? 12 : 0) + 8;
+    }
+
+    private int listContentH(Perimeter p) {
+        if (zoneView) return p.composition == null ? 0 : p.composition.size() * COMP_ROW_H;
+        List<BlockCluster> cl = p.clusters != null ? p.clusters : List.of();
+        if (cl.isEmpty()) return 0;
+        return summaryH(p, blockTotals(p).size()) + cl.size() * (CLUSTER_H + CLUSTER_GAP) - CLUSTER_GAP;
+    }
+
+    private int maxListScroll(Perimeter p) {
+        if (p == null) return 0;
+        return Math.max(0, listContentH(p) - (listBottom() - listTop()));
+    }
+
+    private int sidebarContentH() {
+        return perimeters().size() * (ZONE_H + ZONE_GAP) + NEW_ZONE_H;
+    }
+
+    private int maxSidebarScroll() {
+        return Math.max(0, sidebarContentH() - (sidebarBottom() - sidebarTop()));
+    }
+
+    private static String prettyDimension(String dim) {
+        if (dim == null) return "?";
+        return switch (dim) {
+            case "minecraft:overworld" -> "Overworld";
+            case "minecraft:the_nether" -> "Nether";
+            case "minecraft:the_end" -> "End";
+            default -> dim.contains(":") ? dim.substring(dim.indexOf(':') + 1) : dim;
+        };
+    }
+
+    private static String sizeText(Perimeter p) {
+        return (p.maxX - p.minX + 1) + "×" + (p.maxY - p.minY + 1) + "×" + (p.maxZ - p.minZ + 1);
+    }
+
+    /** Bloques reales de la zona en formato corto, o el estado del conteo si aún no hay cifra. */
+    private static String solidText(Perimeter p) {
+        if (p.solidCounted) return compact(p.solidBlocks) + " bloques";
+        if (p.scanning) return "Contando… " + compact(p.solidBlocks);
+        return "Sin contar";
+    }
+
+    /** Bloques que caben en la zona (ancho × alto × fondo). */
+    private static long volume(Perimeter p) {
+        return (long) (p.maxX - p.minX + 1) * (p.maxY - p.minY + 1) * (p.maxZ - p.minZ + 1);
+    }
+
+    /** 950 · 12.4K · 1.2M · 3.5MM (mil millones). */
+    private static String compact(long n) {
+        if (n < 1_000) return String.valueOf(n);
+        double v;
+        String suffix;
+        if (n < 1_000_000) { v = n / 1e3; suffix = "K"; }
+        else if (n < 1_000_000_000L) { v = n / 1e6; suffix = "M"; }
+        else { v = n / 1e9; suffix = "MM"; }
+        String num = v >= 100 ? String.valueOf(Math.round(v)) : String.format(java.util.Locale.ROOT, "%.1f", v);
+        if (num.endsWith(".0")) num = num.substring(0, num.length() - 2);
+        return num + suffix;
+    }
+
+    private static String fmtLong(long n) {
+        return String.format(java.util.Locale.ROOT, "%,d", n).replace(',', '.');
+    }
+
+    private static int chunkCount(Perimeter p) {
+        if (p.totalChunks > 0) return p.totalChunks;
+        return ((Math.floorDiv(p.maxX, 16) - Math.floorDiv(p.minX, 16)) + 1)
+            * ((Math.floorDiv(p.maxZ, 16) - Math.floorDiv(p.minZ, 16)) + 1);
+    }
+
+    private static String formatWeStatus(String status) {
+        if (status == null) return "INACTIVO";
+        return switch (status) {
+            case "RUNNING" -> "ACTIVO";
+            case "STALLED" -> "ATASCADO";
+            case "LOW_Y" -> "CAPA BAJA";
+            case "UNLOADED" -> "DESCARGADA";
+            default -> "INACTIVO";
+        };
+    }
+
+    private static int weStatusColor(String status) {
+        return switch (status != null ? status : "IDLE") {
+            case "STALLED" -> STALLED;
+            case "LOW_Y" -> LOW_Y;
+            case "RUNNING" -> Theme428.TEXT_PRIMARY;
+            case "UNLOADED" -> Theme428.TEXT_MUTED;
+            default -> Theme428.TEXT_SECONDARY;
+        };
+    }
+
+    private static String fmt(int n) {
+        return String.format(java.util.Locale.ROOT, "%,d", n).replace(',', '.');
+    }
+
+    private static String ago(long whenMs) {
+        long s = Math.max(0, (System.currentTimeMillis() - whenMs) / 1000);
+        if (s < 60) return "hace un momento";
+        if (s < 3600) return "hace " + (s / 60) + " min";
+        if (s < 86400) return "hace " + (s / 3600) + " h";
+        return "hace " + (s / 86400) + " d";
+    }
+
+    /** Estimación de lo que falta, a partir del ritmo observado desde que se abrió la pantalla. */
+    private String eta(Perimeter p) {
+        if (!p.scanning || p.totalChunks <= 0) {
+            etaId = null;
+            return "";
+        }
+        long now = System.currentTimeMillis();
+        if (!p.id.equals(etaId) || p.scannedChunks < etaStartChunks) {
+            etaId = p.id;
+            etaStartMs = now;
+            etaStartChunks = p.scannedChunks;
+            return "";
+        }
+        double secs = (now - etaStartMs) / 1000.0;
+        int done = p.scannedChunks - etaStartChunks;
+        if (secs < 2 || done <= 0) return "";
+        double left = (p.totalChunks - p.scannedChunks) / (done / secs);
+        if (left < 60) return " · ~" + Math.max(1, (int) Math.round(left)) + " s";
+        if (left < 3600) return " · ~" + (int) Math.round(left / 60) + " min";
+        return " · ~" + String.format(java.util.Locale.ROOT, "%.1f", left / 3600) + " h";
+    }
+
+    // ---------------------------------------------------------------- render
+
+    @Override
+    public void render(DrawContext c, int mx, int my, float delta) {
+        layoutPanel();
+        layoutControls();
+        Perimeter sel = selectedPerimeter();
+
+        targetSidebarScroll = Math.max(0, Math.min(targetSidebarScroll, maxSidebarScroll()));
+        sidebarScroll += (targetSidebarScroll - sidebarScroll) * Math.min(1.0, delta * 0.45 + 0.25);
+        targetListScroll = Math.max(0, Math.min(targetListScroll, maxListScroll(sel)));
+        listScroll += (targetListScroll - listScroll) * Math.min(1.0, delta * 0.45 + 0.25);
+
+        renderBackground(c, mx, my, delta);
+        int n = perimeters().size();
+        String subtitle = n + (n == 1 ? " zona" : " zonas") + (sel != null ? " · " + sel.name : "");
+        drawWindowFrame(c, "Perímetros", subtitle);
+        drawCloseButton(c, mx, my);
+
+        String tooltip = renderSidebar(c, mx, my);
+
+        int cx = contentX();
+        int cw = contentW();
+        if (sel == null) {
+            int midY = (bodyTop() + bodyBottom()) / 2;
+            c.drawCenteredTextWithShadow(textRenderer, "Todavía no hay zonas.", cx + cw / 2, midY - 12, Theme428.TEXT_SECONDARY);
+            c.drawCenteredTextWithShadow(textRenderer, "Crea una con «+ Nueva zona» o /perimeter <nombre> <esquina1> <esquina2>.",
+                cx + cw / 2, midY + 4, Theme428.TEXT_MUTED);
+        } else if (activeTab == TAB_ANALYSIS) {
+            String t = renderAnalysis(c, sel, cx, cw, mx, my, delta);
+            if (t != null) tooltip = t;
+        } else {
+            renderMonitor(c, sel, cx, cw, mx, my, delta);
+        }
+
+        Theme428.drawFooter(c, panelX, panelY + panelH - FOOTER_H, panelW, panelY + panelH);
+        String footer = activeTab == TAB_MONITOR && sel != null
+            ? "Vigilancia en game-ticks reales · Los avisos van al bot de Discord"
+            : "Clic en un resultado para resaltarlo en el mundo · Update re-escanea al instante";
+        int footY = panelY + panelH - FOOTER_H + 9;
+        String picked = activeTab == TAB_ANALYSIS ? selectionSummary(sel) : null;
+        if (picked != null) {
+            int pw = textRenderer.getWidth(picked);
+            c.drawText(textRenderer, picked, panelX + 14, footY, Theme428.TEXT_PRIMARY, false);
+            int room = panelW - 28 - pw - 16;
+            if (room > 60) {
+                String hint = Theme428.ellipsize(textRenderer, footer, room);
+                c.drawText(textRenderer, hint, panelX + panelW - 14 - textRenderer.getWidth(hint), footY, Theme428.TEXT_MUTED, false);
+            }
+        } else {
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, footer, panelW - 28), panelX + 14, footY, Theme428.TEXT_MUTED, false);
+        }
+
+        super.render(c, mx, my, delta);
+
+        if (presetMenuOpen && sel != null) {
+            String t = renderPresetMenu(c, mx, my);
+            if (t != null) tooltip = t;
+        }
+        if (tooltip == null) tooltip = buttonTooltip(mx, my);
+        if (tooltip != null) c.drawTooltip(textRenderer, Text.literal(tooltip), mx, my);
+    }
+
+    private String buttonTooltip(int mx, int my) {
+        if (isCloseButtonHit(mx, my)) return "Cerrar";
+        if (hudBtn.visible && hudBtn.isMouseOver(mx, my)) return "Mostrar esta zona en el HUD";
+        if (regionBtn.visible && regionBtn.isMouseOver(mx, my)) return "Cambiar las esquinas de la zona";
+        if (addBlockBtn.visible && addBlockBtn.isMouseOver(mx, my)) return "Elegir bloques o #tags para contar";
+        if (savePresetBtn.visible && savePresetBtn.isMouseOver(mx, my)) return "Guardar esta paleta para usarla en otras zonas";
+        if (scanBtn.visible && scanBtn.isMouseOver(mx, my)) {
+            Perimeter sel = selectedPerimeter();
+            if (sel != null && sel.scanning) return "Parar el escaneo";
+            return sel != null && sel.dirtyChunkCount > 0
+                ? "Re-escanear los " + sel.dirtyChunkCount + " chunks que han cambiado"
+                : "Volver a escanear la zona";
+        }
+        if (showAllBtn.visible && showAllBtn.isMouseOver(mx, my)) return "Resaltar todos los resultados en el mundo";
+        if (hideAllBtn.visible && hideAllBtn.isMouseOver(mx, my)) return "Quitar todos los resaltados";
+        if (killBotsBtn.visible && killBotsBtn.isMouseOver(mx, my)) return "Desconectar los bots de esta zona";
+        if (spawnBotsBtn.visible && spawnBotsBtn.isMouseOver(mx, my)) return "Conectar los bots que mantienen la zona cargada";
+        if (autoYBtn.visible && autoYBtn.isMouseOver(mx, my)) return "Usar la capa baja por defecto de la dimensión";
+        return null;
+    }
+
+    private String renderSidebar(DrawContext c, int mx, int my) {
+        String tooltip = null;
+        c.fill(panelX + 1, panelY + 44, panelX + SIDEBAR_W, panelY + panelH - FOOTER_H, Theme428.SIDEBAR_BG);
+        c.fill(panelX + SIDEBAR_W, panelY + 44, panelX + SIDEBAR_W + 1, panelY + panelH - FOOTER_H, Theme428.BORDER_SUBTLE);
+
+        int top = sidebarTop(), bot = sidebarBottom();
+        int x = panelX + 6;
+        int w = SIDEBAR_W - 12;
+        boolean inSide = mx >= x && mx < x + w && my >= top && my < bot;
+        List<Perimeter> list = perimeters();
+        c.enableScissor(panelX + 2, top, panelX + SIDEBAR_W - 1, bot);
+        for (int i = 0; i < list.size(); i++) {
+            Perimeter p = list.get(i);
+            int y = top + i * (ZONE_H + ZONE_GAP) - (int) Math.round(sidebarScroll);
+            if (y + ZONE_H < top || y > bot) continue;
+            boolean isSel = p.id.equals(selectedId);
+            boolean hover = inSide && my >= y && my < y + ZONE_H;
+            Theme428.drawCard(c, x, y, w, ZONE_H,
+                isSel ? Theme428.CARD_SELECTED : (hover ? Theme428.CARD_HOVER : Theme428.CARD_BG),
+                isSel ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+            if (isSel) c.fill(x, y, x + 2, y + ZONE_H, Theme428.ACCENT_GOLD);
+
+            int nameRight = x + w - 8;
+            if (p.weEnabled) nameRight -= textRenderer.getWidth("WE") + 14;
+            if (canDelete && hover) nameRight -= 12;
+            String prefix = p.id.equals(data.pinnedId) ? "• " : "";
+            c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, prefix + p.name, nameRight - x - 8), x + 7, y + 5,
+                isSel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
+            int bx = x + w - 6;
+            if (canDelete && hover) {
+                bx -= 10;
+                boolean overDel = mx >= bx - 2;
+                c.drawText(textRenderer, "×", bx + 2, y + 5, overDel ? STALLED : Theme428.TEXT_MUTED, false);
+                if (overDel) tooltip = "Borrar la zona «" + p.name + "»";
+                bx -= 4;
+            }
+            if (p.weEnabled) {
+                int bw = textRenderer.getWidth("WE") + 10;
+                Theme428.drawBadge(c, textRenderer, bx - bw, y + 3, "WE", Theme428.CARD_ALT_BG, weStatusColor(p.weStatus));
+            }
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, sizeText(p) + " · " + solidText(p), w - 14),
+                x + 7, y + 17, Theme428.TEXT_MUTED, false);
+            String third;
+            int thirdColor = Theme428.TEXT_MUTED;
+            if (p.scanning && p.totalChunks > 0) {
+                third = "Escaneando " + (p.scannedChunks * 100 / p.totalChunks) + "%";
+                thirdColor = Theme428.TEXT_SECONDARY;
+            } else if (p.weEnabled) {
+                third = "WE " + formatWeStatus(p.weStatus).toLowerCase(java.util.Locale.ROOT);
+                thirdColor = weStatusColor(p.weStatus);
+            } else {
+                third = prettyDimension(p.dimension) + " · " + fmt(chunkCount(p)) + " chunks";
+            }
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, third, w - 14), x + 7, y + 29, thirdColor, false);
+        }
+
+        int ny = top + list.size() * (ZONE_H + ZONE_GAP) - (int) Math.round(sidebarScroll);
+        if (ny < bot && ny + NEW_ZONE_H > top) {
+            boolean hover = inSide && my >= ny && my < ny + NEW_ZONE_H;
+            drawDashedCard(c, x, ny, w, NEW_ZONE_H, hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE, hover ? Theme428.CARD_HOVER : 0);
+            c.drawCenteredTextWithShadow(textRenderer, "+ Nueva zona", x + w / 2, ny + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
+            c.drawCenteredTextWithShadow(textRenderer, "con /perimeter", x + w / 2, ny + 18, Theme428.TEXT_MUTED);
+            if (hover) tooltip = "Abre el chat con /perimeter <nombre> <esquina1> <esquina2>";
+        }
+        c.disableScissor();
+        Theme428.drawScrollbar(c, panelX + SIDEBAR_W - 5, top, bot, sidebarContentH(), bot - top, sidebarScroll, false);
+        return tooltip;
+    }
+
+    private static void drawDashedCard(DrawContext c, int x, int y, int w, int h, int color, int bg) {
+        if (bg != 0) c.fill(x, y, x + w, y + h, bg);
+        for (int i = x; i < x + w; i += 4) {
+            int e = Math.min(i + 2, x + w);
+            c.fill(i, y, e, y + 1, color);
+            c.fill(i, y + h - 1, e, y + h, color);
+        }
+        for (int j = y; j < y + h; j += 4) {
+            int e = Math.min(j + 2, y + h);
+            c.fill(x, j, x + 1, e, color);
+            c.fill(x + w - 1, j, x + w, e, color);
+        }
+    }
+
+    private void drawLabel(DrawContext c, String text, int x, int y) {
+        c.drawText(textRenderer, text, x, y, Theme428.TEXT_MUTED, false);
+    }
+
+    private String renderAnalysis(DrawContext c, Perimeter sel, int cx, int cw, int mx, int my, float delta) {
+        String tooltip = null;
+
+        // Esquinas
+        String coords = "[" + sel.minX + ", " + sel.minY + ", " + sel.minZ + "] → [" + sel.maxX + ", " + sel.maxY + ", " + sel.maxZ + "]";
+        int coordsRight = regionBtn.visible ? regionBtn.getX() - 8 : cx + cw;
+        // Volumen destacado a la izquierda; luego esquinas y dimensión.
+        long vol = volume(sel);
+        String volTxt = solidText(sel);
+        int volW = textRenderer.getWidth(volTxt);
+        int rowY = bodyTop() + 5;
+        c.drawTextWithShadow(textRenderer, volTxt, cx, rowY, Theme428.TEXT_PRIMARY);
+        if (mx >= cx && mx < cx + volW && my >= rowY - 2 && my < rowY + 10) {
+            tooltip = sel.solidCounted
+                ? fmtLong(sel.solidBlocks) + " bloques reales (sin aire, bedrock ni líquidos) de " + fmtLong(vol) + " posibles"
+                : (sel.scanning ? "Contando bloques reales: " + fmtLong(sel.solidBlocks) + " por ahora"
+                    : "Pulsa Update para contar los bloques reales (sin aire, bedrock ni líquidos)");
+        }
+        int restX = cx + volW + 4;
+        if (coordsRight - restX > 20) {
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "· " + coords + " · " + prettyDimension(sel.dimension), coordsRight - restX),
+                restX, rowY, Theme428.TEXT_SECONDARY, false);
+        }
+
+        if (editingBounds) {
+            int by = boundsCardY();
+            Theme428.drawCard(c, cx, by, cw, 62, Theme428.CARD_BG, Theme428.BORDER_SUBTLE);
+            int rx1 = sel.hasOrigBounds ? sel.origMinX : sel.minX;
+            int ry1 = sel.hasOrigBounds ? sel.origMinY : sel.minY;
+            int rz1 = sel.hasOrigBounds ? sel.origMinZ : sel.minZ;
+            int rx2 = sel.hasOrigBounds ? sel.origMaxX : sel.maxX;
+            int ry2 = sel.hasOrigBounds ? sel.origMaxY : sel.maxY;
+            int rz2 = sel.hasOrigBounds ? sel.origMaxZ : sel.maxZ;
+            String refTxt = "Al crearla: [" + rx1 + ", " + ry1 + ", " + rz1 + "] → [" + rx2 + ", " + ry2 + ", " + rz2 + "]";
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, refTxt, cw - 16), cx + 8, by + 5, Theme428.TEXT_MUTED, false);
+            c.drawText(textRenderer, "P1", cx + 8, by + 22, Theme428.TEXT_SECONDARY, false);
+            c.drawText(textRenderer, "P2", cx + 8, by + 43, Theme428.TEXT_SECONDARY, false);
+            for (int i = 0; i < 6; i++) {
+                if (boundFields[i] != null) {
+                    boundFields[i].renderBox(c, boundFieldX(cx, i), boundFieldY(by, i), 58, 17, mx, my, delta);
                 }
-                return true;
-            }
-            if (mx >= cx + 72 && mx < cx + 128) {
-                showPresetsBar = !showPresetsBar;
-                savingPreset = false;
-                editingBounds = false;
-                init();
-                return true;
-            }
-            if (mx >= cx + 132 && mx < cx + 200) {
-                ClientPlayNetworking.send(new PerimeterActionPayload(sel.scanning ? "cancel" : "update", sel.id, "", ""));
-                return true;
-            }
-            if (canDelete && mx >= cx + 204 && mx < cx + 256) {
-                editingBounds = !editingBounds;
-                showPresetsBar = false;
-                savingPreset = false;
-                init();
-                return true;
             }
         }
 
-        if (showPresetsBar && !savingPreset) {
-            int py = panelY + 92;
-            if (my >= py && my < py + 18) {
-                if (mx >= cx + cw - 104 && mx < cx + cw) {
-                    savingPreset = true;
-                    init();
-                    return true;
-                }
-                int px = cx;
-                for (Map.Entry<String, List<String>> e : data.presets.entrySet()) {
-                    String presetName = e.getKey();
-                    String shownName = Theme428.ellipsize(textRenderer, presetName, 76);
-                    int pw = textRenderer.getWidth(shownName) + 22;
-                    if (px + pw > cx + cw - 108) break;
-                    if (mx >= px && mx < px + pw) {
-                        if (mx >= px + pw - 14) {
-                            if (presetName.equals(lastPresetName)) lastPresetName = "";
-                            ClientPlayNetworking.send(new PerimeterActionPayload("delete_preset", sel.id, presetName, ""));
-                        } else {
-                            lastPresetName = presetName;
-                            ClientPlayNetworking.send(new PerimeterActionPayload("apply_preset", sel.id, presetName, ""));
-                        }
-                        return true;
-                    }
-                    px += pw + 4;
-                }
-            }
+        // Paleta
+        int ly = paletteLabelY();
+        drawLabel(c, "PALETA A CONTAR" + (sel.palette.isEmpty() ? "" : " (" + sel.palette.size() + ")"), cx, ly + 4);
+        if (savingPreset && presetNameField != null) {
+            presetNameField.renderBox(c, cx + 110, ly - 1, Math.max(80, cw - 110 - 136), 20, mx, my, delta);
+        }
+        String t = renderChips(c, sel, cx, cw, mx, my);
+        if (t != null) tooltip = t;
+
+        // Escaneo
+        int sy = scanLabelY();
+        drawLabel(c, "ESCANEO", cx, sy);
+        int ry = scanRowY();
+        String scanText;
+        float ratio;
+        if (sel.scanning || partial(sel)) {
+            scanText = fmt(sel.scannedChunks) + " / " + fmt(sel.totalChunks) + " chunks" + eta(sel);
+            ratio = sel.totalChunks > 0 ? (float) sel.scannedChunks / sel.totalChunks : 0f;
+        } else if (sel.complete) {
+            scanText = "Completo · " + fmt(chunkCount(sel)) + " chunks"
+                + (sel.lastScanAt > 0 ? " · " + ago(sel.lastScanAt) : "")
+                + (sel.dirtyChunkCount > 0 ? " · " + sel.dirtyChunkCount + " cambiados" : "");
+            ratio = 1f;
+        } else {
+            scanText = "Sin escanear";
+            ratio = 0f;
+        }
+        int textRight = scanBtn.visible ? scanBtn.getX() - 8 : cx + cw;
+        int maxText = Math.max(60, (textRight - cx) * 3 / 5);
+        String shown = Theme428.ellipsize(textRenderer, scanText, maxText);
+        int tw = textRenderer.getWidth(shown);
+        int barRight = textRight - tw - 8;
+        if (barRight - cx >= 30) {
+            Theme428.drawProgressBar(c, cx, ry + 5, barRight - cx, 8, ratio, ratio >= 1f ? LOW_Y : BAR_FILL);
+            c.drawText(textRenderer, shown, textRight - tw, ry + 5, Theme428.TEXT_SECONDARY, false);
+        } else {
+            c.drawText(textRenderer, shown, cx, ry + 5, Theme428.TEXT_SECONDARY, false);
         }
 
-        int pBoxY = paletteBoxY();
-        int tileX0 = cx + 8;
-        int tileY0 = pBoxY + 17;
-        int perRow = Math.max(1, (cw - 16) / (PALETTE_TILE + PALETTE_GAP));
-        int maxTiles = Math.min(sel.palette.size(), perRow);
-        if (my >= tileY0 && my < tileY0 + PALETTE_TILE && mx >= tileX0 && mx < tileX0 + maxTiles * (PALETTE_TILE + PALETTE_GAP)) {
-            int idx = (int) ((mx - tileX0) / (PALETTE_TILE + PALETTE_GAP));
-            int rel = (int) ((mx - tileX0) % (PALETTE_TILE + PALETTE_GAP));
-            if (rel < PALETTE_TILE && idx >= 0 && idx < maxTiles) {
-                String entry = sel.palette.get(idx);
-                ClientPlayNetworking.send(new PerimeterActionPayload("remove_palette", sel.id, entry, ""));
-                return true;
-            }
-        }
-
-        int chY = clusterHeaderY();
+        // Resultados
         List<BlockCluster> clusters = sortedClusters(sel);
-        if (my >= chY && my < chY + 16) {
-            if (mx >= cx + cw - 116 && mx < cx + cw - 64) {
-                PerimeterGuide.selectAll(clusters);
+        int rly = resultsLabelY();
+        drawLabel(c, "RESULTADOS", cx, rly);
+        int infoX = zoneViewBtn.getX() + zoneViewBtn.getWidth() + 8;
+        int resRight = showAllBtn.visible ? showAllBtn.getX() - 8 : cx + cw;
+        String resInfo = zoneView
+            ? (sel.composition == null || sel.composition.isEmpty() ? "" : sel.composition.size() + (sel.composition.size() == 1 ? " tipo de bloque" : " tipos de bloque"))
+            : (clusters.isEmpty() ? "" : clusters.size() + (clusters.size() == 1 ? " grupo · " : " grupos · ") + fmt(sel.totalMatchedBlocks) + " bloques");
+        if (!resInfo.isEmpty() && resRight - infoX > 30) {
+            drawLabel(c, Theme428.ellipsize(textRenderer, resInfo, resRight - infoX), infoX, rly);
+        }
+        if (zoneView) {
+            String compTip = renderComposition(c, sel, cx, cw, mx, my);
+            return compTip != null ? compTip : tooltip;
+        }
+
+        int lTop = listTop(), lBot = listBottom();
+        if (clusters.isEmpty()) {
+            String msg = sel.palette.isEmpty() ? "Añade bloques a la paleta para ver dónde están."
+                : (sel.scanning ? "Buscando…" : (sel.complete ? "No hay bloques de la paleta en la zona." : "Sin resultados todavía: pulsa Update."));
+            c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, lTop + Math.max(6, (lBot - lTop) / 2 - 4), Theme428.TEXT_MUTED);
+            return tooltip;
+        }
+
+        List<Map.Entry<String, Integer>> totals = blockTotals(sel);
+        int maxTotal = totals.isEmpty() ? 1 : Math.max(1, totals.get(0).getValue());
+        int rowW = cw - 8;
+        boolean inList = my >= lTop && my < lBot && mx >= cx && mx < cx + rowW;
+        c.enableScissor(cx, lTop, cx + cw, lBot);
+        int y = lTop - (int) Math.round(listScroll);
+        int nameW = Math.min(120, rowW / 3);
+        int numW = textRenderer.getWidth("000.000") + 4;
+        for (Map.Entry<String, Integer> e : totals) {
+            if (y + BLOCK_ROW_H >= lTop && y <= lBot) {
+                boolean hover = inList && my >= y && my < y + BLOCK_ROW_H;
+                boolean allOn = clusters.stream().filter(cl -> e.getKey().equals(cl.blockId)).allMatch(PerimeterGuide::isSelected);
+                if (hover) c.fill(cx, y, cx + rowW, y + BLOCK_ROW_H, Theme428.CARD_HOVER);
+                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, PerimeterHudOverlay.shortName(e.getKey()), nameW - 4), cx + 4, y + 3,
+                    allOn ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                int barX = cx + nameW;
+                int barW = rowW - nameW - numW - 4;
+                if (barW > 10) {
+                    Theme428.drawProgressBar(c, barX, y + 4, barW, 6, (float) e.getValue() / maxTotal, allOn ? Theme428.TEXT_PRIMARY : BAR_FILL);
+                }
+                String num = fmt(e.getValue());
+                c.drawText(textRenderer, num, cx + rowW - 4 - textRenderer.getWidth(num), y + 3, Theme428.TEXT_SECONDARY, false);
+                if (hover) tooltip = allOn ? "Clic para dejar de resaltar todos los grupos de este bloque" : "Clic para resaltar todos los grupos de este bloque";
+            }
+            y += BLOCK_ROW_H;
+        }
+        if (partial(sel)) {
+            c.drawText(textRenderer, "Parcial: se completan al terminar el escaneo", cx + 4, y + 2, AMBER, false);
+            y += 12;
+        }
+        y += 8;
+
+        for (BlockCluster cl : clusters) {
+            if (y + CLUSTER_H >= lTop && y <= lBot) {
+                boolean on = PerimeterGuide.isSelected(cl);
+                boolean hover = inList && my >= y && my < y + CLUSTER_H;
+                Theme428.drawCard(c, cx, y, rowW, CLUSTER_H,
+                    on ? Theme428.CARD_SELECTED : (hover ? Theme428.CARD_HOVER : Theme428.CARD_BG),
+                    on ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE);
+                c.drawItem(PerimeterHudOverlay.iconForEntry(cl.blockId), cx + 6, y + 7);
+                String tag = on ? "Resaltado" : "Resaltar";
+                int tagW = textRenderer.getWidth(tag);
+                int textW = rowW - 30 - tagW - 16;
+                c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, PerimeterHudOverlay.shortName(cl.blockId) + "  ×" + fmt(cl.count), textW),
+                    cx + 28, y + 5, Theme428.TEXT_PRIMARY);
+                String where = "[" + cl.centerX + ", " + cl.centerY + ", " + cl.centerZ + "]  "
+                    + (cl.maxX - cl.minX + 1) + "×" + (cl.maxY - cl.minY + 1) + "×" + (cl.maxZ - cl.minZ + 1);
+                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, where, textW), cx + 28, y + 17, Theme428.TEXT_MUTED, false);
+                c.drawText(textRenderer, tag, cx + rowW - tagW - 8, y + 11, on ? Theme428.TEXT_PRIMARY : (hover ? Theme428.TEXT_SECONDARY : Theme428.TEXT_MUTED), false);
+            }
+            y += CLUSTER_H + CLUSTER_GAP;
+        }
+        c.disableScissor();
+        Theme428.drawScrollbar(c, cx + cw - 4, lTop, lBot, listContentH(sel), lBot - lTop, listScroll, draggingScrollbar);
+        return tooltip;
+    }
+
+    /** «Toda la zona»: cada tipo de bloque real con su cantidad y su parte del total. */
+    private String renderComposition(DrawContext c, Perimeter sel, int cx, int cw, int mx, int my) {
+        int lTop = listTop(), lBot = listBottom();
+        List<Map.Entry<String, Long>> rows = composition(sel);
+        if (rows.isEmpty()) {
+            String msg = sel.scanning ? "Contando…" : "Pulsa Update para ver de qué está hecha la zona.";
+            c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, lTop + Math.max(6, (lBot - lTop) / 2 - 4), Theme428.TEXT_MUTED);
+            return null;
+        }
+        String tooltip = null;
+        long total = Math.max(1, rows.stream().mapToLong(Map.Entry::getValue).sum());
+        int rowW = cw - 8;
+        boolean inList = my >= lTop && my < lBot && mx >= cx && mx < cx + rowW;
+        int pctW = textRenderer.getWidth("100%");
+        int numW = textRenderer.getWidth("999.9K");
+        c.enableScissor(cx, lTop, cx + cw, lBot);
+        int y = lTop - (int) Math.round(listScroll);
+        for (Map.Entry<String, Long> e : rows) {
+            if (y + COMP_ROW_H >= lTop && y <= lBot) {
+                String id = e.getKey();
+                boolean inPalette = sel.palette.contains(id);
+                boolean hover = inList && my >= y && my < y + COMP_ROW_H;
+                if (hover) c.fill(cx, y, cx + rowW, y + COMP_ROW_H, Theme428.CARD_HOVER);
+                c.drawItem(PerimeterHudOverlay.iconForEntry(id), cx + 4, y + 1);
+                int nameRight = cx + rowW - 8 - pctW - 10 - numW;
+                String name = PerimeterHudOverlay.shortName(id) + (inPalette ? "  · en la paleta" : "");
+                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, name, nameRight - (cx + 26)), cx + 26, y + 5,
+                    inPalette ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                String num = compact(e.getValue());
+                c.drawText(textRenderer, num, cx + rowW - 8 - pctW - 10 - textRenderer.getWidth(num), y + 5, Theme428.TEXT_PRIMARY, false);
+                double pct = e.getValue() * 100.0 / total;
+                String pctTxt = pct >= 1 ? Math.round(pct) + "%" : (pct >= 0.1 ? String.format(java.util.Locale.ROOT, "%.1f%%", pct) : "<0.1%");
+                c.drawText(textRenderer, pctTxt, cx + rowW - 4 - textRenderer.getWidth(pctTxt), y + 5, Theme428.TEXT_MUTED, false);
+                if (hover) {
+                    tooltip = fmtLong(e.getValue()) + " bloques · " + (inPalette ? "ya está en la paleta" : "clic para añadirlo a la paleta y ver dónde está");
+                }
+            }
+            y += COMP_ROW_H;
+        }
+        c.disableScissor();
+        Theme428.drawScrollbar(c, cx + cw - 4, lTop, lBot, listContentH(sel), lBot - lTop, listScroll, draggingScrollbar);
+        return tooltip;
+    }
+
+    /** Un chip de paleta: icono + nombre + ×. */
+    private int chipWidth(String entry) {
+        return 20 + textRenderer.getWidth(Theme428.ellipsize(textRenderer, PerimeterHudOverlay.shortName(entry), 90)) + 14;
+    }
+
+    /** Posiciones de los chips visibles; el último puede ser "+N" (índice -1) si no caben todos. */
+    private List<int[]> chipLayout(Perimeter sel, int cx, int cw) {
+        List<int[]> out = new ArrayList<>();
+        int x = cx, row = 0;
+        int moreW = textRenderer.getWidth("+999 más") + 12;
+        for (int i = 0; i < sel.palette.size(); i++) {
+            int w = chipWidth(sel.palette.get(i));
+            boolean lastRow = row == CHIP_ROWS - 1;
+            boolean restAfter = i < sel.palette.size() - 1;
+            int limit = cx + cw - (lastRow && restAfter ? moreW + CHIP_GAP : 0);
+            if (x + w > limit && x > cx) {
+                if (lastRow) {
+                    out.add(new int[]{-1, x, chipsTop() + row * (CHIP_H + CHIP_GAP), moreW, sel.palette.size() - i});
+                    return out;
+                }
+                row++;
+                x = cx;
+            }
+            out.add(new int[]{i, x, chipsTop() + row * (CHIP_H + CHIP_GAP), Math.min(w, cw), 0});
+            x += w + CHIP_GAP;
+        }
+        return out;
+    }
+
+    private String renderChips(DrawContext c, Perimeter sel, int cx, int cw, int mx, int my) {
+        if (sel.palette.isEmpty()) {
+            c.drawText(textRenderer, "Paleta vacía: pulsa «+ Bloque» o elige un preset.", cx, chipsTop() + 5, Theme428.TEXT_SECONDARY, false);
+            return null;
+        }
+        String tooltip = null;
+        for (int[] ch : chipLayout(sel, cx, cw)) {
+            int x = ch[1], y = ch[2], w = ch[3];
+            boolean hover = !presetMenuOpen && mx >= x && mx < x + w && my >= y && my < y + CHIP_H;
+            Theme428.drawCard(c, x, y, w, CHIP_H, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG, hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+            if (ch[0] < 0) {
+                String more = "+" + ch[4] + " más";
+                c.drawText(textRenderer, more, x + 6, y + 5, Theme428.TEXT_SECONDARY, false);
+                if (hover) tooltip = "Ver toda la paleta";
+                continue;
+            }
+            String entry = sel.palette.get(ch[0]);
+            c.drawItem(PerimeterHudOverlay.iconForEntry(entry), x + 2, y + 1);
+            String name = Theme428.ellipsize(textRenderer, (entry.startsWith("#") ? "#" : "") + PerimeterHudOverlay.shortName(entry), 90);
+            c.drawText(textRenderer, name, x + 20, y + 5, Theme428.TEXT_PRIMARY, false);
+            c.drawText(textRenderer, "×", x + w - 10, y + 5, hover ? STALLED : Theme428.TEXT_MUTED, false);
+            if (hover) tooltip = entry + " · clic para quitarlo";
+        }
+        return tooltip;
+    }
+
+    private int presetMenuW() {
+        int w = presetBtn.getWidth();
+        if (data.presets != null) {
+            for (String name : data.presets.keySet()) {
+                w = Math.max(w, textRenderer.getWidth(Theme428.ellipsize(textRenderer, name, 160)) + 30);
+            }
+        }
+        return w;
+    }
+
+    private String renderPresetMenu(DrawContext c, int mx, int my) {
+        if (data.presets == null || data.presets.isEmpty()) return null;
+        int w = presetMenuW();
+        int x = Math.min(presetBtn.getX(), contentX() + contentW() - w);
+        int y = presetBtn.getY() + presetBtn.getHeight() + 2;
+        int h = data.presets.size() * PRESET_ROW_H + 4;
+        c.createNewRootLayer();
+        Theme428.drawCard(c, x, y, w, h, Theme428.HEADER_BG, Theme428.BORDER_BRIGHT);
+        String tooltip = null;
+        int ry = y + 2;
+        for (Map.Entry<String, List<String>> e : data.presets.entrySet()) {
+            String name = e.getKey();
+            boolean hover = mx >= x && mx < x + w && my >= ry && my < ry + PRESET_ROW_H;
+            boolean overDel = hover && mx >= x + w - 16;
+            boolean active = name.equals(lastPresetName);
+            if (hover) c.fill(x + 1, ry, x + w - 1, ry + PRESET_ROW_H, Theme428.CARD_HOVER);
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, (active ? "• " : "") + name, w - 26), x + 6, ry + 4,
+                active ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            c.drawText(textRenderer, "×", x + w - 11, ry + 4, overDel ? STALLED : Theme428.TEXT_MUTED, false);
+            if (overDel) tooltip = "Borrar el preset «" + name + "»";
+            else if (hover) tooltip = e.getValue().size() + " bloque(s) · clic para cargarlo en esta zona";
+            ry += PRESET_ROW_H;
+        }
+        return tooltip;
+    }
+
+    private void renderMonitor(DrawContext c, Perimeter sel, int cx, int cw, int mx, int my, float delta) {
+        int c1Y = bodyTop();
+        Theme428.drawCard(c, cx, c1Y, cw, 78, Theme428.CARD_BG, sel.weEnabled ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+        c.drawTextWithShadow(textRenderer, "Monitor de World Eater", cx + 10, c1Y + 8, Theme428.TEXT_PRIMARY);
+        int stColor = weStatusColor(sel.weStatus);
+        Theme428.drawBadge(c, textRenderer, cx + 10, c1Y + 22, formatWeStatus(sel.weStatus), Theme428.CARD_ALT_BG, stColor);
+        String tntY = sel.weCurrentTntY == Integer.MIN_VALUE ? "--" : String.valueOf(sel.weCurrentTntY);
+        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "TNT en Y " + tntY + " · objetivo Y ≤ " + sel.effectiveTargetLowY()
+            + " · " + sel.weLoadedPct + "% cargado", cw - 20), cx + 10, c1Y + 41, Theme428.TEXT_SECONDARY, false);
+        if (sel.weHint != null && !sel.weHint.isEmpty()) {
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Posible bloqueo: " + sel.weHint, cw - 20), cx + 10, c1Y + 58, AMBER, false);
+        } else {
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "La detección de atascos se pausa sola si la zona se descarga.", cw - 20),
+                cx + 10, c1Y + 58, Theme428.TEXT_MUTED, false);
+        }
+
+        int c2Y = c1Y + 86;
+        Theme428.drawCard(c, cx, c2Y, cw, 56, Theme428.CARD_BG, Theme428.BORDER_SUBTLE);
+        c.drawTextWithShadow(textRenderer, "Bots (cuadrícula con el mínimo solape)", cx + 10, c2Y + 8, Theme428.TEXT_PRIMARY);
+        int textW = spawnBotsBtn.getX() - cx - 18;
+        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Hacen falta " + sel.wePreviewBots + " · conectados " + sel.weActiveBots, textW),
+            cx + 10, c2Y + 23, Theme428.TEXT_SECONDARY, false);
+        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Al reiniciar vuelven con reloadFakePlayers.", textW),
+            cx + 10, c2Y + 37, Theme428.TEXT_MUTED, false);
+
+        int c3Y = c2Y + 64;
+        Theme428.drawCard(c, cx, c3Y, cw, 72, Theme428.CARD_BG, Theme428.BORDER_SUBTLE);
+        c.drawTextWithShadow(textRenderer, "Avisos", cx + 10, c3Y + 8, Theme428.TEXT_PRIMARY);
+        int fieldX = cx + cw - 120;
+        c.drawText(textRenderer, "Capa baja (Y objetivo)", cx + 10, c3Y + 28, Theme428.TEXT_SECONDARY, false);
+        if (targetYField != null) targetYField.renderBox(c, fieldX, c3Y + 23, 56, 18, mx, my, delta);
+        c.drawText(textRenderer, "Atasco tras (s) sin explosiones", cx + 10, c3Y + 51, Theme428.TEXT_SECONDARY, false);
+        if (stallSecField != null) stallSecField.renderBox(c, fieldX, c3Y + 46, 56, 18, mx, my, delta);
+    }
+
+    // ---------------------------------------------------------------- ratón y teclado
+
+    @Override
+    public boolean mouseClicked(double mx, double my, int button) {
+        if (button == 0 && isCloseButtonHit(mx, my)) {
+            close();
+            return true;
+        }
+        if (presetMenuOpen) {
+            if (button == 0 && clickPresetMenu(mx, my)) return true;
+            if (!presetBtn.isMouseOver(mx, my)) {
+                presetMenuOpen = false;
                 return true;
             }
-            if (mx >= cx + cw - 60 && mx < cx + cw) {
-                PerimeterGuide.clear();
+        }
+        if (super.mouseClicked(mx, my, button)) return true;
+        if (button != 0) return false;
+
+        if (clickSidebar(mx, my)) return true;
+
+        Perimeter sel = selectedPerimeter();
+        if (sel == null || activeTab != TAB_ANALYSIS) return false;
+        int cx = contentX();
+        int cw = contentW();
+
+        for (int[] ch : chipLayout(sel, cx, cw)) {
+            if (mx >= ch[1] && mx < ch[1] + ch[3] && my >= ch[2] && my < ch[2] + CHIP_H) {
+                if (ch[0] < 0) openPicker();
+                else ClientPlayNetworking.send(new PerimeterActionPayload("remove_palette", sel.id, sel.palette.get(ch[0]), ""));
                 return true;
             }
         }
 
         int lTop = listTop(), lBot = listBottom();
-        int maxC = maxClusterScrollPx(clusters.size());
-        if (maxC > 0 && mx >= panelX + panelW - 16 && mx <= panelX + panelW - 4 && my >= lTop && my <= lBot) {
+        if (maxListScroll(sel) > 0 && mx >= cx + cw - 7 && mx <= cx + cw + 2 && my >= lTop && my < lBot) {
             draggingScrollbar = true;
-            updateClusterScroll(my, lTop, lBot - lTop, maxC, clusters.size());
+            updateListScroll(my);
             return true;
         }
-        if (my >= lTop && my < lBot && mx >= cx && mx < cx + cw - 6) {
-            int relY = (int) (my - lTop + clusterScroll);
-            int idx = relY / CLUSTER_STRIDE;
-            if (idx >= 0 && idx < clusters.size() && (relY % CLUSTER_STRIDE) < CLUSTER_CARD_H) {
-                PerimeterGuide.toggle(clusters.get(idx));
+        if (my >= lTop && my < lBot && mx >= cx && mx < cx + cw - 8) {
+            return clickResult(sel, (int) (my - lTop + listScroll));
+        }
+        return false;
+    }
+
+    private boolean clickPresetMenu(double mx, double my) {
+        Perimeter sel = selectedPerimeter();
+        if (sel == null || data.presets == null) return false;
+        int w = presetMenuW();
+        int x = Math.min(presetBtn.getX(), contentX() + contentW() - w);
+        int y = presetBtn.getY() + presetBtn.getHeight() + 2 + 2;
+        if (mx < x || mx >= x + w || my < y) return false;
+        int idx = (int) ((my - y) / PRESET_ROW_H);
+        if (idx < 0 || idx >= data.presets.size()) return false;
+        String name = new ArrayList<>(data.presets.keySet()).get(idx);
+        if (mx >= x + w - 16) {
+            if (name.equals(lastPresetName)) lastPresetName = "";
+            ClientPlayNetworking.send(new PerimeterActionPayload("delete_preset", sel.id, name, ""));
+        } else {
+            lastPresetName = name;
+            ClientPlayNetworking.send(new PerimeterActionPayload("apply_preset", sel.id, name, ""));
+            presetMenuOpen = false;
+        }
+        return true;
+    }
+
+    private boolean clickSidebar(double mx, double my) {
+        int top = sidebarTop(), bot = sidebarBottom();
+        int x = panelX + 6;
+        int w = SIDEBAR_W - 12;
+        if (mx < x || mx >= x + w || my < top || my >= bot) return false;
+        int rel = (int) (my - top + sidebarScroll);
+        List<Perimeter> list = perimeters();
+        int stride = ZONE_H + ZONE_GAP;
+        int idx = rel / stride;
+        if (idx < list.size()) {
+            if (rel % stride >= ZONE_H) return true;
+            Perimeter p = list.get(idx);
+            if (canDelete && mx >= x + w - 18) {
+                ClientPlayNetworking.send(new PerimeterActionPayload("delete", p.id, "", ""));
                 return true;
             }
+            selectZone(p);
+            return true;
+        }
+        int ny = list.size() * stride;
+        if (rel >= ny && rel < ny + NEW_ZONE_H) {
+            openNewZoneChat();
+            return true;
+        }
+        return false;
+    }
+
+    private boolean clickResult(Perimeter sel, int relY) {
+        if (zoneView) {
+            List<Map.Entry<String, Long>> rows = composition(sel);
+            int idx = relY / COMP_ROW_H;
+            if (relY < 0 || idx >= rows.size()) return false;
+            String id = rows.get(idx).getKey();
+            if (!sel.palette.contains(id)) ClientPlayNetworking.send(new PerimeterActionPayload("add_palette", sel.id, id, ""));
+            return true;
+        }
+        List<BlockCluster> clusters = sortedClusters(sel);
+        if (clusters.isEmpty()) return false;
+        List<Map.Entry<String, Integer>> totals = blockTotals(sel);
+        if (relY < totals.size() * BLOCK_ROW_H) {
+            String block = totals.get(relY / BLOCK_ROW_H).getKey();
+            List<BlockCluster> ofBlock = clusters.stream().filter(cl -> block.equals(cl.blockId)).toList();
+            boolean allOn = ofBlock.stream().allMatch(PerimeterGuide::isSelected);
+            for (BlockCluster cl : ofBlock) {
+                if (PerimeterGuide.isSelected(cl) == allOn) PerimeterGuide.toggle(cl);
+            }
+            return true;
+        }
+        int rel = relY - summaryH(sel, totals.size());
+        if (rel < 0) return false;
+        int stride = CLUSTER_H + CLUSTER_GAP;
+        int idx = rel / stride;
+        if (idx < clusters.size() && rel % stride < CLUSTER_H) {
+            PerimeterGuide.toggle(clusters.get(idx));
+            return true;
         }
         return false;
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (presetMenuOpen && keyCode == 256) {
+            presetMenuOpen = false;
+            return true;
+        }
         if (savingPreset && (keyCode == 257 || keyCode == 335)) {
             submitSavePreset();
             return true;
@@ -811,6 +1335,15 @@ public final class PerimetersScreen extends UiScreen {
         if (savingPreset && keyCode == 256) {
             savingPreset = false;
             init();
+            return true;
+        }
+        if (editingBounds && keyCode == 256) {
+            editingBounds = false;
+            init();
+            return true;
+        }
+        if (editingBounds && (keyCode == 257 || keyCode == 335)) {
+            submitBounds();
             return true;
         }
         if (activeTab == TAB_MONITOR && (keyCode == 257 || keyCode == 335)
@@ -825,15 +1358,14 @@ public final class PerimetersScreen extends UiScreen {
     @Override
     public boolean mouseScrolled(double mx, double my, double h, double v) {
         if (v == 0) return super.mouseScrolled(mx, my, h, v);
+        if (presetMenuOpen) return true;
         if (mx >= panelX && mx < panelX + SIDEBAR_W && my >= sidebarTop() && my < sidebarBottom()) {
-            int total = data.perimeters != null ? data.perimeters.size() : 0;
-            int maxS = Math.max(0, total * SIDEBAR_ROW_H - (sidebarBottom() - sidebarTop()));
-            targetSidebarScroll = Math.max(0, Math.min(maxS, targetSidebarScroll - v * 20));
+            targetSidebarScroll = Math.max(0, Math.min(maxSidebarScroll(), targetSidebarScroll - v * 24));
             return true;
         }
-        if (activeTab == TAB_ANALYSIS && mx >= panelX + SIDEBAR_W && mx < panelX + panelW && my >= listTop() && my < listBottom()) {
-            int maxC = maxClusterScrollPx(sortedClusters(selectedPerimeter()).size());
-            targetClusterScroll = Math.max(0, Math.min(maxC, targetClusterScroll - v * 28));
+        Perimeter sel = selectedPerimeter();
+        if (activeTab == TAB_ANALYSIS && sel != null && mx >= contentX() && mx < panelX + panelW && my >= listTop() && my < listBottom()) {
+            targetListScroll = Math.max(0, Math.min(maxListScroll(sel), targetListScroll - v * 28));
             return true;
         }
         return super.mouseScrolled(mx, my, h, v);
@@ -841,9 +1373,8 @@ public final class PerimetersScreen extends UiScreen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        if (activeTab == TAB_ANALYSIS && draggingScrollbar && button == 0) {
-            List<BlockCluster> clusters = sortedClusters(selectedPerimeter());
-            updateClusterScroll(my, listTop(), listBottom() - listTop(), maxClusterScrollPx(clusters.size()), clusters.size());
+        if (draggingScrollbar && button == 0) {
+            updateListScroll(my);
             return true;
         }
         return super.mouseDragged(mx, my, button, dx, dy);
@@ -858,13 +1389,17 @@ public final class PerimetersScreen extends UiScreen {
         return super.mouseReleased(mx, my, button);
     }
 
-    private void updateClusterScroll(double my, int top, int viewH, int maxScroll, int count) {
-        if (maxScroll == 0) return;
-        int totalH = count * CLUSTER_STRIDE - CLUSTER_GAP;
+    private void updateListScroll(double my) {
+        Perimeter sel = selectedPerimeter();
+        int max = maxListScroll(sel);
+        if (sel == null || max == 0) return;
+        int top = listTop();
+        int viewH = listBottom() - top;
+        int totalH = listContentH(sel);
         int barH = Math.max(22, viewH * viewH / Math.max(1, totalH));
         double frac = (my - top - barH / 2.0) / Math.max(1.0, viewH - barH);
-        targetClusterScroll = Math.max(0, Math.min(1, frac)) * maxScroll;
-        clusterScroll = targetClusterScroll;
+        targetListScroll = Math.max(0, Math.min(1, frac)) * max;
+        listScroll = targetListScroll;
     }
 
     private static DataSnapshot decode(String json) {

@@ -120,7 +120,7 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | Proyectos | P1 | Hecho, falta probar en juego |
 | Detalle de proyecto · Materiales | P1 | Hecho, falta probar en juego |
 | Detalle de proyecto · Subregiones | P2 | Hecho, falta probar en juego |
-| Perímetros | P1 | Pendiente |
+| Perímetros | P1 | Hecho, falta probar en juego |
 | Mapa de exploración | P2 | Pendiente |
 | Waypoints | P2 | Pendiente |
 | Buscar | P2 | Pendiente |
@@ -233,6 +233,28 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 - Pasar el ratón por una celda muestra nombre, estado, quién y bloques.
 - Las acciones se ven al momento; si el servidor las rechaza, manda el estado real.
 - Quitado de la propuesta: «Mostrar en HUD» e «Ir», porque el mod no tiene esas funciones para subregiones.
+
+### Perímetros (`PerimetersScreen`)
+
+- **Lista de zonas (izquierda):** una ficha por zona con nombre (• si está en el HUD), insignia WE si vigila un World Eater, tamaño y bloques reales en formato corto (12K, 1.2M, 3.5MM = mil millones), y una tercera línea con el % de escaneo, el estado del WE o la dimensión y los chunks. La × para borrar sale al pasar el ratón (solo con permiso).
+- **«+ Nueva zona»:** el mod no tiene integración con WorldEdit, así que abre el chat con `/perimeter ` para crearla con el comando. Si algún día se integra WorldEdit, aquí iría «desde selección WE».
+- **Cabecera:** pestañas Análisis y Vigilancia, y botón HUD (relleno cuando la zona está fijada).
+- **Análisis**, de arriba abajo:
+  - Bloques reales de la zona destacados (al pasar el ratón, la cifra exacta y el volumen), esquinas, dimensión y botón «Región ▾» (solo con permiso), que abre el editor de esquinas con Aplicar, Restaurar y Cancelar.
+  - **Paleta a contar:** chips con icono, nombre y × (clic para quitar). Si no caben en dos filas, un chip «+N más» abre el selector. A la derecha: «+ Bloque», «Preset ▾» (desplegable: clic carga, × borra; oculto si no hay presets) y «Guardar como preset» (oculto con la paleta vacía).
+  - **Escaneo:** barra, chunks hechos / total y tiempo estimado calculado en el cliente. Al terminar: «Completo», hace cuánto y cuántos chunks han cambiado. Botón Update / Cancelar.
+  - **Resultados:** barras por bloque con el total (clic resalta o quita todos los grupos de ese bloque), aviso «Parcial» si el escaneo no ha terminado, y debajo los grupos ordenados por distancia (clic para resaltar). «Mostrar todo» / «Ocultar todo».
+  - **Total seleccionado:** con algún grupo resaltado, el pie muestra «Seleccionado: N bloques · M de T grupos», sumando solo los grupos resaltados de la zona.
+- **Bloques reales:**
+  - Los cuenta el servidor en el mismo escaneo (Update), así que no cuesta una pasada extra. No cuentan aire, bedrock, líquidos (agua, lava) ni columnas de burbujas; los bloques anegados sí cuentan.
+  - Update funciona ya con la paleta vacía, solo para contar.
+  - Después del primer escaneo completo, la cifra se mantiene sola al poner y romper bloques (también con explosiones). Se manda a los jugadores como mucho cada 10 s y se guarda en disco como mucho cada minuto y al parar el servidor.
+  - Cambiar las esquinas borra la cifra hasta el siguiente Update. Hasta entonces sale «Sin contar», o «Contando…» durante el escaneo.
+- **Resultados** tiene dos pestañas:
+  - **Paleta:** los bloques de la paleta, sus totales y sus grupos (como antes).
+  - **Toda la zona:** cada tipo de bloque de la zona (todo salvo el aire: también bedrock y las fuentes de agua y lava, no el líquido que fluye; el porcentaje es sobre esa suma), de más a menos, con icono, cifra corta (340K) y porcentaje, sin barras. Al pasar el ratón sale la cifra exacta; al hacer clic se añade a la paleta para buscarlo.
+  - El servidor lo cuenta en el mismo escaneo (`Perimeter.composition`) y lo mantiene al día al poner y romper bloques.
+- **Vigilancia:** las mismas tres tarjetas de antes (estado, bots y avisos) con botones del tema. «Matar bots» solo sale si hay bots conectados.
 
 ### Al terminar el rediseño
 

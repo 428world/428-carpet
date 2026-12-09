@@ -1,7 +1,9 @@
 package smp.carpet428.perimeters;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
@@ -34,6 +36,11 @@ public final class Perimeter {
     public long lastScanAt;
     public String requestedBy;
     public List<BlockCluster> clusters = new ArrayList<>();
+    /** Bloques reales de la zona (sin aire, bedrock ni líquidos). Válido cuando solidCounted es true. */
+    public long solidBlocks;
+    public boolean solidCounted;
+    /** Bloques reales por tipo («minecraft:stone» → 340000). Se rellena junto con solidBlocks. */
+    public Map<String, Long> composition = new HashMap<>();
 
     // Fase 2: World Eater monitor & bot grid
     public boolean weEnabled;
@@ -89,6 +96,14 @@ public final class Perimeter {
             this.weTargetLowY = defaultLowYFor(this.dimension);
         }
         recomputeChunks();
+        resetSolidCount();
+    }
+
+    /** Las esquinas han cambiado: el conteo de bloques reales deja de valer hasta el próximo escaneo. */
+    public void resetSolidCount() {
+        this.solidBlocks = 0;
+        this.solidCounted = false;
+        this.composition = new HashMap<>();
     }
 
     public void ensureOrigBounds() {

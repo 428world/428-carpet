@@ -16,6 +16,8 @@ import java.util.Set;
 import java.util.UUID;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.block.FluidBlock;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
@@ -44,13 +46,16 @@ public final class PerimeterScanner {
     private static final int MAX_CLUSTERS = 1500;
     private static final Queue<Job> JOBS = new ArrayDeque<>();
     private static final Map<String, Set<ChunkPos>> DIRTY_CHUNKS = new HashMap<>();
+    /** Algún conteo de bloques reales ha cambiado por bloques puestos o rotos; se manda a los clientes cada poco. */
+    private static boolean solidChanged;
+    private static long lastSolidBroadcast;
+    private static long lastSolidSave;
 
     private PerimeterScanner() {}
 
     public static boolean start(MinecraftServer server, Perimeter perimeter, String requesterUuid) {
-        if (perimeter == null || perimeter.palette == null || perimeter.palette.isEmpty()) {
-            return false;
-        }
+        if (perimeter == null) return false;
+        if (perimeter.palette == null) perimeter.palette = new ArrayList<>();
         Identifier dimId = Identifier.tryParse(perimeter.dimension);
         if (dimId == null) return false;
         ServerWorld world = server.getWorld(RegistryKey.of(RegistryKeys.WORLD, dimId));
@@ -74,6 +79,7 @@ public final class PerimeterScanner {
 
         perimeter.scannedChunks = 0;
         perimeter.complete = false;
+        perimeter.resetSolidCount();
         perimeter.totalMatchedBlocks = 0;
         perimeter.resultsTruncated = false;
         perimeter.clusters.clear();
@@ -108,15 +114,39 @@ public final class PerimeterScanner {
         if (PerimeterStore.all().isEmpty()) return;
         int px = pos.getX(), py = pos.getY(), pz = pos.getZ();
         ChunkPos cp = null;
+        int solidDelta = (isSolid(newState) ? 1 : 0) - (isSolid(oldState) ? 1 : 0);
+        boolean outComposition = inComposition(oldState);
+        boolean inComposition = inComposition(newState);
         for (Perimeter p : PerimeterStore.all()) {
-            if (!p.complete || p.palette == null || p.palette.isEmpty() || !p.belongsTo(world)) continue;
+            if (!p.belongsTo(world)) continue;
             if (px < p.minX || px > p.maxX || py < p.minY || py > p.maxY || pz < p.minZ || pz > p.maxZ) continue;
+            if (p.solidCounted && (solidDelta != 0 || inComposition != outComposition || inComposition && oldState.getBlock() != newState.getBlock())) {
+                p.solidBlocks = Math.max(0, p.solidBlocks + solidDelta);
+                if (p.composition == null) p.composition = new HashMap<>();
+                if (outComposition) {
+                    String id = Registries.BLOCK.getId(oldState.getBlock()).toString();
+                    long left = p.composition.getOrDefault(id, 0L) - 1;
+                    if (left > 0) p.composition.put(id, left); else p.composition.remove(id);
+                }
+                if (inComposition) {
+                    p.composition.merge(Registries.BLOCK.getId(newState.getBlock()).toString(), 1L, Long::sum);
+                }
+                solidChanged = true;
+            }
+            if (!p.complete || p.palette == null || p.palette.isEmpty()) continue;
             PaletteMatcher m = new PaletteMatcher(p.palette);
             if (m.matches(oldState) || m.matches(newState)) {
                 if (cp == null) cp = new ChunkPos(px >> 4, pz >> 4);
                 DIRTY_CHUNKS.computeIfAbsent(p.id, k -> new HashSet<>()).add(cp);
             }
         }
+    }
+
+    /** Un bloque «de verdad»: ni aire, ni bedrock, ni líquido. Los bloques anegados (losas con agua…) sí cuentan. */
+    public static boolean isSolid(BlockState state) {
+        if (state == null || state.isAir()) return false;
+        if (state.isOf(Blocks.BEDROCK) || state.isOf(Blocks.BUBBLE_COLUMN)) return false;
+        return !(state.getBlock() instanceof FluidBlock);
     }
 
     public static boolean isScanning(String perimeterId) {
@@ -128,6 +158,19 @@ public final class PerimeterScanner {
     }
 
     public static void tick(MinecraftServer server) {
+        if (solidChanged) {
+            long now = System.currentTimeMillis();
+            if (now - lastSolidBroadcast >= 10_000) {
+                solidChanged = false;
+                lastSolidBroadcast = now;
+                PerimeterNetworking.broadcastSnapshot(server);
+                // El fichero lleva todas las posiciones de los grupos: guardarlo como mucho una vez por minuto.
+                if (now - lastSolidSave >= 60_000) {
+                    lastSolidSave = now;
+                    PerimeterStore.save();
+                }
+            }
+        }
         Job job = JOBS.peek();
         if (job == null) return;
         try {
@@ -244,12 +287,21 @@ public final class PerimeterScanner {
         }
     }
 
+    /** Lo que sale en «Toda la zona»: todo menos el aire y el líquido que fluye (sí las fuentes de agua y lava). */
+    public static boolean inComposition(BlockState state) {
+        if (state == null || state.isAir()) return false;
+        if (state.getBlock() instanceof FluidBlock) return state.getFluidState().isStill();
+        return true;
+    }
+
     private static final class Job {
         private final ServerWorld world;
         private final Perimeter perimeter;
         private final PaletteMatcher matcher;
         private final Map<String, LongOpenHashSet> matchedByBlock = new HashMap<>();
         private final BlockPos.Mutable cursor = new BlockPos.Mutable();
+        /** Bloques reales por tipo de este tick; se pasan a perimeter.composition al acabar el tick. */
+        private final java.util.IdentityHashMap<Block, long[]> blockCounts = new java.util.IdentityHashMap<>();
         private final List<ChunkPos> incrementalChunks;
         private int incIdx;
         private final int minChunkX, maxChunkX, minChunkZ, maxChunkZ;
@@ -304,6 +356,18 @@ public final class PerimeterScanner {
         }
 
         private boolean tick() {
+            boolean done = scanSome();
+            if (!blockCounts.isEmpty()) {
+                if (perimeter.composition == null) perimeter.composition = new HashMap<>();
+                for (Map.Entry<Block, long[]> e : blockCounts.entrySet()) {
+                    perimeter.composition.merge(Registries.BLOCK.getId(e.getKey()).toString(), e.getValue()[0], Long::sum);
+                }
+                blockCounts.clear();
+            }
+            return done;
+        }
+
+        private boolean scanSome() {
             int budget = BLOCKS_PER_TICK;
             while (budget-- > 0) {
                 if (incrementalChunks != null) {
@@ -314,6 +378,10 @@ public final class PerimeterScanner {
                 if (!chunkStarted) beginChunk();
                 cursor.set(x, y, z);
                 BlockState state = world.getBlockState(cursor);
+                if (incrementalChunks == null) {
+                    if (isSolid(state)) perimeter.solidBlocks++;
+                    if (inComposition(state)) blockCounts.computeIfAbsent(state.getBlock(), k -> new long[1])[0]++;
+                }
                 if (matcher.matches(state)) {
                     perimeter.totalMatchedBlocks++;
                     if (rawCaptured < MAX_RAW_POSITIONS) {
@@ -425,6 +493,7 @@ public final class PerimeterScanner {
             }
             perimeter.clusters = clusters;
             perimeter.complete = true;
+            if (incrementalChunks == null) perimeter.solidCounted = true;
             perimeter.lastScanAt = System.currentTimeMillis();
         }
 
