@@ -165,11 +165,15 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
   - Sale a la derecha si hay 2 títulos o más (`#`, `##`, o líneas que empiezan en `\bold`).
   - Al hacer clic salta a esa parte, y marca la sección que se está leyendo.
 - **Botón Copiar** en las líneas con un comando (`` `/algo` `` o una línea que empieza por `/`).
-- **Markdown básico:** `---` como separador, `- lista`, `**negrita**` y `` `código` ``, además del formato del MOTD (`\gold`, `\bold`…).
-- **Categorías:** una línea `@categoria: Nombre` en la guía la agrupa en la barra lateral. Sin categorías, la lista sale plana como antes.
-- **Cabecera:** muestra «categoría › guía», con ES/EN junto a la ×.
+- **Markdown completo** (`GuideMarkdown`): títulos `#`–`######`, negrita, cursiva, tachado, código en línea y bloques ```` ``` ```` con botón Copiar, enlaces clicables (piden confirmación), listas anidadas, numeradas y de tareas, citas, avisos `> [!NOTE]`/`[!TIP]`/`[!WARNING]`…, tablas y separadores. Sigue aceptando el formato del MOTD (`\gold`, `old`…).
+- **Carpetas:** las guías se guardan en `world/data/carpet428_guides/<idioma>/[<carpeta>/]<título>.md` (un nivel de carpetas). El orden va en `.carpet428_guide_order` y `.carpet428_folder_order`. Lo borrado va a `<idioma>/.papelera/` con la fecha delante, no se pierde.
+- **Edición (OP):** crear guías y carpetas, renombrar, mover de carpeta (botón ▤), reordenar con ▲▼ guías y carpetas, borrar con Shift. Autoguardado a los 700 ms.
+- **Importar (OP):** botón «Importar» (selector del sistema, varios a la vez) o arrastrar `.md` a la ventana. Cada archivo se copia como guía nueva en la carpeta actual; si arrastras una carpeta, se crea como carpeta de guías. Máximo 100 000 caracteres por guía.
+- **Exportar (todos):** esta guía, esta carpeta o todas, a `.md`. Si el sistema no tiene diálogos, se guarda en `.minecraft/carpet428/guias`.
+- **Red:** los paquetes cliente→servidor tienen un límite de 32 KB, así que el texto largo se manda en trozos `append` de 8000 caracteres antes de la operación real.
+- **Cabecera:** muestra «carpeta › guía», con ES/EN junto a la ×.
 - **Teclado:** ↑↓, RePág/AvPág, Inicio y Fin para desplazarse.
-- **Se mantienen:** refrescar, editar, renombrar, crear, borrar con Shift, reordenar, autoguardado, ayuda y tooltips.
+- **Se mantienen:** refrescar, ayuda y tooltips. Las guías antiguas con `@categoria` siguen leyéndose, pero ya no agrupan: usa carpetas.
 - **Fuera:**
   - El botón «Ejecutar», porque habría que decidir qué comandos son seguros.
   - «Actualizada hace X», porque el servidor no envía la fecha de cada guía.
