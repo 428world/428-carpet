@@ -130,7 +130,7 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | Inventario de bot / jugador | P3 | Pendiente |
 | Stats · Registro (OP) | P1 | Pendiente |
 | Stats · Scoreboards (OP) | P2 | Pendiente |
-| Rules (OP) | P1 | Pendiente |
+| Rules (OP) | P1 | Hecho, falta probar en juego |
 | Pantallas menores | P3 | Pendiente |
 | Dock de Tab | — | Se deja para el final |
 
@@ -289,6 +289,24 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 - Sin límite: hasta 12 por fila y las filas siguientes se apilan hacia arriba; las notas se colocan por encima. Si a la derecha de la barra caben menos de 4, las fichas pasan a una fila propia encima de ella.
 - Hover: tooltip propio (el de vanilla no se dibuja en el HUD) con nombre, dimensión, coordenadas, distancia si estás en la misma dimensión y «Clic: ir».
 - Clic en creativo o espectador: `/waypoints tp` y se cierra el dock. En survival las fichas solo informan (sin resaltado ni acción).
+
+### Reglas (`CarpetRulesScreen`)
+
+- **Cabecera:** «N reglas · M modificadas» y el selector «Al cambiar: guardar en carpet.conf / solo esta sesión ▾». Sustituye a «Guardar Default: SÍ/NO» y se recuerda mientras dure la partida.
+- **Barra lateral:**
+  - Arriba: Todas, ★ Favoritas y Modificadas (con punto ámbar), cada una con su número.
+  - Grupo **428**: solo las reglas propias (`Settings428`, hoy solo `syncmaticaSync`).
+  - Las reglas de `Carpet428Settings` vienen de AeternumCarpet: salen como mod **Aeternum** dentro de Mods, con sus carpetas (Comandos, HUD y menú, Bots, Mundo y mecánicas) al desplegarlo.
+  - Grupo **Mods**: Carpet, Carpet Extra, TIS Addition… sin repetir «Todas / Modificadas» dentro de cada mod.
+  - Cada mod se despliega (▸/▾) con sus categorías (Creative, Survival, TNT…) y el número de reglas. Clic en el mod: lo selecciona y lo abre; clic en la flecha o en el mod ya seleccionado: lo pliega.
+- **Buscador:** nombre, descripción, categoría y mod.
+- **Filas:**
+  - Punto ámbar si la regla está modificada, nombre y el mod en gris, descripción en una línea.
+  - Control según el tipo: interruptor para booleanos, desplegable para reglas con opciones cerradas, campo para números y texto (Enter aplica, Esc cancela).
+  - «↺ valor» explícito para volver al default; solo sale si la regla está modificada.
+  - ★ a la izquierda para fijarla en Favoritas. Se guarda por servidor en `config/carpet428/rule_favorites.json`.
+  - Clic en la fila: se expande con la descripción completa, «Por defecto · Categorías» y «Copiar /carpet …» (copia el comando con el valor actual).
+- **Pie:** leyenda del punto ámbar y de la ★; los mensajes del servidor salen ahí unos segundos.
 
 ### Al terminar el rediseño
 

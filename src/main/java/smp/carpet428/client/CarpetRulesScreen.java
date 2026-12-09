@@ -3,143 +3,59 @@ package smp.carpet428.client;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import java.lang.reflect.Type;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.network.ServerInfo;
+import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
+import net.minecraft.util.Util;
 import smp.carpet428.client.ui.Theme428;
-import smp.carpet428.client.ui.UiButton;
 import smp.carpet428.client.ui.UiScreen;
 import smp.carpet428.client.ui.UiTextField;
 import smp.carpet428.network.CarpetRuleSetPayload;
 import smp.carpet428.network.CarpetRulesNetworking.RuleSnapshot;
 
+/**
+ * Reglas de Carpet y de los mods: barra lateral (Todas / Favoritas / Modificadas, categorías de 428 y mods),
+ * filas con interruptor, desplegable o campo según el tipo, "↺ default" explícito y fila expandible.
+ */
 public final class CarpetRulesScreen extends UiScreen {
     private static final Gson GSON = new Gson();
     private static final Type TYPE = new TypeToken<List<RuleSnapshot>>() {}.getType();
-    private static final int SIDEBAR_W = 156;
-    private static final int SIDEBAR_ROW_H = 20;
-    private static final int CARD_H = 44;
-    private static final int CARD_GAP = 4;
-    private static final int ROW_STRIDE = CARD_H + CARD_GAP;
+    private static final int AMBER = 0xFFE8C07A;
 
-    private List<RuleSnapshot> rules;
-    private String selectedScope = "ALL"; // ALL, MODIFIED, MGR:<id>, SUB:<id>/<folder>
-    private final Set<String> expandedManagers = new HashSet<>();
-    private boolean saveDefault = true;
-    private String statusMessage = "";
-    private boolean statusError;
+    private static final int SIDEBAR_W = 150;
+    private static final int SIDE_ROW_H = 18;
+    private static final int SIDE_GROUP_H = 18;
+    private static final int ROW_H = 34;
+    private static final int ROW_GAP = 3;
+    private static final int RESET_W = 64;
+    private static final int ENUM_W = 86;
+    private static final int FIELD_W = 70;
+    private static final int POPUP_ROW_H = 14;
+    private static final int POPUP_MAX_ROWS = 9;
 
-    private double sidebarScroll, targetSidebarScroll;
-    private double listScroll, targetListScroll;
-    private boolean draggingScrollbar;
-
-    private UiTextField searchField;
-    private UiButton defaultToggleButton;
-
-    // Inline editor for non-boolean / custom value rules
-    private RuleSnapshot editingRule;
-    private UiTextField valueField;
-    private UiButton applyValueButton, cancelValueButton;
-
-    public CarpetRulesScreen(String json) {
-        super(Text.literal("Reglas de Carpet"));
-        this.rules = decode(json);
-    }
-
-    public void replaceData(String json, String status, boolean error) {
-        this.rules = decode(json);
-        if (status != null && !status.isEmpty()) {
-            this.statusMessage = status;
-            this.statusError = error;
-        }
-        if (editingRule != null) {
-            boolean stillExists = rules.stream().anyMatch(r -> r.managerId.equals(editingRule.managerId) && r.name.equals(editingRule.name));
-            if (!stillExists) editingRule = null;
-        }
-    }
-
-    @Override
-    protected void init() {
-        String prevQuery = searchField != null ? searchField.getText() : "";
-        String prevEditVal = valueField != null ? valueField.getText() : null;
-        clearChildren();
-        computePanel(Math.min(760, (int) (width * 0.86)), Math.min(460, (int) (height * 0.84)));
-
-        defaultToggleButton = UiButton.secondary(panelX + panelW - 186, panelY + 11, 148, 22,
-            saveDefault ? "Guardar Default: SÍ" : "Guardar Default: NO",
-            b -> {
-                saveDefault = !saveDefault;
-                b.setLabel(saveDefault ? "Guardar Default: SÍ" : "Guardar Default: NO");
-                b.setVariant(saveDefault ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-            });
-        defaultToggleButton.setVariant(saveDefault ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-        addDrawableChild(defaultToggleButton);
-
-        int contentX = panelX + SIDEBAR_W + 10;
-        int contentW = panelW - SIDEBAR_W - 22;
-        searchField = new UiTextField(textRenderer, contentX, panelY + 52, contentW, 20, "Buscar regla o descripción…");
-        searchField.setMaxLength(80);
-        searchField.setText(prevQuery);
-        searchField.setChangedListener(s -> {
-            targetListScroll = 0;
-            listScroll = 0;
-        });
-        addDrawableChild(searchField);
-
-        if (editingRule != null) {
-            int barY = panelY + panelH - 64;
-            valueField = new UiTextField(textRenderer, contentX, barY, Math.max(120, contentW - 134), 20, "Nuevo valor…");
-            valueField.setMaxLength(128);
-            valueField.setText(prevEditVal != null ? prevEditVal : editingRule.value);
-            valueField.setFocused(true);
-            addDrawableChild(valueField);
-
-            applyValueButton = UiButton.primary(contentX + contentW - 128, barY, 62, 20, "Aplicar", b -> submitInlineEdit());
-            cancelValueButton = UiButton.secondary(contentX + contentW - 62, barY, 62, 20, "Cancelar", b -> closeInlineEdit());
-            addDrawableChild(applyValueButton);
-            addDrawableChild(cancelValueButton);
-        } else {
-            valueField = null;
-            applyValueButton = null;
-            cancelValueButton = null;
-        }
-    }
-
-    private void openInlineEdit(RuleSnapshot rule) {
-        editingRule = rule;
-        init();
-    }
-
-    private void closeInlineEdit() {
-        editingRule = null;
-        init();
-    }
-
-    private void submitInlineEdit() {
-        if (editingRule == null || valueField == null) return;
-        String val = valueField.getText().trim();
-        if (val.isEmpty()) return;
-        ClientPlayNetworking.send(new CarpetRuleSetPayload(editingRule.managerId, editingRule.name, val, saveDefault, false));
-        editingRule = null;
-        init();
-    }
+    /** Se mantiene entre aperturas de la pantalla durante la sesión. */
+    private static boolean saveDefault = true;
 
     private static final Map<String, String> CARPET428_FOLDERS = Map.ofEntries(
         Map.entry("syncmaticaSync", "Syncmatica"),
         Map.entry("reloadFakePlayers", "Bots"),
         Map.entry("editBotInventory", "Bots"),
-        Map.entry("todoList", "HUD & Dock"),
-        Map.entry("joinMotd", "HUD & Dock"),
-        Map.entry("quickDock", "HUD & Dock"),
-        Map.entry("explorationManager", "HUD & Dock"),
-        Map.entry("allowPlayerExploration", "HUD & Dock"),
+        Map.entry("todoList", "HUD y menú"),
+        Map.entry("joinMotd", "HUD y menú"),
+        Map.entry("quickDock", "HUD y menú"),
+        Map.entry("explorationManager", "HUD y menú"),
+        Map.entry("allowPlayerExploration", "HUD y menú"),
         Map.entry("commandPerimeters", "Comandos"),
         Map.entry("commandFinder", "Comandos"),
         Map.entry("commandActions", "Comandos"),
@@ -150,416 +66,813 @@ public final class CarpetRulesScreen extends UiScreen {
         Map.entry("commandViewInventory", "Comandos"),
         Map.entry("commandStats", "Comandos"),
         Map.entry("commandWaypoints", "Comandos"),
-        Map.entry("phantomSpawning", "Mundo & Mecánicas"),
-        Map.entry("aeStackableShulkersFixes", "Mundo & Mecánicas"),
-        Map.entry("endermanGriefing", "Mundo & Mecánicas"),
-        Map.entry("cameraMode", "Mundo & Mecánicas"),
-        Map.entry("carefulBreak", "Mundo & Mecánicas"),
-        Map.entry("updateSuppressionCrashFix", "Mundo & Mecánicas")
+        Map.entry("phantomSpawning", "Mundo y mecánicas"),
+        Map.entry("aeStackableShulkersFixes", "Mundo y mecánicas"),
+        Map.entry("endermanGriefing", "Mundo y mecánicas"),
+        Map.entry("cameraMode", "Mundo y mecánicas"),
+        Map.entry("carefulBreak", "Mundo y mecánicas"),
+        Map.entry("updateSuppressionCrashFix", "Mundo y mecánicas")
     );
 
-    private static String resolveSource(RuleSnapshot r) {
+    private enum Kind { BOOL, ENUM, TEXT }
+    private enum Popup { NONE, SAVE, ENUM }
+
+    private List<RuleSnapshot> rules;
+    private String scope = "ALL"; // ALL, FAV, MODIFIED, CAT:<carpeta 428>, MOD:<mod>, SUB:<mod>/<categoría>
+    private final java.util.Set<String> expandedMods = new java.util.HashSet<>();
+    private String expandedKey;
+    private String statusMessage = "";
+    private boolean statusError;
+    private long statusUntil;
+
+    private double sideScroll, targetSideScroll;
+    private double listScroll, targetListScroll;
+    private boolean draggingScrollbar;
+
+    private UiTextField searchField;
+
+    // Edición en línea de valores numéricos / texto libre
+    private String editingKey;
+    private UiTextField valueField;
+
+    // Desplegables (modo de guardado y valores de enums)
+    private Popup popup = Popup.NONE;
+    private RuleSnapshot popupRule;
+    private List<String> popupOptions = List.of();
+    private int popupX, popupY, popupW, popupScroll;
+
+    // Geometría del selector de la cabecera en el último frame
+    private int saveBtnX, saveBtnY, saveBtnW;
+
+    public CarpetRulesScreen(String json) {
+        super(Text.literal("Reglas"));
+        this.rules = decode(json);
+    }
+
+    public void replaceData(String json, String status, boolean error) {
+        this.rules = decode(json);
+        if (status != null && !status.isEmpty()) setStatus(status, error);
+        if (editingKey != null && find(editingKey) == null) closeInlineEdit();
+        if (popup == Popup.ENUM && (popupRule == null || find(key(popupRule)) == null)) popup = Popup.NONE;
+    }
+
+    // ------------------------------------------------------------------ init / layout
+
+    private void layoutPanel() {
+        computePanel(Math.min(780, (int) (width * 0.88)), Math.min(470, (int) (height * 0.86)));
+    }
+
+    @Override
+    protected void init() {
+        String prevQuery = searchField != null ? searchField.getText() : "";
+        String prevEdit = valueField != null ? valueField.getText() : null;
+        clearChildren();
+        layoutPanel();
+
+        searchField = new UiTextField(textRenderer, contentX(), panelY + 52, contentW(), 20, "Regla, descripción o categoría…");
+        searchField.setMaxLength(80);
+        searchField.setText(prevQuery);
+        searchField.setChangedListener(s -> {
+            targetListScroll = 0;
+            listScroll = 0;
+        });
+        addSelectableChild(searchField);
+
+        if (editingKey != null) {
+            RuleSnapshot r = find(editingKey);
+            if (r == null) {
+                editingKey = null;
+                valueField = null;
+            } else {
+                valueField = new UiTextField(textRenderer, 0, 0, FIELD_W, 16, "");
+                valueField.setMaxLength(128);
+                valueField.setText(prevEdit != null ? prevEdit : r.value);
+                addSelectableChild(valueField);
+                setFocused(valueField);
+                valueField.setFocused(true);
+            }
+        } else {
+            valueField = null;
+        }
+    }
+
+    private int contentX() { return panelX + SIDEBAR_W + 10; }
+    private int contentW() { return panelW - SIDEBAR_W - 22; }
+    private int listX() { return contentX(); }
+    private int listW() { return contentW() - 6; }
+    private int listTop() { return panelY + 80; }
+    private int listBottom() { return panelY + panelH - 36; }
+    private int sideTop() { return panelY + 50; }
+    private int sideBottom() { return panelY + panelH - 36; }
+
+    // ------------------------------------------------------------------ datos
+
+    private static String key(RuleSnapshot r) {
+        return r.managerId + "/" + r.name;
+    }
+
+    private RuleSnapshot find(String key) {
+        for (RuleSnapshot r : rules) if (key(r).equals(key)) return r;
+        return null;
+    }
+
+    private static boolean is428(RuleSnapshot r) {
+        return "428".equals(r.sourceMod);
+    }
+
+    private static String modLabel(RuleSnapshot r) {
+        if (is428(r)) return "428";
         if (r.sourceMod != null && !r.sourceMod.isBlank()) return r.sourceMod;
         return r.managerId != null ? r.managerId : "Carpet";
     }
 
-    private static String resolveSubfolder(RuleSnapshot r) {
-        String source = resolveSource(r);
-        if (("Aeternum".equalsIgnoreCase(source) || "428".equals(source)) && r.name != null) {
-            String mapped = CARPET428_FOLDERS.get(r.name);
-            if (mapped != null) return mapped;
-        }
-        if (r.categories == null || r.categories.isEmpty()) return "General";
-        String fallback = null;
-        for (String cat : r.categories) {
-            if (cat == null || cat.isBlank()) continue;
-            String low = cat.toLowerCase(Locale.ROOT);
-            if (low.equalsIgnoreCase(source) || low.equalsIgnoreCase(r.managerId)
-                || low.equals("428") || low.equals("chronos") || low.equals("tis")
-                || low.equals("ams") || low.equals("extra") || low.equals("org")) {
-                continue;
-            }
-            if (low.equals("feature") || low.equals("command") || low.equals("experimental")) {
-                if (fallback == null) fallback = formatFolderName(cat);
-                continue;
-            }
-            return formatFolderName(cat);
-        }
-        return fallback != null ? fallback : "General";
+    private static String folder428(RuleSnapshot r) {
+        return CARPET428_FOLDERS.getOrDefault(r.name, "Otras");
     }
 
-    private static String formatFolderName(String raw) {
-        String low = raw.toLowerCase(Locale.ROOT);
-        if (low.equals("tnt")) return "TNT";
-        if (low.equals("hud")) return "HUD";
-        return Character.toUpperCase(low.charAt(0)) + low.substring(1);
+    private static Kind kind(RuleSnapshot r) {
+        if (r.isBoolean) return Kind.BOOL;
+        if (r.strict && r.suggestions != null && !r.suggestions.isEmpty()) return Kind.ENUM;
+        return Kind.TEXT;
     }
 
-    private List<ScopeItem> buildScopes() {
-        List<ScopeItem> scopes = new ArrayList<>();
-        long modifiedCount = rules.stream().filter(r -> !r.isDefault).count();
-        scopes.add(new ScopeItem("ALL", "Todas (" + rules.size() + ")", 0, false, false, null));
-        scopes.add(new ScopeItem("MODIFIED", "Modificadas (" + modifiedCount + ")", 0, false, false, null));
-
-        Map<String, Integer> managerTotals = new LinkedHashMap<>();
-        Map<String, Integer> managerModified = new LinkedHashMap<>();
-        Map<String, Map<String, Integer>> managerSubs = new LinkedHashMap<>();
-        for (RuleSnapshot r : rules) {
-            String src = resolveSource(r);
-            managerTotals.merge(src, 1, Integer::sum);
-            if (!r.isDefault) {
-                managerModified.merge(src, 1, Integer::sum);
-            }
-            String sub = resolveSubfolder(r);
-            managerSubs.computeIfAbsent(src, k -> new LinkedHashMap<>()).merge(sub, 1, Integer::sum);
-        }
-
-        List<String> sortedManagers = new ArrayList<>(managerTotals.keySet());
-        sortedManagers.sort((a, b) -> {
-            if (a.equals("428")) return -1;
-            if (b.equals("428")) return 1;
-            if (a.equals("Aeternum")) return -1;
-            if (b.equals("Aeternum")) return 1;
-            if (a.equals("Carpet")) return -1;
-            if (b.equals("Carpet")) return 1;
-            return a.compareToIgnoreCase(b);
-        });
-
-        for (String mgr : sortedManagers) {
-            int total = managerTotals.get(mgr);
-            int mod = managerModified.getOrDefault(mgr, 0);
-            boolean expanded = expandedManagers.contains(mgr);
-            String mgrLabel = mgr + " (" + total + ")";
-            scopes.add(new ScopeItem("MGR:" + mgr, mgrLabel, 0, true, expanded, mgr));
-            if (expanded) {
-                scopes.add(new ScopeItem("MGR:" + mgr, "Todas (" + total + ")", 1, false, false, mgr));
-                scopes.add(new ScopeItem("MGR_MOD:" + mgr, "Modificadas (" + mod + ")", 1, false, false, mgr));
-                Map<String, Integer> subs = managerSubs.getOrDefault(mgr, Map.of());
-                List<String> sortedSubs = new ArrayList<>(subs.keySet());
-                sortedSubs.sort((a, b) -> {
-                    if (a.equals("General")) return 1;
-                    if (b.equals("General")) return -1;
-                    return a.compareToIgnoreCase(b);
-                });
-                for (String sub : sortedSubs) {
-                    scopes.add(new ScopeItem("SUB:" + mgr + "/" + sub, sub + " (" + subs.get(sub) + ")", 1, false, false, mgr));
-                }
-            }
-        }
-        return scopes;
+    private static String commandFor(RuleSnapshot r) {
+        String id = r.managerId != null && !r.managerId.isBlank() ? r.managerId : "carpet";
+        return "/" + id + " " + r.name + " " + r.value;
     }
 
     private List<RuleSnapshot> filteredRules() {
         String q = searchField != null ? searchField.getText().trim().toLowerCase(Locale.ROOT) : "";
         List<RuleSnapshot> out = new ArrayList<>();
         for (RuleSnapshot r : rules) {
-            String src = resolveSource(r);
-            if ("MODIFIED".equals(selectedScope) && r.isDefault) continue;
-            if (selectedScope.startsWith("MGR:") && !src.equals(selectedScope.substring(4))) continue;
-            if (selectedScope.startsWith("MGR_MOD:") && (r.isDefault || !src.equals(selectedScope.substring(8)))) continue;
-            if (selectedScope.startsWith("SUB:")) {
-                String rest = selectedScope.substring(4);
+            if ("FAV".equals(scope) && !Favorites.has(key(r))) continue;
+            if ("MODIFIED".equals(scope) && r.isDefault) continue;
+            if (scope.startsWith("CAT:") && (!is428(r) || !folder428(r).equals(scope.substring(4)))) continue;
+            if (scope.startsWith("MOD:") && (is428(r) || !modLabel(r).equals(scope.substring(4)))) continue;
+            if (scope.startsWith("SUB:")) {
+                String rest = scope.substring(4);
                 int slash = rest.indexOf('/');
-                if (slash > 0) {
-                    String mgr = rest.substring(0, slash);
-                    String sub = rest.substring(slash + 1);
-                    if (!src.equals(mgr) || !resolveSubfolder(r).equals(sub)) continue;
-                }
+                if (is428(r) || !modLabel(r).equals(rest.substring(0, slash)) || !modCategory(r).equals(rest.substring(slash + 1))) continue;
             }
-
-            if (!q.isEmpty()) {
-                String n = r.name != null ? r.name.toLowerCase(Locale.ROOT) : "";
-                String dn = r.displayName != null ? r.displayName.toLowerCase(Locale.ROOT) : "";
-                String desc = r.description != null ? r.description.toLowerCase(Locale.ROOT) : "";
-                if (!n.contains(q) && !dn.contains(q) && !desc.contains(q)) continue;
-            }
+            if (!q.isEmpty() && !matches(r, q)) continue;
             out.add(r);
         }
         return out;
     }
 
-    private int sidebarTop() { return panelY + 52; }
-    private int sidebarBottom() { return panelY + panelH - 40; }
-    private int listTop() { return panelY + 78; }
-    private int listBottom() { return editingRule != null ? panelY + panelH - 72 : panelY + panelH - 42; }
-
-    private int maxListScrollPx(int count) {
-        int contentH = count * ROW_STRIDE - CARD_GAP;
-        int viewH = listBottom() - listTop();
-        return Math.max(0, contentH - viewH);
+    private static boolean matches(RuleSnapshot r, String q) {
+        if (contains(r.name, q) || contains(r.displayName, q) || contains(r.description, q) || contains(modLabel(r), q)) return true;
+        if (r.categories != null) for (String cat : r.categories) if (contains(cat, q)) return true;
+        return false;
     }
 
-    @Override
-    public void render(DrawContext c, int mx, int my, float delta) {
-        computePanel(Math.min(760, (int) (width * 0.86)), Math.min(460, (int) (height * 0.84)));
-        List<ScopeItem> scopes = buildScopes();
-        List<RuleSnapshot> shown = filteredRules();
+    private static boolean contains(String s, String q) {
+        return s != null && s.toLowerCase(Locale.ROOT).contains(q);
+    }
 
-        int sTop = sidebarTop(), sBottom = sidebarBottom();
-        int maxS = Math.max(0, scopes.size() * SIDEBAR_ROW_H - (sBottom - sTop));
-        targetSidebarScroll = Math.max(0, Math.min(targetSidebarScroll, maxS));
-        sidebarScroll += (targetSidebarScroll - sidebarScroll) * Math.min(1.0, delta * 0.45 + 0.25);
+    private record SideItem(String id, String label, int count, boolean group, boolean dot, int depth, String mod, boolean expanded) {
+        SideItem(String id, String label, int count, boolean group, boolean dot) {
+            this(id, label, count, group, dot, 0, null, false);
+        }
+        int height() { return group ? SIDE_GROUP_H : SIDE_ROW_H; }
+    }
+
+    /** Categoría de una regla dentro de su mod (la primera que no sea el propio mod ni genérica). */
+    private static String modCategory(RuleSnapshot r) {
+        if ("Aeternum".equalsIgnoreCase(r.sourceMod) && r.name != null) {
+            String mapped = CARPET428_FOLDERS.get(r.name);
+            if (mapped != null) return mapped;
+        }
+        if (r.categories == null || r.categories.isEmpty()) return "General";
+        String source = modLabel(r);
+        String fallback = null;
+        for (String cat : r.categories) {
+            if (cat == null || cat.isBlank()) continue;
+            String low = cat.toLowerCase(Locale.ROOT);
+            if (low.equalsIgnoreCase(source) || low.equalsIgnoreCase(r.managerId)
+                || low.equals("428") || low.equals("chronos") || low.equals("tis")
+                || low.equals("ams") || low.equals("extra") || low.equals("org")) continue;
+            if (low.equals("feature") || low.equals("command") || low.equals("experimental")) {
+                if (fallback == null) fallback = formatCategory(cat);
+                continue;
+            }
+            return formatCategory(cat);
+        }
+        return fallback != null ? fallback : "General";
+    }
+
+    private static String formatCategory(String raw) {
+        String low = raw.toLowerCase(Locale.ROOT);
+        if (low.equals("tnt")) return "TNT";
+        if (low.equals("hud")) return "HUD";
+        return Character.toUpperCase(low.charAt(0)) + low.substring(1);
+    }
+
+    private List<SideItem> sideItems() {
+        List<SideItem> out = new ArrayList<>();
+        int fav = 0, mod = 0;
+        Map<String, Integer> cats = new LinkedHashMap<>();
+        Map<String, Integer> mods = new LinkedHashMap<>();
+        Map<String, Map<String, Integer>> modCats = new LinkedHashMap<>();
+        for (RuleSnapshot r : rules) {
+            if (Favorites.has(key(r))) fav++;
+            if (!r.isDefault) mod++;
+            if (is428(r)) cats.merge(folder428(r), 1, Integer::sum);
+            else {
+                mods.merge(modLabel(r), 1, Integer::sum);
+                modCats.computeIfAbsent(modLabel(r), k -> new LinkedHashMap<>()).merge(modCategory(r), 1, Integer::sum);
+            }
+        }
+        out.add(new SideItem("ALL", "Todas", rules.size(), false, false));
+        out.add(new SideItem("FAV", "★ Favoritas", fav, false, false));
+        out.add(new SideItem("MODIFIED", "Modificadas", mod, false, true));
+
+        if (!cats.isEmpty()) {
+            out.add(new SideItem("", "428", 0, true, false));
+            List<Map.Entry<String, Integer>> list = new ArrayList<>(cats.entrySet());
+            list.sort((a, b) -> {
+                if (a.getKey().equals("Otras")) return 1;
+                if (b.getKey().equals("Otras")) return -1;
+                int c = Integer.compare(b.getValue(), a.getValue());
+                return c != 0 ? c : a.getKey().compareToIgnoreCase(b.getKey());
+            });
+            for (var e : list) out.add(new SideItem("CAT:" + e.getKey(), e.getKey(), e.getValue(), false, false));
+        }
+        if (!mods.isEmpty()) {
+            out.add(new SideItem("", "Mods", 0, true, false));
+            List<String> names = new ArrayList<>(mods.keySet());
+            names.sort((a, b) -> {
+                if (a.equals("Carpet")) return -1;
+                if (b.equals("Carpet")) return 1;
+                return a.compareToIgnoreCase(b);
+            });
+            for (String n : names) {
+                boolean open = expandedMods.contains(n);
+                out.add(new SideItem("MOD:" + n, n, mods.get(n), false, false, 0, n, open));
+                if (!open) continue;
+                List<Map.Entry<String, Integer>> subs = new ArrayList<>(modCats.getOrDefault(n, Map.of()).entrySet());
+                subs.sort((a, b) -> {
+                    if (a.getKey().equals("General")) return 1;
+                    if (b.getKey().equals("General")) return -1;
+                    return a.getKey().compareToIgnoreCase(b.getKey());
+                });
+                for (var e : subs) out.add(new SideItem("SUB:" + n + "/" + e.getKey(), e.getKey(), e.getValue(), false, false, 1, null, false));
+            }
+        }
+        return out;
+    }
+
+    private static int sideContentH(List<SideItem> items) {
+        int h = 0;
+        for (SideItem it : items) h += it.height();
+        return h;
+    }
+
+    // ------------------------------------------------------------------ filas
+
+    /** Geometría de una fila de regla a partir de su y en pantalla. */
+    private final class Row {
+        final RuleSnapshot r;
+        final Kind kind;
+        final boolean expanded;
+        final List<OrderedText> lines;
+        final int offset, height;
+        int y;
+
+        Row(RuleSnapshot r, int offset) {
+            this.r = r;
+            this.kind = kind(r);
+            this.offset = offset;
+            this.expanded = key(r).equals(expandedKey);
+            if (expanded) {
+                String desc = r.description != null && !r.description.isBlank() ? r.description : "Sin descripción.";
+                lines = textRenderer.wrapLines(Text.literal(desc), Math.max(60, textMaxW()));
+                height = Math.max(ROW_H, 21 + lines.size() * 10 + 16);
+            } else {
+                lines = List.of();
+                height = ROW_H;
+            }
+        }
+
+        int x() { return listX(); }
+        int w() { return listW(); }
+        int starX() { return x() + 6; }
+        int textX() { return x() + 20; }
+        int resetX() { return x() + w() - 6 - RESET_W; }
+        int ctrlW() { return kind == Kind.BOOL ? 22 : kind == Kind.ENUM ? ENUM_W : FIELD_W; }
+        int ctrlH() { return kind == Kind.BOOL ? 12 : 16; }
+        int ctrlX() { return resetX() - 8 - ctrlW(); }
+        int ctrlY() { return y + (ROW_H - ctrlH()) / 2; }
+        int resetY() { return y + (ROW_H - 16) / 2; }
+        int textMaxW() { return ctrlX() - textX() - 10; }
+
+        boolean overStar(double mx, double my) { return mx >= starX() - 2 && mx < starX() + 10 && my >= y + 5 && my < y + 18; }
+        boolean overCtrl(double mx, double my) {
+            return mx >= ctrlX() - 2 && mx < ctrlX() + ctrlW() + 2 && my >= ctrlY() - 2 && my < ctrlY() + ctrlH() + 2;
+        }
+        boolean overReset(double mx, double my) {
+            return !r.isDefault && mx >= resetX() && mx < resetX() + RESET_W && my >= resetY() && my < resetY() + 16;
+        }
+        int copyX() {
+            String meta = metaText();
+            return textX() + textRenderer.getWidth(meta);
+        }
+        int copyY() { return y + height - 13; }
+        String copyLabel() {
+            String id = r.managerId != null && !r.managerId.isBlank() ? r.managerId : "carpet";
+            return "Copiar /" + id;
+        }
+        boolean overCopy(double mx, double my) {
+            if (!expanded) return false;
+            int cx = copyX();
+            return mx >= cx && mx < cx + textRenderer.getWidth(copyLabel()) && my >= copyY() - 1 && my < copyY() + 9;
+        }
+        String metaText() {
+            String cats = r.categories == null || r.categories.isEmpty() ? "—" : String.join(", ", r.categories);
+            String text = "Por defecto: " + r.defaultValue + "  ·  Categorías: " + cats + "  ·  ";
+            int max = w() - 26 - textRenderer.getWidth(copyLabel());
+            if (textRenderer.getWidth(text) > max) {
+                text = Theme428.ellipsize(textRenderer, text.substring(0, text.length() - 5), max - textRenderer.getWidth("  ·  ")) + "  ·  ";
+            }
+            return text;
+        }
+    }
+
+    private List<Row> buildRows(List<RuleSnapshot> shown) {
+        List<Row> rows = new ArrayList<>(shown.size());
+        int off = 0;
+        for (RuleSnapshot r : shown) {
+            Row row = new Row(r, off);
+            rows.add(row);
+            off += row.height + ROW_GAP;
+        }
+        return rows;
+    }
+
+    private static int contentH(List<Row> rows) {
+        if (rows.isEmpty()) return 0;
+        Row last = rows.get(rows.size() - 1);
+        return last.offset + last.height;
+    }
+
+    private int maxListScroll(List<Row> rows) {
+        return Math.max(0, contentH(rows) - (listBottom() - listTop()));
+    }
+
+    private void placeRows(List<Row> rows) {
+        int base = listTop() - (int) Math.round(listScroll);
+        for (Row row : rows) row.y = base + row.offset;
+    }
+
+    // ------------------------------------------------------------------ acciones
+
+    private void setRule(RuleSnapshot r, String value) {
+        ClientPlayNetworking.send(new CarpetRuleSetPayload(r.managerId, r.name, value, saveDefault, false));
+    }
+
+    private void resetRule(RuleSnapshot r) {
+        ClientPlayNetworking.send(new CarpetRuleSetPayload(r.managerId, r.name, r.defaultValue, saveDefault, true));
+    }
+
+    private void setStatus(String msg, boolean error) {
+        statusMessage = msg;
+        statusError = error;
+        statusUntil = Util.getMeasuringTimeMs() + 6000;
+    }
+
+    private void openInlineEdit(RuleSnapshot r) {
+        editingKey = key(r);
+        valueField = null;
+        init();
+    }
+
+    private void closeInlineEdit() {
+        editingKey = null;
+        if (valueField != null) remove(valueField);
+        valueField = null;
+    }
+
+    private void submitInlineEdit() {
+        RuleSnapshot r = editingKey != null ? find(editingKey) : null;
+        if (r != null && valueField != null) {
+            String val = valueField.getText().trim();
+            if (!val.isEmpty() && !val.equals(r.value)) setRule(r, val);
+        }
+        closeInlineEdit();
+    }
+
+    private void openSavePopup() {
+        popup = Popup.SAVE;
+        popupRule = null;
+        popupOptions = List.of("guardar en carpet.conf", "solo esta sesión");
+        int w = 0;
+        for (String o : popupOptions) w = Math.max(w, textRenderer.getWidth(o));
+        popupW = Math.max(saveBtnW, w + 24);
+        popupX = saveBtnX + saveBtnW - popupW;
+        popupY = saveBtnY + 22;
+        popupScroll = 0;
+    }
+
+    private void openEnumPopup(Row row) {
+        popup = Popup.ENUM;
+        popupRule = row.r;
+        popupOptions = new ArrayList<>(row.r.suggestions);
+        int w = 0;
+        for (String o : popupOptions) w = Math.max(w, textRenderer.getWidth(o));
+        popupW = Math.max(row.ctrlW(), w + 24);
+        popupX = Math.min(row.ctrlX(), panelX + panelW - 8 - popupW);
+        int h = Math.min(POPUP_MAX_ROWS, popupOptions.size()) * POPUP_ROW_H + 4;
+        int below = row.ctrlY() + row.ctrlH() + 2;
+        popupY = below + h <= panelY + panelH - 4 ? below : row.ctrlY() - 2 - h;
+        int cur = popupOptions.indexOf(row.r.value);
+        popupScroll = Math.max(0, Math.min(Math.max(0, popupOptions.size() - POPUP_MAX_ROWS), cur - POPUP_MAX_ROWS / 2));
+    }
+
+    private int popupH() {
+        return Math.min(POPUP_MAX_ROWS, popupOptions.size()) * POPUP_ROW_H + 4;
+    }
+
+    // ------------------------------------------------------------------ render
+
+    @Override
+    public void render(DrawContext c, int mouseX, int mouseY, float delta) {
+        layoutPanel();
+        boolean popupOpen = popup != Popup.NONE;
+        int mx = popupOpen ? -10000 : mouseX;
+        int my = popupOpen ? -10000 : mouseY;
+
+        List<SideItem> side = sideItems();
+        List<RuleSnapshot> shown = filteredRules();
+        List<Row> rows = buildRows(shown);
+
+        int sTop = sideTop(), sBottom = sideBottom();
+        int maxS = Math.max(0, sideContentH(side) - (sBottom - sTop));
+        targetSideScroll = Math.max(0, Math.min(targetSideScroll, maxS));
+        sideScroll += (targetSideScroll - sideScroll) * Math.min(1.0, delta * 0.45 + 0.25);
 
         int lTop = listTop(), lBottom = listBottom();
-        int viewH = lBottom - lTop;
-        int maxL = maxListScrollPx(shown.size());
+        int maxL = maxListScroll(rows);
         targetListScroll = Math.max(0, Math.min(targetListScroll, maxL));
         listScroll += (targetListScroll - listScroll) * Math.min(1.0, delta * 0.45 + 0.25);
         listScroll = Math.max(0, Math.min(listScroll, maxL));
+        placeRows(rows);
 
-        renderBackground(c, mx, my, delta);
+        renderBackground(c, mouseX, mouseY, delta);
         long modCount = rules.stream().filter(r -> !r.isDefault).count();
-        drawWindowFrame(c, "CARPET RULES", rules.size() + " reglas  ·  " + modCount + " modificadas");
+        drawWindowFrame(c, "Reglas", rules.size() + " reglas  ·  " + modCount + " modificadas");
         drawCloseButton(c, mx, my);
+        drawSaveSelector(c, mx, my);
 
-        // Sidebar
-        c.fill(panelX + 1, panelY + 44, panelX + SIDEBAR_W, panelY + panelH - 36, Theme428.SIDEBAR_BG);
-        c.fill(panelX + SIDEBAR_W, panelY + 44, panelX + SIDEBAR_W + 1, panelY + panelH - 36, Theme428.BORDER_SUBTLE);
+        drawSidebar(c, side, mx, my);
 
-        c.enableScissor(panelX + 2, sTop, panelX + SIDEBAR_W - 1, sBottom);
-        for (int i = 0; i < scopes.size(); i++) {
-            ScopeItem item = scopes.get(i);
-            int ry = sTop + i * SIDEBAR_ROW_H - (int) Math.round(sidebarScroll);
-            if (ry + SIDEBAR_ROW_H < sTop || ry > sBottom) continue;
+        if (searchField != null) searchField.renderBox(c, contentX(), panelY + 52, contentW(), 20, mx, my, delta);
 
-            boolean isSel = !item.isManager && item.id.equals(selectedScope);
-            boolean hover = my >= sTop && my < sBottom && mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= ry && my < ry + SIDEBAR_ROW_H - 2;
-            if (isSel) {
-                c.fill(panelX + 4, ry, panelX + SIDEBAR_W - 4, ry + SIDEBAR_ROW_H - 2, Theme428.CARD_SELECTED);
-                c.fill(panelX + 4, ry, panelX + 7, ry + SIDEBAR_ROW_H - 2, Theme428.ACCENT_GOLD);
-            } else if (hover) {
-                c.fill(panelX + 4, ry, panelX + SIDEBAR_W - 4, ry + SIDEBAR_ROW_H - 2, Theme428.CARD_HOVER);
-            }
-            int indent = item.depth * 10;
-            if (item.depth > 0) {
-                c.fill(panelX + 10, ry, panelX + 11, ry + SIDEBAR_ROW_H - 2, Theme428.BORDER_SUBTLE);
-            }
-            int textX = panelX + 10 + indent;
-            if (item.isManager) {
-                String arrow = item.expanded ? "\u25BE" : "\u25B8";
-                c.drawText(textRenderer, arrow, textX, ry + 5, Theme428.TEXT_SECONDARY, false);
-                textX += 10;
-            }
-            String lbl = Theme428.ellipsize(textRenderer, item.label, panelX + SIDEBAR_W - 8 - textX);
-            c.drawTextWithShadow(textRenderer, lbl, textX, ry + 5,
-                isSel ? Theme428.TEXT_PRIMARY : (item.isManager ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY));
-        }
-        c.disableScissor();
-
-        // Rules list
-        int cardX = panelX + SIDEBAR_W + 10;
-        int cardW = panelW - SIDEBAR_W - 26;
-        RuleSnapshot hoveredRule = null;
-
-        if (shown.isEmpty()) {
-            c.drawCenteredTextWithShadow(textRenderer, "No hay reglas que coincidan.", cardX + cardW / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
+        String tooltip = null;
+        if (rows.isEmpty()) {
+            String empty = "FAV".equals(scope) && (searchField == null || searchField.getText().isBlank())
+                ? "Aún no hay favoritas  ·  pulsa ★ en una regla para fijarla"
+                : "No hay reglas que coincidan.";
+            c.drawCenteredTextWithShadow(textRenderer, empty, listX() + listW() / 2, lTop + (lBottom - lTop) / 2 - 4, Theme428.TEXT_SECONDARY);
         } else {
-            c.enableScissor(panelX + SIDEBAR_W + 2, lTop, panelX + panelW - 8, lBottom);
-            for (int i = 0; i < shown.size(); i++) {
-                int cy = lTop + i * ROW_STRIDE - (int) Math.round(listScroll);
-                if (cy + CARD_H < lTop || cy > lBottom) continue;
-
-                RuleSnapshot r = shown.get(i);
+            c.enableScissor(listX() - 2, lTop, panelX + panelW - 4, lBottom);
+            boolean editVisible = false;
+            for (Row row : rows) {
+                if (row.y + row.height < lTop || row.y > lBottom) continue;
                 boolean inArea = my >= lTop && my < lBottom;
-                boolean overCard = inArea && mx >= cardX && mx < cardX + cardW && my >= cy && my < cy + CARD_H;
-                if (overCard) hoveredRule = r;
-
-                int bg = !r.isDefault ? Theme428.CARD_SELECTED : (overCard ? Theme428.CARD_HOVER : Theme428.CARD_BG);
-                int border = !r.isDefault ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE;
-                Theme428.drawCard(c, cardX, cy, cardW, CARD_H, bg, border);
-
-                int resetW = !r.isDefault ? 22 : 0;
-                int valW = 84;
-                int valX = cardX + cardW - valW - (resetW > 0 ? resetW + 12 : 8);
-                int valY = cy + (CARD_H - 20) / 2;
-
-                int titleMaxW = valX - cardX - 20;
-                String title = r.name;
-                String titleShown = Theme428.ellipsize(textRenderer, title, titleMaxW);
-                c.drawTextWithShadow(textRenderer, titleShown, cardX + 10, cy + 7, Theme428.TEXT_PRIMARY);
-
-                if ("ALL".equals(selectedScope) || "MODIFIED".equals(selectedScope)) {
-                    String sideTag = resolveSource(r);
-                    if (!sideTag.isEmpty()) {
-                        int techX = cardX + 16 + textRenderer.getWidth(titleShown);
-                        int techAvail = valX - techX - 10;
-                        if (techAvail > 24) {
-                            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, sideTag, techAvail), techX, cy + 8, Theme428.TEXT_MUTED, false);
-                        }
-                    }
-                }
-
-                String desc = r.description != null ? r.description : "";
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, desc, valX - cardX - 18), cardX + 10, cy + 25, Theme428.TEXT_SECONDARY, false);
-
-                // Value control
-                boolean overVal = inArea && mx >= valX && mx < valX + valW && my >= valY && my < valY + 20;
-                if (r.isBoolean) {
-                    boolean isTrue = "true".equalsIgnoreCase(r.value);
-                    int bBg = overVal ? (isTrue ? 0xFF3A3A46 : 0xFF24242C) : (isTrue ? 0xFF2B2B35 : 0xFF15151A);
-                    int bBorder = isTrue ? 0xFFFFFFFF : Theme428.BORDER_SUBTLE;
-                    Theme428.drawCard(c, valX, valY, valW, 20, bBg, bBorder);
-                    String lbl = isTrue ? "TRUE" : "FALSE";
-                    c.drawTextWithShadow(textRenderer, lbl, valX + (valW - textRenderer.getWidth(lbl)) / 2, valY + 6,
-                        isTrue ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED);
-                } else {
-                    int bBg = overVal ? 0xFF282832 : 0xFF18181E;
-                    int bBorder = overVal ? 0xFFFFFFFF : Theme428.BORDER_BRIGHT;
-                    Theme428.drawCard(c, valX, valY, valW, 20, bBg, bBorder);
-                    String valTxt = Theme428.ellipsize(textRenderer, r.value, valW - 10);
-                    c.drawTextWithShadow(textRenderer, valTxt, valX + (valW - textRenderer.getWidth(valTxt)) / 2, valY + 6, Theme428.TEXT_PRIMARY);
-                }
-
-                // Reset to default button
-                if (!r.isDefault) {
-                    int rx = cardX + cardW - 28;
-                    boolean overReset = inArea && mx >= rx && mx < rx + 20 && my >= valY && my < valY + 20;
-                    Theme428.drawCard(c, rx, valY, 20, 20, overReset ? 0xFF34343F : 0xFF1C1C24, Theme428.BORDER_BRIGHT);
-                    c.drawTextWithShadow(textRenderer, "\u21BA", rx + 7, valY + 6, Theme428.TEXT_PRIMARY);
-                }
+                String tip = drawRow(c, row, inArea ? mx : -10000, inArea ? my : -10000, delta, mouseX, mouseY);
+                if (tip != null) tooltip = tip;
+                if (key(row.r).equals(editingKey)) editVisible = row.y + ROW_H > lTop && row.y < lBottom;
             }
             c.disableScissor();
-
-            Theme428.drawScrollbar(c, panelX + panelW - 12, lTop, lBottom,
-                shown.size() * ROW_STRIDE - CARD_GAP, viewH, listScroll, draggingScrollbar);
+            if (editingKey != null && !editVisible) closeInlineEdit();
+            Theme428.drawScrollbar(c, panelX + panelW - 10, lTop, lBottom, contentH(rows), lBottom - lTop, listScroll, draggingScrollbar);
         }
 
-        if (editingRule != null && valueField != null) {
-            int barY = panelY + panelH - 64;
-            int contentW = panelW - SIDEBAR_W - 22;
-            valueField.renderBox(c, cardX, barY, Math.max(120, contentW - 134), 20, mx, my, delta);
-        }
+        drawFooter(c);
+        super.render(c, mouseX, mouseY, delta);
 
-        Theme428.drawFooter(c, panelX, panelY + panelH - 36, panelW, panelY + panelH);
-        if (!statusMessage.isEmpty()) {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, statusMessage, panelW - 28),
-                panelX + 14, panelY + panelH - 22,
-                statusError ? Theme428.TEXT_SECONDARY : Theme428.TEXT_PRIMARY, false);
-        } else {
-            c.drawText(textRenderer, "Clic en una regla booleana o valor para editar · \u21BA restaura default",
-                panelX + 14, panelY + panelH - 22, Theme428.TEXT_MUTED, false);
-        }
-
-        if (searchField != null) {
-            searchField.renderBox(c, cardX, panelY + 52, panelW - SIDEBAR_W - 22, 20, mx, my, delta);
-        }
-        super.render(c, mx, my, delta);
-
-        // Tooltips
-        if (isCloseButtonHit(mx, my)) {
+        if (popupOpen) {
+            drawPopup(c, mouseX, mouseY);
+        } else if (isCloseButtonHit(mx, my)) {
             c.drawTooltip(textRenderer, Text.literal("Cerrar"), mx, my);
-        } else if (defaultToggleButton != null && defaultToggleButton.isMouseOver(mx, my)) {
-            c.drawTooltip(textRenderer, Text.literal(saveDefault ? "Los cambios también se guardan en carpet.conf" : "Los cambios aplican solo hasta reiniciar el servidor"), mx, my);
-        } else if (hoveredRule != null) {
-            int resetW = !hoveredRule.isDefault ? 22 : 0;
-            int valW = 84;
-            int valX = cardX + cardW - valW - (resetW > 0 ? resetW + 12 : 8);
-            int rx = cardX + cardW - 28;
-            if (!hoveredRule.isDefault && mx >= rx && mx < rx + 20) {
-                c.drawTooltip(textRenderer, Text.literal("Restaurar valor por defecto (" + hoveredRule.defaultValue + ")"), mx, my);
-            } else if (mx >= valX && mx < valX + valW) {
-                String hint = hoveredRule.isBoolean ? "Clic para alternar"
-                    : (!hoveredRule.suggestions.isEmpty() && hoveredRule.suggestions.size() <= 6 && hoveredRule.strict
-                        ? "Clic para rotar opciones"
-                        : "Clic para editar valor");
-                c.drawTooltip(textRenderer, Text.literal(hint), mx, my);
-            } else if (hoveredRule.description != null && !hoveredRule.description.isEmpty()) {
-                List<Text> tip = new ArrayList<>();
-                tip.add(Text.literal(hoveredRule.name + " (" + hoveredRule.managerId + ")"));
-                tip.add(Text.literal(hoveredRule.description));
-                tip.add(Text.literal("Default: " + hoveredRule.defaultValue));
-                c.drawTooltip(textRenderer, tip, mx, my);
-            }
+        } else if (overSaveSelector(mx, my)) {
+            c.drawTooltip(textRenderer, Text.literal(saveDefault
+                ? "Cada cambio se escribe también en carpet.conf y se mantiene al reiniciar"
+                : "Los cambios solo duran hasta que se reinicie el servidor"), mx, my);
+        } else if (tooltip != null) {
+            c.drawTooltip(textRenderer, Text.literal(tooltip), mx, my);
         }
     }
 
+    private void drawSaveSelector(DrawContext c, int mx, int my) {
+        String prefix = "Al cambiar: ";
+        String value = saveDefault ? "guardar en carpet.conf" : "solo esta sesión";
+        saveBtnW = textRenderer.getWidth(prefix + value + " ▾") + 16;
+        saveBtnX = panelX + panelW - 36 - saveBtnW;
+        saveBtnY = panelY + 10;
+        boolean hover = overSaveSelector(mx, my) || popup == Popup.SAVE;
+        Theme428.drawCard(c, saveBtnX, saveBtnY, saveBtnW, 20, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG,
+            hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+        int tx = saveBtnX + 8;
+        c.drawText(textRenderer, prefix, tx, saveBtnY + 6, Theme428.TEXT_SECONDARY, false);
+        tx += textRenderer.getWidth(prefix);
+        c.drawText(textRenderer, value, tx, saveBtnY + 6, Theme428.TEXT_PRIMARY, false);
+        tx += textRenderer.getWidth(value + " ");
+        c.drawText(textRenderer, "▾", tx, saveBtnY + 6, Theme428.TEXT_SECONDARY, false);
+    }
+
+    private boolean overSaveSelector(double mx, double my) {
+        return saveBtnW > 0 && mx >= saveBtnX && mx < saveBtnX + saveBtnW && my >= saveBtnY && my < saveBtnY + 20;
+    }
+
+    private void drawSidebar(DrawContext c, List<SideItem> items, int mx, int my) {
+        int sTop = sideTop(), sBottom = sideBottom();
+        c.fill(panelX + 1, panelY + 44, panelX + SIDEBAR_W, panelY + panelH - 32, Theme428.SIDEBAR_BG);
+        c.fill(panelX + SIDEBAR_W, panelY + 44, panelX + SIDEBAR_W + 1, panelY + panelH - 32, Theme428.BORDER_SUBTLE);
+        c.enableScissor(panelX + 2, sTop, panelX + SIDEBAR_W - 1, sBottom);
+        int y = sTop - (int) Math.round(sideScroll);
+        for (SideItem it : items) {
+            int h = it.height();
+            if (y + h >= sTop && y <= sBottom) {
+                if (it.group) {
+                    c.drawText(textRenderer, it.label.toUpperCase(Locale.ROOT), panelX + 10, y + 7, Theme428.TEXT_MUTED, false);
+                } else {
+                    boolean sel = it.id.equals(scope);
+                    boolean hover = my >= sTop && my < sBottom && mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= y && my < y + h - 2;
+                    if (sel) {
+                        c.fill(panelX + 4, y, panelX + SIDEBAR_W - 4, y + h - 2, Theme428.CARD_SELECTED);
+                        c.fill(panelX + 4, y, panelX + 6, y + h - 2, Theme428.ACCENT_GOLD);
+                    } else if (hover) {
+                        c.fill(panelX + 4, y, panelX + SIDEBAR_W - 4, y + h - 2, Theme428.CARD_HOVER);
+                    }
+                    int tx = panelX + 12 + it.depth * 10;
+                    if (it.depth > 0) c.fill(panelX + 14, y, panelX + 15, y + h, Theme428.BORDER_SUBTLE);
+                    if (it.mod != null) {
+                        c.drawText(textRenderer, it.expanded ? "▾" : "▸", tx, y + 5, Theme428.TEXT_MUTED, false);
+                        tx += 10;
+                    }
+                    if (it.dot) {
+                        c.fill(tx, y + 6, tx + 4, y + 10, AMBER);
+                        tx += 8;
+                    }
+                    String count = String.valueOf(it.count);
+                    int cw = textRenderer.getWidth(count);
+                    int right = panelX + SIDEBAR_W - 10;
+                    c.drawText(textRenderer, count, right - cw, y + 5, Theme428.TEXT_MUTED, false);
+                    String label = Theme428.ellipsize(textRenderer, it.label, right - cw - 6 - tx);
+                    c.drawText(textRenderer, label, tx, y + 5, sel || hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                }
+            }
+            y += h;
+        }
+        c.disableScissor();
+    }
+
+    /** Dibuja una fila y devuelve el tooltip que corresponde al ratón, si hay. */
+    private String drawRow(DrawContext c, Row row, int mx, int my, float delta, int realMx, int realMy) {
+        RuleSnapshot r = row.r;
+        boolean modified = !r.isDefault;
+        boolean over = mx >= row.x() && mx < row.x() + row.w() && my >= row.y && my < row.y + row.height;
+        int bg = row.expanded ? Theme428.CARD_SELECTED : over ? Theme428.CARD_HOVER : Theme428.CARD_BG;
+        Theme428.drawCard(c, row.x(), row.y, row.w(), row.height, bg, row.expanded ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+
+        String tip = null;
+
+        // Favorita
+        boolean fav = Favorites.has(key(r));
+        boolean overStar = row.overStar(mx, my);
+        if (fav || over) {
+            c.drawText(textRenderer, "★", row.starX(), row.y + 8,
+                fav ? (overStar ? Theme428.TEXT_SECONDARY : AMBER) : (overStar ? Theme428.TEXT_PRIMARY : Theme428.BORDER_BRIGHT), false);
+        }
+        if (overStar) tip = fav ? "Quitar de favoritas" : "Añadir a favoritas";
+
+        // Nombre, mod y descripción
+        int tx = row.textX();
+        if (modified) {
+            c.fill(tx, row.y + 9, tx + 4, row.y + 13, AMBER);
+            tx += 8;
+        }
+        int maxW = row.textMaxW() - (tx - row.textX());
+        String name = Theme428.ellipsize(textRenderer, r.name, maxW);
+        c.drawText(textRenderer, name, tx, row.y + 7, Theme428.TEXT_PRIMARY, true);
+        int modX = tx + textRenderer.getWidth(name) + 6;
+        int modAvail = row.textX() + row.textMaxW() - modX;
+        if (modAvail > 20) {
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, modLabel(r), modAvail), modX, row.y + 7, Theme428.TEXT_MUTED, false);
+        }
+        if (row.expanded) {
+            int ly = row.y + 20;
+            for (OrderedText line : row.lines) {
+                c.drawText(textRenderer, line, row.textX(), ly, Theme428.TEXT_SECONDARY, false);
+                ly += 10;
+            }
+            String meta = row.metaText();
+            c.drawText(textRenderer, meta, row.textX(), row.copyY(), Theme428.TEXT_MUTED, false);
+            boolean overCopy = row.overCopy(mx, my);
+            int cx = row.copyX();
+            c.drawText(textRenderer, row.copyLabel(), cx, row.copyY(), overCopy ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            if (overCopy) {
+                c.fill(cx, row.copyY() + 9, cx + textRenderer.getWidth(row.copyLabel()), row.copyY() + 10, Theme428.TEXT_PRIMARY);
+                tip = commandFor(r);
+            }
+        } else {
+            String desc = r.description != null ? r.description : "";
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, desc, row.textMaxW()), row.textX(), row.y + 20, Theme428.TEXT_SECONDARY, false);
+        }
+
+        // Control del valor
+        boolean overCtrl = row.overCtrl(mx, my);
+        int x = row.ctrlX(), y = row.ctrlY();
+        switch (row.kind) {
+            case BOOL -> {
+                boolean on = "true".equalsIgnoreCase(r.value);
+                Theme428.drawCard(c, x, y, 22, 12, on ? Theme428.CARD_SELECTED : Theme428.INPUT_BG,
+                    on ? Theme428.TEXT_PRIMARY : overCtrl ? Theme428.BORDER_BRIGHT : Theme428.INPUT_BORDER);
+                int knobX = on ? x + 13 : x + 2;
+                c.fill(knobX, y + 2, knobX + 7, y + 10, on ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
+                if (overCtrl) tip = on ? "Activada  ·  clic: desactivar" : "Desactivada  ·  clic: activar";
+            }
+            case ENUM -> {
+                boolean open = popup == Popup.ENUM && popupRule != null && key(popupRule).equals(key(r));
+                Theme428.drawCard(c, x, y, ENUM_W, 16, overCtrl || open ? Theme428.CARD_HOVER : Theme428.INPUT_BG,
+                    overCtrl || open ? Theme428.BORDER_BRIGHT : Theme428.INPUT_BORDER);
+                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, r.value, ENUM_W - 20), x + 6, y + 4, Theme428.TEXT_PRIMARY, false);
+                c.drawText(textRenderer, "▾", x + ENUM_W - 11, y + 4, Theme428.TEXT_SECONDARY, false);
+            }
+            case TEXT -> {
+                if (key(r).equals(editingKey) && valueField != null) {
+                    valueField.setBoxBounds(x, y, FIELD_W, 16);
+                    valueField.renderBox(c, x, y, FIELD_W, 16, realMx, realMy, delta);
+                } else {
+                    Theme428.drawCard(c, x, y, FIELD_W, 16, Theme428.INPUT_BG, overCtrl ? Theme428.BORDER_BRIGHT : Theme428.INPUT_BORDER);
+                    c.drawText(textRenderer, Theme428.ellipsize(textRenderer, r.value, FIELD_W - 12), x + 6, y + 4, Theme428.TEXT_PRIMARY, false);
+                    if (overCtrl) tip = "Clic para editar  ·  Enter aplica, Esc cancela";
+                }
+            }
+        }
+
+        // Restaurar al valor por defecto (solo si está modificada)
+        if (modified) {
+            boolean overReset = row.overReset(mx, my);
+            int rx = row.resetX(), ry = row.resetY();
+            if (overReset) Theme428.drawCard(c, rx, ry, RESET_W, 16, Theme428.CARD_HOVER, Theme428.BORDER_BRIGHT);
+            String label = Theme428.ellipsize(textRenderer, "↺ " + r.defaultValue, RESET_W - 10);
+            c.drawText(textRenderer, label, rx + 5, ry + 4, overReset ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            if (overReset) tip = "Volver al valor por defecto (" + r.defaultValue + ")";
+        }
+
+        return tip;
+    }
+
+    private void drawFooter(DrawContext c) {
+        int fy = panelY + panelH - 32;
+        Theme428.drawFooter(c, panelX, fy, panelW, panelY + panelH);
+        int ty = fy + 12;
+        if (!statusMessage.isEmpty() && Util.getMeasuringTimeMs() < statusUntil) {
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, statusMessage, panelW - 28), panelX + 14, ty,
+                statusError ? AMBER : Theme428.TEXT_PRIMARY, false);
+            return;
+        }
+        int x = panelX + 14;
+        c.drawText(textRenderer, "●", x, ty, AMBER, false);
+        x += textRenderer.getWidth("● ");
+        String hint = "modificada respecto al default  ·  clic en la fila para ver la descripción completa  ·  ★ para fijar";
+        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, hint, panelX + panelW - 14 - x), x, ty, Theme428.TEXT_MUTED, false);
+    }
+
+    private void drawPopup(DrawContext c, int mx, int my) {
+        c.createNewRootLayer();
+        int h = popupH();
+        Theme428.drawCard(c, popupX, popupY, popupW, h, Theme428.HEADER_BG, Theme428.BORDER_BRIGHT);
+        String current = popup == Popup.SAVE ? (saveDefault ? popupOptions.get(0) : popupOptions.get(1))
+            : popupRule != null ? popupRule.value : null;
+        int visible = Math.min(POPUP_MAX_ROWS, popupOptions.size());
+        for (int i = 0; i < visible; i++) {
+            int idx = i + popupScroll;
+            if (idx >= popupOptions.size()) break;
+            String opt = popupOptions.get(idx);
+            int ry = popupY + 2 + i * POPUP_ROW_H;
+            boolean hover = mx >= popupX + 2 && mx < popupX + popupW - 2 && my >= ry && my < ry + POPUP_ROW_H;
+            boolean sel = opt.equals(current);
+            if (hover) c.fill(popupX + 2, ry, popupX + popupW - 2, ry + POPUP_ROW_H, Theme428.CARD_HOVER);
+            if (sel) c.drawText(textRenderer, "✔", popupX + 6, ry + 3, Theme428.TEXT_PRIMARY, false);
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, opt, popupW - 24), popupX + 18, ry + 3,
+                sel || hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+        }
+        if (popupOptions.size() > POPUP_MAX_ROWS) {
+            int track = h - 4;
+            int thumb = Math.max(8, track * POPUP_MAX_ROWS / popupOptions.size());
+            int maxScroll = popupOptions.size() - POPUP_MAX_ROWS;
+            int ty = popupY + 2 + (track - thumb) * popupScroll / Math.max(1, maxScroll);
+            c.fill(popupX + popupW - 4, ty, popupX + popupW - 2, ty + thumb, Theme428.SCROLLBAR_THUMB);
+        }
+    }
+
+    // ------------------------------------------------------------------ input
+
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        if (popup != Popup.NONE) {
+            if (button == 0 && mx >= popupX && mx < popupX + popupW && my >= popupY && my < popupY + popupH()) {
+                int idx = (int) ((my - popupY - 2) / POPUP_ROW_H) + popupScroll;
+                if (idx >= 0 && idx < popupOptions.size()) {
+                    String opt = popupOptions.get(idx);
+                    if (popup == Popup.SAVE) {
+                        saveDefault = idx == 0;
+                    } else if (popupRule != null && !opt.equals(popupRule.value)) {
+                        setRule(popupRule, opt);
+                    }
+                }
+            }
+            popup = Popup.NONE;
+            return true;
+        }
         if (button == 0 && isCloseButtonHit(mx, my)) {
             close();
             return true;
         }
+        if (button == 0 && overSaveSelector(mx, my)) {
+            openSavePopup();
+            return true;
+        }
+        if (editingKey != null && valueField != null) {
+            int bx = valueField.boxX(), by = valueField.boxY();
+            boolean inField = mx >= bx && mx < bx + FIELD_W && my >= by && my < by + 16;
+            if (!inField) closeInlineEdit();
+        }
         if (super.mouseClicked(mx, my, button)) return true;
         if (button != 0) return false;
 
-        int sTop = sidebarTop(), sBottom = sidebarBottom();
+        // Barra lateral
+        int sTop = sideTop(), sBottom = sideBottom();
         if (mx >= panelX + 2 && mx < panelX + SIDEBAR_W && my >= sTop && my < sBottom) {
-            List<ScopeItem> scopes = buildScopes();
-            int row = (int) ((my - sTop + sidebarScroll) / SIDEBAR_ROW_H);
-            if (row >= 0 && row < scopes.size()) {
-                ScopeItem clicked = scopes.get(row);
-                if (clicked.isManager) {
-                    if (mx < panelX + 22 || clicked.id.equals(selectedScope)) {
-                        if (!expandedManagers.remove(clicked.managerId)) {
-                            expandedManagers.add(clicked.managerId);
-                        }
-                    } else {
-                        expandedManagers.add(clicked.managerId);
+            int y = sTop - (int) Math.round(sideScroll);
+            for (SideItem it : sideItems()) {
+                if (my >= y && my < y + it.height()) {
+                    if (it.mod != null && (mx < panelX + 24 || it.id.equals(scope))) {
+                        if (!expandedMods.remove(it.mod)) expandedMods.add(it.mod);
+                    } else if (it.mod != null) {
+                        expandedMods.add(it.mod);
                     }
+                    if (!it.group) {
+                        scope = it.id;
+                        targetListScroll = 0;
+                        listScroll = 0;
+                    }
+                    return true;
                 }
-                selectedScope = clicked.id;
-                targetListScroll = 0;
-                listScroll = 0;
-                return true;
+                y += it.height();
             }
-        }
-
-        List<RuleSnapshot> shown = filteredRules();
-        int lTop = listTop(), lBottom = listBottom(), viewH = lBottom - lTop;
-        int maxL = maxListScrollPx(shown.size());
-        if (maxL > 0 && mx >= panelX + panelW - 16 && mx <= panelX + panelW - 4 && my >= lTop && my <= lBottom) {
-            draggingScrollbar = true;
-            updateListScrollFromMouse(my, lTop, viewH, maxL, shown.size());
             return true;
         }
 
-        int cardX = panelX + SIDEBAR_W + 10;
-        int cardW = panelW - SIDEBAR_W - 26;
-        if (my >= lTop && my < lBottom && mx >= cardX && mx < cardX + cardW) {
-            int relY = (int) (my - lTop + listScroll);
-            int idx = relY / ROW_STRIDE;
-            if (idx >= 0 && idx < shown.size() && (relY % ROW_STRIDE) < CARD_H) {
-                RuleSnapshot r = shown.get(idx);
-                int cy = lTop + idx * ROW_STRIDE - (int) Math.round(listScroll);
-                int resetW = !r.isDefault ? 22 : 0;
-                int valW = 84;
-                int valX = cardX + cardW - valW - (resetW > 0 ? resetW + 12 : 8);
-                int valY = cy + (CARD_H - 20) / 2;
-                int rx = cardX + cardW - 28;
-
-                if (!r.isDefault && mx >= rx && mx < rx + 20 && my >= valY && my < valY + 20) {
-                    ClientPlayNetworking.send(new CarpetRuleSetPayload(r.managerId, r.name, r.defaultValue, saveDefault, true));
-                    return true;
+        List<Row> rows = buildRows(filteredRules());
+        placeRows(rows);
+        int lTop = listTop(), lBottom = listBottom();
+        int maxL = maxListScroll(rows);
+        if (maxL > 0 && mx >= panelX + panelW - 14 && mx <= panelX + panelW - 4 && my >= lTop && my <= lBottom) {
+            draggingScrollbar = true;
+            updateListScrollFromMouse(my, rows);
+            return true;
+        }
+        if (my < lTop || my >= lBottom) return false;
+        for (Row row : rows) {
+            if (mx < row.x() || mx >= row.x() + row.w() || my < row.y || my >= row.y + row.height) continue;
+            RuleSnapshot r = row.r;
+            if (row.overStar(mx, my)) {
+                Favorites.toggle(key(r));
+            } else if (row.overReset(mx, my)) {
+                resetRule(r);
+            } else if (row.overCtrl(mx, my)) {
+                switch (row.kind) {
+                    case BOOL -> setRule(r, "true".equalsIgnoreCase(r.value) ? "false" : "true");
+                    case ENUM -> openEnumPopup(row);
+                    case TEXT -> openInlineEdit(r);
                 }
-                if (mx >= valX && mx < valX + valW && my >= valY && my < valY + 20) {
-                    handleRuleValueClick(r);
-                    return true;
-                }
+            } else if (row.overCopy(mx, my)) {
+                String cmd = commandFor(r);
+                if (client != null) client.keyboard.setClipboard(cmd);
+                setStatus("Copiado al portapapeles: " + cmd, false);
+            } else {
+                expandedKey = key(r).equals(expandedKey) ? null : key(r);
             }
+            return true;
         }
         return false;
     }
 
-    private void handleRuleValueClick(RuleSnapshot r) {
-        if (r.isBoolean) {
-            String next = "true".equalsIgnoreCase(r.value) ? "false" : "true";
-            ClientPlayNetworking.send(new CarpetRuleSetPayload(r.managerId, r.name, next, saveDefault, false));
-        } else if (!r.suggestions.isEmpty() && r.suggestions.size() <= 6 && r.strict) {
-            int curIdx = r.suggestions.indexOf(r.value);
-            String next = r.suggestions.get((curIdx + 1) % r.suggestions.size());
-            ClientPlayNetworking.send(new CarpetRuleSetPayload(r.managerId, r.name, next, saveDefault, false));
-        } else {
-            openInlineEdit(r);
-        }
-    }
-
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (editingRule != null && (keyCode == 257 || keyCode == 335)) { // Enter / Numpad Enter
+        if (popup != Popup.NONE && keyCode == 256) {
+            popup = Popup.NONE;
+            return true;
+        }
+        if (editingKey != null && (keyCode == 257 || keyCode == 335)) { // Enter / Enter del teclado numérico
             submitInlineEdit();
             return true;
         }
-        if (editingRule != null && keyCode == 256) { // Escape closes inline edit first
+        if (editingKey != null && keyCode == 256) { // Esc cierra primero la edición
             closeInlineEdit();
             return true;
         }
@@ -569,14 +882,19 @@ public final class CarpetRulesScreen extends UiScreen {
     @Override
     public boolean mouseScrolled(double mx, double my, double h, double v) {
         if (v == 0) return super.mouseScrolled(mx, my, h, v);
-        if (mx >= panelX && mx < panelX + SIDEBAR_W && my >= sidebarTop() && my < sidebarBottom()) {
-            int max = Math.max(0, buildScopes().size() * SIDEBAR_ROW_H - (sidebarBottom() - sidebarTop()));
-            targetSidebarScroll = Math.max(0, Math.min(max, targetSidebarScroll - v * 20));
+        if (popup != Popup.NONE) {
+            int max = Math.max(0, popupOptions.size() - POPUP_MAX_ROWS);
+            popupScroll = Math.max(0, Math.min(max, popupScroll - (int) Math.signum(v)));
+            return true;
+        }
+        if (mx >= panelX && mx < panelX + SIDEBAR_W && my >= sideTop() && my < sideBottom()) {
+            int max = Math.max(0, sideContentH(sideItems()) - (sideBottom() - sideTop()));
+            targetSideScroll = Math.max(0, Math.min(max, targetSideScroll - v * 20));
             return true;
         }
         if (mx >= panelX + SIDEBAR_W && mx < panelX + panelW && my >= listTop() && my < listBottom()) {
-            int max = maxListScrollPx(filteredRules().size());
-            targetListScroll = Math.max(0, Math.min(max, targetListScroll - v * 28));
+            int max = maxListScroll(buildRows(filteredRules()));
+            targetListScroll = Math.max(0, Math.min(max, targetListScroll - v * 30));
             return true;
         }
         return super.mouseScrolled(mx, my, h, v);
@@ -585,8 +903,7 @@ public final class CarpetRulesScreen extends UiScreen {
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
         if (draggingScrollbar && button == 0) {
-            List<RuleSnapshot> shown = filteredRules();
-            updateListScrollFromMouse(my, listTop(), listBottom() - listTop(), maxListScrollPx(shown.size()), shown.size());
+            updateListScrollFromMouse(my, buildRows(filteredRules()));
             return true;
         }
         return super.mouseDragged(mx, my, button, dx, dy);
@@ -601,19 +918,57 @@ public final class CarpetRulesScreen extends UiScreen {
         return super.mouseReleased(mx, my, button);
     }
 
-    private void updateListScrollFromMouse(double my, int top, int viewH, int maxScroll, int count) {
+    private void updateListScrollFromMouse(double my, List<Row> rows) {
+        int maxScroll = maxListScroll(rows);
         if (maxScroll == 0) return;
-        int totalH = count * ROW_STRIDE - CARD_GAP;
+        int top = listTop(), viewH = listBottom() - top;
+        int totalH = contentH(rows);
         int barH = Math.max(22, viewH * viewH / Math.max(1, totalH));
         double frac = (my - top - barH / 2.0) / Math.max(1.0, viewH - barH);
         targetListScroll = Math.max(0, Math.min(1, frac)) * maxScroll;
         listScroll = targetListScroll;
     }
 
-    private record ScopeItem(String id, String label, int depth, boolean isManager, boolean expanded, String managerId) {}
-
     private static List<RuleSnapshot> decode(String json) {
         List<RuleSnapshot> res = GSON.fromJson(json, TYPE);
         return res == null ? new ArrayList<>() : res;
+    }
+
+    /** Reglas favoritas, por servidor, en config/carpet428/rule_favorites.json. */
+    private static final class Favorites {
+        private static final Path CFG = FabricLoader.getInstance().getConfigDir().resolve("carpet428/rule_favorites.json");
+        private static Map<String, List<String>> data;
+
+        private static String serverKey() {
+            ServerInfo info = MinecraftClient.getInstance().getCurrentServerEntry();
+            if (info != null && info.address != null) return info.address.toLowerCase(Locale.ROOT);
+            return "local";
+        }
+
+        private static List<String> list() {
+            if (data == null) {
+                data = new LinkedHashMap<>();
+                try {
+                    if (Files.exists(CFG)) {
+                        Map<String, List<String>> read = GSON.fromJson(Files.readString(CFG), new TypeToken<Map<String, List<String>>>() {}.getType());
+                        if (read != null) read.forEach((k, v) -> data.put(k, new ArrayList<>(v != null ? v : List.of())));
+                    }
+                } catch (Exception ignored) { }
+            }
+            return data.computeIfAbsent(serverKey(), k -> new ArrayList<>());
+        }
+
+        static boolean has(String key) {
+            return list().contains(key);
+        }
+
+        static void toggle(String key) {
+            List<String> l = list();
+            if (!l.remove(key)) l.add(key);
+            try {
+                Files.createDirectories(CFG.getParent());
+                Files.writeString(CFG, GSON.toJson(data));
+            } catch (Exception ignored) { }
+        }
     }
 }
