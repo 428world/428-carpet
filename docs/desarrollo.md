@@ -121,7 +121,7 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | Detalle de proyecto · Materiales | P1 | Hecho, falta probar en juego |
 | Detalle de proyecto · Subregiones | P2 | Hecho, falta probar en juego |
 | Perímetros | P1 | Hecho, falta probar en juego |
-| Mapa de exploración | P2 | Pendiente |
+| Mapa de exploración | P2 | Hecho, falta probar en juego |
 | Waypoints | P2 | Pendiente |
 | Buscar | P2 | Pendiente |
 | Acciones · paquetes | P2 | Pendiente |
@@ -255,6 +255,20 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
   - **Toda la zona:** cada tipo de bloque de la zona (todo salvo el aire: también bedrock y las fuentes de agua y lava, no el líquido que fluye; el porcentaje es sobre esa suma), de más a menos, con icono, cifra corta (340K) y porcentaje, sin barras. Al pasar el ratón sale la cifra exacta; al hacer clic se añade a la paleta para buscarlo.
   - El servidor lo cuenta en el mismo escaneo (`Perimeter.composition`) y lo mantiene al día al poner y romper bloques.
 - **Vigilancia:** las mismas tres tarjetas de antes (estado, bots y avisos) con botones del tema. «Matar bots» solo sale si hay bots conectados.
+
+### Mapa de exploración (`ExplorationMapScreen`)
+
+- **Cabecera:** «Mapa · Overworld» con las coordenadas del cursor (o del centro), chunk y región. A la derecha, pestañas Overworld / Nether / End y ×. Si se abre desde el menú, lleva «← Menú».
+- **Sobre el mapa:**
+  - Arriba a la izquierda, las capas como interruptores: Chunks, Regiones y Etiquetas.
+  - Arriba a la derecha, «Zonas ▸» pliega o abre el panel lateral.
+  - Abajo a la derecha: −, el zoom (clic vuelve a 1×), +, «⌖ Yo» (solo si estás en esa dimensión) y ⚙.
+- **⚙ Ajustes avanzados:** «Peticiones: N» (antes «Req»), «Recargar lo cargado» (antes «Limpiar vista») y «Vaciar caché del mapa» (antes «Limpiar todo»), que pide un segundo clic para confirmar.
+- **Etiquetas sin solaparse:** se colocan la seleccionada y la del cursor primero y luego de la zona más grande a la más pequeña; la que choca con otra no se dibuja. Al pasar el ratón por una zona se ve su nombre y un tooltip con tamaño y chunks. Con Etiquetas apagado solo salen esas dos.
+- **Panel de zonas:** buscador, «Zonas · N» de la dimensión y lista por nombre con su tamaño. Clic en una fila la selecciona y centra el mapa en ella. Clic en una zona del mapa también la selecciona.
+- **Seleccionada:** nombre, tamaño y chunks, y botones Ir (centra y ajusta el zoom), Editar y Borrar (solo OP). Borrar pide un segundo clic. El formulario de editar ya no tiene botón de borrar.
+- **Crear zona (OP):** clic derecho y arrastrar, igual que antes. Clic derecho sobre una zona la abre para editar.
+- **Pie:** mspt y «cargando N» a la izquierda, atajos a la derecha (Espacio: tu posición, F: 0,0).
 
 ### Al terminar el rediseño
 
