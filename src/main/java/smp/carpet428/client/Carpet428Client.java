@@ -129,6 +129,8 @@ public final class Carpet428Client implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(PlayerDetailPayload.ID, (payload, context) -> context.client().execute(() -> {
             if (context.client().currentScreen instanceof RegistryScreen screen) {
                 screen.acceptPlayerDetail(payload.uuid(), payload.json());
+            } else if (context.client().currentScreen instanceof StatsScreen screen) {
+                screen.acceptPlayerDetail(payload.uuid(), payload.json());
             }
         }));
         ClientPlayNetworking.registerGlobalReceiver(ProjectDownloadDataPayload.ID, (payload, context) -> context.client().execute(() ->

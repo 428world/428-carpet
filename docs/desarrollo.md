@@ -325,8 +325,11 @@ Antes eran una sola («STATS ADMIN» con pestañas). Ahora:
 - **Pie:** estado, «Mostrar en sidebar» (solo si no está) y Refrescar; en el formulario, Crear/Guardar y Cancelar. Esc cierra el menú, la edición o el formulario.
 - **Caras:** las entradas que parecen jugadores (`[A-Za-z0-9_]{1,16}`) llevan su cara. Clic en la cara o el nombre abre su vista de jugador.
 - **Modo Jugadores** (selector «Objetivos | Jugadores» bajo el buscador):
-  - La barra lateral lista los jugadores con alguna puntuación, con cara y en cuántos objetivos salen. El buscador filtra por nick; el «+» se oculta.
-  - El panel muestra cara grande, nombre, tipo (HUMAN/BOT…), nº de objetivos, primeros puestos y si está conectado. Debajo, una fila por objetivo con puesto (#1 oro, #2 plata, #3 bronce), «de N», barra respecto al máximo del objetivo y valor. Clic en una fila abre ese objetivo.
+  - La barra lateral lista los jugadores con alguna puntuación, más los del registro con archivo de stats y los conectados. Lleva la cara y en cuántos objetivos salen (sin número si no salen en ninguno). El buscador filtra por nick; el «+» se oculta.
+  - El panel muestra cara grande, nombre, tipo (HUMAN/BOT…), nº de objetivos, primeros puestos, tiempo jugado y si está conectado.
+  - Debajo van chips de categoría: General, Minados, Usados, Crafteados, Rotos, Recogidos, Soltados, Mobs y Muertes. Son las mismas estadísticas que el detalle de jugador de Registro, con icono, nombre y valor formateado. Al final está «Puntuaciones». Solo se ven los chips con datos.
+  - En «Puntuaciones» hay una fila por objetivo con puesto (#1 oro, #2 plata, #3 bronce), «de N», barra respecto al máximo del objetivo y valor. Clic en una fila abre ese objetivo.
+  - Las estadísticas se piden con `request_player_detail` (la misma acción que usa Registro) en cuanto se conoce la UUID del jugador. `PlayerDetailPayload` llega a `StatsScreen.acceptPlayerDetail`. Los nombres, iconos y formatos salen de los helpers de `RegistryScreen` (`PLAYER_STAT_CATEGORIES`, `resolveStatDisplayName`, `resolveStatIconStack`, `formatStatValue`). Sin UUID solo hay «Puntuaciones».
   - Servidor: acciones `list_score_players` y `select_score_player`; responden con `ScoreboardDetailPayload` usando las claves `StatsNetworking.PLAYERS_KEY` y `PLAYER_KEY_PREFIX + nick`. Los holders que empiezan por `#` no cuentan para el puesto.
 - **De dónde sale la cara** (`PlayerFaces`): si está conectado, la skin de la lista de jugadores; si no, la UUID del registro (o del jugador conectado) se pide una vez a Mojang y se guarda en memoria. Cuentas offline o sin UUID: skin por defecto.
 
@@ -335,7 +338,7 @@ Antes eran una sola («STATS ADMIN» con pestañas). Ahora:
 - **Cabecera:** «N UUIDs · M anomalías» (anomalías en rojo). Botones «?» (guía), «Consulta», «Archivos (n)» (solo si hay archivos raros) y «Stats». El botón de la vista abierta queda resaltado y vuelve al registro; Esc también.
 - **Barra lateral agrupada:** Tipo (Todos, Humanos, Bots, Sin clasificar), Cuenta (Online, Offline) y Revisar (Anomalías en rojo, Sin nombre, Con nombre), cada uno con su número.
 - **Tabla:** buscador «Nombre o UUID…», orden y columnas JUGADOR · TIEMPO · MINADOS · CRAFTEOS · TIPO.
-  - ● verde = cuenta online (v4), ○ gris = offline (v3). La UUID sale al pasar el ratón por el nombre.
+  - ● verde = cuenta online (v4), ○ gris = offline (v3). Después va la cara del jugador (`PlayerFaces`, igual que en Stats). La UUID sale al pasar el ratón por el nombre.
   - Filas con anomalía: borde rojo y chip «falta stats» / «sin archivos»; clic en el chip la subsana.
   - UUID online sin nombre: chip «Consultar» que pregunta a Mojang.
   - Tipo como chip «HUMANO ▾»: clic para rotar Sin clasificar → Humano → Bot.

@@ -980,7 +980,8 @@ public final class RegistryScreen extends UiScreen {
             c.drawText(textRenderer, item.uuidVersion == 3 ? "○" : "●", cols.nameX, ty, dotCol, false);
 
             boolean hasName = item.name != null && !item.name.isEmpty();
-            int nx = cols.nameX + 10;
+            PlayerFaces.draw(c, item.name, item.uuid, cols.nameX + 10, ty - 1, 10);
+            int nx = cols.nameX + 24;
             int nameMax = cols.timeR - COL_TIME_W - nx;
             String chip = item.anomaly ? anomalyChip(item) : null;
             boolean showLookup = item.uuidVersion == 4 && !hasName;
@@ -1409,7 +1410,7 @@ public final class RegistryScreen extends UiScreen {
 
                     // Chips junto al nombre (mismo cálculo que el render)
                     boolean hasName = item.name != null && !item.name.isEmpty();
-                    int nx = cols.nameX() + 10;
+                    int nx = cols.nameX() + 24;
                     int nameMax = cols.timeR() - COL_TIME_W - nx;
                     String chip = item.anomaly ? anomalyChip(item) : null;
                     boolean showLookup = item.uuidVersion == 4 && !hasName;
@@ -1620,7 +1621,7 @@ public final class RegistryScreen extends UiScreen {
         return maxListScrollPx(count, stride);
     }
 
-    private static final String[][] PLAYER_STAT_CATEGORIES = {
+    static final String[][] PLAYER_STAT_CATEGORIES = {
         {"custom", "General"},
         {"mined", "Minados"},
         {"used", "Usados"},
@@ -2368,7 +2369,7 @@ public final class RegistryScreen extends UiScreen {
         return null;
     }
 
-    private static ItemStack resolveStatIconStack(String category, String rawKey) {
+    static ItemStack resolveStatIconStack(String category, String rawKey) {
         Identifier id = Identifier.tryParse(rawKey);
         if (id == null) return ItemStack.EMPTY;
         if ("mined".equals(category) && Registries.BLOCK.containsId(id)) {
@@ -2392,7 +2393,7 @@ public final class RegistryScreen extends UiScreen {
         return ItemStack.EMPTY;
     }
 
-    private static String resolveStatDisplayName(String category, String rawKey) {
+    static String resolveStatDisplayName(String category, String rawKey) {
         Identifier id = Identifier.tryParse(rawKey);
         if (id != null) {
             if ("mined".equals(category) && Registries.BLOCK.containsId(id)) {
@@ -2416,7 +2417,7 @@ public final class RegistryScreen extends UiScreen {
         return rawKey != null ? rawKey : "";
     }
 
-    private static String formatStatValue(String category, String rawKey, int value) {
+    static String formatStatValue(String category, String rawKey, int value) {
         if ("custom".equals(category) && rawKey != null) {
             String path = rawKey.contains(":") ? rawKey.substring(rawKey.indexOf(':') + 1) : rawKey;
             if ("play_time".equals(path) || "total_world_time".equals(path) || "time_since_death".equals(path)

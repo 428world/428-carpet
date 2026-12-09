@@ -34,6 +34,8 @@ import smp.carpet428.network.ScreenOpenRequestPayload;
 import smp.carpet428.network.StatsNetworking.CreateObjectiveRequest;
 import smp.carpet428.network.StatsNetworking.DeleteScoreEntryRequest;
 import smp.carpet428.network.StatsNetworking.EditObjectiveRequest;
+import smp.carpet428.network.StatsNetworking.PlayerDetailSnapshot;
+import smp.carpet428.network.StatsNetworking.PlayerStatSnapshot;
 import smp.carpet428.network.StatsNetworking.ScanContourRequest;
 import smp.carpet428.network.StatsNetworking.ScoreboardEntrySnapshot;
 import smp.carpet428.network.StatsNetworking.ScoreboardObjectiveSnapshot;
@@ -116,6 +118,14 @@ public final class StatsScreen extends UiScreen {
     private String selectedPlayer;
     private String loadedPlayer;
     private List<ScoreboardEntrySnapshot> playerScores = List.of();
+    /** Estadísticas del jugador (las mismas que el detalle de Registro), por categoría. */
+    private static final String SCORES_CAT = "scores";
+    private String playerCategory = "custom";
+    private String playerDetailUuid;
+    private PlayerDetailSnapshot playerDetail;
+    private final Map<String, List<PlayerStatSnapshot>> playerStatsByCat = new HashMap<>();
+    private record ChipHit(String cat, int x1, int x2) {}
+    private final List<ChipHit> chipHits = new ArrayList<>();
     private record NameHit(String owner, int x1, int y1, int x2, int y2) {}
     private final List<NameHit> nameHits = new ArrayList<>();
     private static final java.util.regex.Pattern PLAYER_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9_]{1,16}");
@@ -257,7 +267,7 @@ public final class StatsScreen extends UiScreen {
     }
 
     private int listTop() {
-        return playerMode ? bodyTop() + 44 : bodyTop() + 82;
+        return playerMode ? bodyTop() + 62 : bodyTop() + 82;
     }
 
     private int toggleY() {
@@ -335,7 +345,12 @@ public final class StatsScreen extends UiScreen {
 
     private int maxListScroll() {
         if (playerMode) {
-            if (selectedPlayer == null || !selectedPlayer.equals(loadedPlayer)) return 0;
+            if (selectedPlayer == null) return 0;
+            if (!SCORES_CAT.equals(playerCategory)) {
+                int rows = playerStatsByCat.getOrDefault(playerCategory, List.of()).size();
+                return Math.max(0, rows * ROW_STRIDE - ROW_STRIDE + ROW_H - (listBottom() - listTop()));
+            }
+            if (!selectedPlayer.equals(loadedPlayer)) return 0;
             int rows = playerScores.size();
             return Math.max(0, rows * ROW_STRIDE - ROW_STRIDE + ROW_H - (listBottom() - listTop()));
         }
@@ -464,7 +479,11 @@ public final class StatsScreen extends UiScreen {
             ClientPlayNetworking.send(new StatsRegistryActionPayload("refresh_scoreboards", "", ""));
             if (playerMode) {
                 ClientPlayNetworking.send(new StatsRegistryActionPayload("list_score_players", "", ""));
-                if (selectedPlayer != null) ClientPlayNetworking.send(new StatsRegistryActionPayload("select_score_player", "", selectedPlayer));
+                if (selectedPlayer != null) {
+                    ClientPlayNetworking.send(new StatsRegistryActionPayload("select_score_player", "", selectedPlayer));
+                    playerDetailUuid = null;
+                    requestPlayerDetailIfNeeded();
+                }
             }
         });
         addDrawableChild(scoreRefreshButton);
@@ -885,13 +904,13 @@ public final class StatsScreen extends UiScreen {
                     c.fill(panelX + 4, y, right, y + h, Theme428.CARD_HOVER);
                 }
                 PlayerFaces.draw(c, p.owner, p.uuid, panelX + 10, y + 4, 10);
-                String count = String.valueOf(p.score);
+                String count = p.score > 0 ? String.valueOf(p.score) : "";
                 int cw = textRenderer.getWidth(count);
                 c.drawText(textRenderer, count, right - 4 - cw, y + 5, Theme428.TEXT_MUTED, false);
                 int nx = panelX + 25;
                 String label = Theme428.ellipsize(textRenderer, p.owner, right - 10 - cw - nx);
                 c.drawText(textRenderer, label, nx, y + 5, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
-                if (hover) tip = p.owner + "  ·  en " + p.score + (p.score == 1 ? " objetivo" : " objetivos");
+                if (hover) tip = p.owner + (p.score > 0 ? "  ·  en " + p.score + (p.score == 1 ? " objetivo" : " objetivos") : "  ·  sin puntuaciones");
             }
             y += h;
         }
@@ -911,14 +930,14 @@ public final class StatsScreen extends UiScreen {
         return null;
     }
 
-    /** Panel derecho en modo Jugadores: cara, nombre y su puntuación y puesto en cada objetivo. */
+    /** Panel derecho en modo Jugadores: cara, nombre, sus estadísticas (como en Registro) y sus puntuaciones. */
     private String drawPlayerView(DrawContext c, int mx, int my, float delta) {
         int bodyTop = bodyTop();
         int cx = contentX(), cw = contentW();
         inlineBoxX = -1;
         if (inlineScoreField != null) inlineScoreField.setVisible(false);
         if (selectedPlayer == null) {
-            String msg = playersLoaded && scorePlayers.isEmpty() ? "Nadie tiene puntuaciones todavía." : "Selecciona un jugador.";
+            String msg = playersLoaded && scorePlayers.isEmpty() ? "Sin jugadores." : "Selecciona un jugador.";
             c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, bodyTop + (footerY() - bodyTop) / 2 - 4, Theme428.TEXT_SECONDARY);
             return null;
         }
@@ -943,12 +962,18 @@ public final class StatsScreen extends UiScreen {
             for (ScoreboardEntrySnapshot e : playerScores) if (e.rank == 1) firsts++;
             meta = playerScores.size() + (playerScores.size() == 1 ? " objetivo" : " objetivos")
                 + (firsts > 0 ? "  ·  " + firsts + (firsts == 1 ? " primer puesto" : " primeros puestos") : "")
+                + playTimeMeta()
                 + (online ? "  ·  conectado" : "");
         }
         c.drawText(textRenderer, Theme428.ellipsize(textRenderer, meta, cx + cw - metaX), metaX, bodyTop + 22, Theme428.TEXT_MUTED, false);
 
+        String chipTip = drawPlayerChips(c, mx, my, bodyTop + 40);
         int lTop = listTop(), lBottom = listBottom();
         int viewH = Math.max(1, lBottom - lTop);
+        if (!SCORES_CAT.equals(playerCategory)) {
+            String t = drawPlayerStats(c, mx, my, delta, lTop, lBottom);
+            return t != null ? t : chipTip;
+        }
         if (!selectedPlayer.equals(loadedPlayer)) return null;
         if (playerScores.isEmpty()) {
             c.drawCenteredTextWithShadow(textRenderer, "Sin puntuaciones.", cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
@@ -1011,6 +1036,140 @@ public final class StatsScreen extends UiScreen {
         return tip;
     }
 
+    private String playTimeMeta() {
+        for (PlayerStatSnapshot st : playerStatsByCat.getOrDefault("custom", List.of())) {
+            if ("minecraft:play_time".equals(st.key)) {
+                return "  ·  " + RegistryScreen.formatStatValue(st.category, st.key, st.value) + " jugadas";
+            }
+        }
+        return "";
+    }
+
+    /** Categorías con datos (más la activa): las de Registro y Puntuaciones al final. */
+    private List<String[]> playerChips() {
+        List<String[]> out = new ArrayList<>();
+        for (String[] cat : RegistryScreen.PLAYER_STAT_CATEGORIES) {
+            if (cat[0].equals(playerCategory) || !playerStatsByCat.getOrDefault(cat[0], List.of()).isEmpty()) out.add(cat);
+        }
+        if (SCORES_CAT.equals(playerCategory) || !playerScores.isEmpty()) out.add(new String[] {SCORES_CAT, "Puntuaciones"});
+        return out;
+    }
+
+    private String drawPlayerChips(DrawContext c, int mx, int my, int y) {
+        chipHits.clear();
+        int x = contentX();
+        int maxX = contentX() + rowW();
+        String tip = null;
+        for (String[] cat : playerChips()) {
+            int n = SCORES_CAT.equals(cat[0]) ? playerScores.size() : playerStatsByCat.getOrDefault(cat[0], List.of()).size();
+            int w = textRenderer.getWidth(cat[1]) + 10;
+            if (x + w > maxX) break;
+            boolean sel = cat[0].equals(playerCategory);
+            boolean over = mx >= x && mx < x + w && my >= y && my < y + 16;
+            Theme428.drawCard(c, x, y, w, 16,
+                sel ? Theme428.CARD_SELECTED : (over ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG),
+                sel ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE);
+            c.drawText(textRenderer, cat[1], x + 5, y + 4, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            chipHits.add(new ChipHit(cat[0], x, x + w));
+            if (over) tip = cat[1] + ": " + n + (n == 1 ? " registro" : " registros");
+            x += w + 4;
+        }
+        return tip;
+    }
+
+    /** Filas de estadísticas del jugador en la categoría activa, como en Registro. */
+    private String drawPlayerStats(DrawContext c, int mx, int my, float delta, int lTop, int lBottom) {
+        int cx = contentX(), cw = contentW();
+        int viewH = Math.max(1, lBottom - lTop);
+        List<PlayerStatSnapshot> rows = playerStatsByCat.getOrDefault(playerCategory, List.of());
+        String msg = null;
+        if (playerDetailUuid == null) msg = playersLoaded ? "Sin UUID en el registro: no hay estadísticas." : "Cargando estadísticas…";
+        else if (playerDetail == null) msg = "Cargando estadísticas…";
+        else if (!playerDetail.hasStats) msg = "Sin archivo de estadísticas.";
+        else if (rows.isEmpty()) msg = "Sin registros en esta categoría.";
+        if (msg != null) {
+            c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
+            return null;
+        }
+        int maxL = maxListScroll();
+        targetListScroll = Math.max(0, Math.min(targetListScroll, maxL));
+        listScroll += (targetListScroll - listScroll) * Math.min(1.0, delta * 0.45 + 0.25);
+        listScroll = Math.max(0, Math.min(listScroll, maxL));
+        int rowX = cx, rowW = rowW();
+        int valueRight = rowX + rowW - 8;
+        boolean inArea = my >= lTop && my < lBottom;
+        String tip = null;
+        c.enableScissor(panelX + SIDEBAR_W + 2, lTop, panelX + panelW - 4, lBottom);
+        int scroll = (int) Math.round(listScroll);
+        for (int i = 0; i < rows.size(); i++) {
+            int y = lTop + i * ROW_STRIDE - scroll;
+            if (y + ROW_H < lTop || y > lBottom) continue;
+            PlayerStatSnapshot st = rows.get(i);
+            boolean hover = inArea && mx >= rowX && mx < rowX + rowW && my >= y && my < y + ROW_H;
+            Theme428.drawCard(c, rowX, y, rowW, ROW_H, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG,
+                hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+            String val = RegistryScreen.formatStatValue(st.category, st.key, st.value);
+            int vw = textRenderer.getWidth(val);
+            c.drawText(textRenderer, val, valueRight - vw, y + 6, AMBER, false);
+            ItemStack icon = RegistryScreen.resolveStatIconStack(st.category, st.key);
+            int labelX = rowX + 8;
+            if (!icon.isEmpty()) {
+                c.drawItem(icon, rowX + 4, y + 2);
+                labelX = rowX + 24;
+            }
+            String label = RegistryScreen.resolveStatDisplayName(st.category, st.key);
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, label, Math.max(30, valueRight - vw - labelX - 8)),
+                labelX, y + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            if (hover) tip = label + ": " + String.format(Locale.US, "%,d", st.value) + "  ·  " + st.key;
+        }
+        c.disableScissor();
+        if (maxL > 0) {
+            Theme428.drawScrollbar(c, panelX + panelW - 10, lTop, lBottom, rows.size() * ROW_STRIDE, viewH, listScroll, draggingScrollbar);
+        }
+        return tip;
+    }
+
+    /** Pide el detalle de Registro del jugador elegido en cuanto se conoce su UUID. */
+    private void requestPlayerDetailIfNeeded() {
+        if (selectedPlayer == null || playerDetailUuid != null) return;
+        String uuid = null;
+        for (ScoreboardEntrySnapshot p : scorePlayers) {
+            if (p.owner.equalsIgnoreCase(selectedPlayer) && p.uuid != null && !p.uuid.isEmpty()) uuid = p.uuid;
+        }
+        if (uuid == null) {
+            if (playersLoaded && !SCORES_CAT.equals(playerCategory)) playerCategory = SCORES_CAT;
+            return;
+        }
+        playerDetailUuid = uuid;
+        ClientPlayNetworking.send(new StatsRegistryActionPayload("request_player_detail", uuid, ""));
+    }
+
+    public void acceptPlayerDetail(String uuid, String json) {
+        if (uuid == null || !uuid.equals(playerDetailUuid)) return;
+        try {
+            PlayerDetailSnapshot snap = GSON.fromJson(json, PlayerDetailSnapshot.class);
+            if (snap == null) return;
+            playerDetail = snap;
+            playerStatsByCat.clear();
+            if (snap.stats != null) {
+                for (PlayerStatSnapshot st : snap.stats) {
+                    playerStatsByCat.computeIfAbsent(st.category, k -> new ArrayList<>()).add(st);
+                }
+            }
+            if (!SCORES_CAT.equals(playerCategory) && playerStatsByCat.getOrDefault(playerCategory, List.of()).isEmpty()) {
+                playerCategory = playerStatsByCat.isEmpty() ? SCORES_CAT : firstStatCategory();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private String firstStatCategory() {
+        for (String[] cat : RegistryScreen.PLAYER_STAT_CATEGORIES) {
+            if (!playerStatsByCat.getOrDefault(cat[0], List.of()).isEmpty()) return cat[0];
+        }
+        return SCORES_CAT;
+    }
+
     private void setPlayerMode(boolean on) {
         if (playerMode == on) return;
         playerMode = on;
@@ -1031,8 +1190,13 @@ public final class StatsScreen extends UiScreen {
         selectedPlayer = name;
         loadedPlayer = null;
         playerScores = List.of();
+        playerDetail = null;
+        playerDetailUuid = null;
+        playerStatsByCat.clear();
+        playerCategory = "custom";
         listScroll = targetListScroll = 0;
         ClientPlayNetworking.send(new StatsRegistryActionPayload("select_score_player", "", name));
+        requestPlayerDetailIfNeeded();
     }
 
     /** Chips de filtro visibles (los vacíos se ocultan salvo Todos y el activo). */
@@ -1437,7 +1601,29 @@ public final class StatsScreen extends UiScreen {
     }
 
     private boolean handlePlayerViewClick(double mx, double my) {
-        if (selectedPlayer == null || !selectedPlayer.equals(loadedPlayer)) return false;
+        if (selectedPlayer == null) return false;
+        int chipY = bodyTop() + 40;
+        if (my >= chipY && my < chipY + 16) {
+            for (ChipHit h : chipHits) {
+                if (mx >= h.x1() && mx < h.x2()) {
+                    if (!h.cat().equals(playerCategory)) {
+                        playerCategory = h.cat();
+                        listScroll = targetListScroll = 0;
+                    }
+                    return true;
+                }
+            }
+        }
+        if (!SCORES_CAT.equals(playerCategory)) {
+            int lTop = listTop(), lBottom = listBottom();
+            if (my >= lTop && my < lBottom && maxListScroll() > 0 && mx >= panelX + panelW - 12 && mx < panelX + panelW - 4) {
+                draggingScrollbar = true;
+                dragListTo(my);
+                return true;
+            }
+            return false;
+        }
+        if (!selectedPlayer.equals(loadedPlayer)) return false;
         int lTop = listTop(), lBottom = listBottom();
         if (my < lTop || my >= lBottom) return false;
         if (maxListScroll() > 0 && mx >= panelX + panelW - 12 && mx < panelX + panelW - 4) {
@@ -1585,6 +1771,7 @@ public final class StatsScreen extends UiScreen {
         if (StatsNetworking.PLAYERS_KEY.equals(objectiveName)) {
             scorePlayers = parseEntries(json);
             playersLoaded = true;
+            requestPlayerDetailIfNeeded();
             return;
         }
         if (objectiveName != null && objectiveName.startsWith(StatsNetworking.PLAYER_KEY_PREFIX)) {

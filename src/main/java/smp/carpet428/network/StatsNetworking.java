@@ -1376,6 +1376,28 @@ public final class StatsNetworking {
                 snap.score++;
             }
         }
+        // También quien tenga stats en el registro aunque no salga en ningún objetivo.
+        for (Entry entry : PlayerRegistryStore.getEntriesSnapshot().values()) {
+            if (entry.name == null || !PLAYER_NAME.matcher(entry.name).matches()) continue;
+            if (entry.files == null || !entry.files.stats) continue;
+            byName.computeIfAbsent(entry.name.toLowerCase(Locale.ROOT), k -> {
+                ScoreboardEntrySnapshot n = new ScoreboardEntrySnapshot();
+                n.owner = entry.name;
+                n.badge = resolveOwnerBadge(types, entry.name);
+                n.uuid = uuids.getOrDefault(k, entry.uuid);
+                return n;
+            });
+        }
+        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+            String pname = p.getGameProfile().getName();
+            byName.computeIfAbsent(pname.toLowerCase(Locale.ROOT), k -> {
+                ScoreboardEntrySnapshot n = new ScoreboardEntrySnapshot();
+                n.owner = pname;
+                n.badge = resolveOwnerBadge(types, pname);
+                n.uuid = p.getUuidAsString();
+                return n;
+            });
+        }
         List<ScoreboardEntrySnapshot> out = new ArrayList<>(byName.values());
         out.sort(Comparator.comparing((ScoreboardEntrySnapshot e) -> e.owner, String.CASE_INSENSITIVE_ORDER));
         ServerPlayNetworking.send(player, new ScoreboardDetailPayload(PLAYERS_KEY, GSON.toJson(out)));
