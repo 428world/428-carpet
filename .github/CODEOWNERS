@@ -1,0 +1,6 @@
+# Quién puede aprobar PRs en este repo.
+# Toda PR a una rama protegida necesita la aprobación de alguien de esta lista.
+# Para añadir a alguien: primero hazlo colaborador con permiso de escritura
+# (Settings → Collaborators) y luego añade su @usuario al final de la línea.
+
+* @Ronambulo
