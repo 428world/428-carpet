@@ -1,0 +1,188 @@
+# Cómo llevamos el repo
+
+Guía interna de 428 Carpet: cómo se organizan las ramas, las versiones y las releases, y en qué punto está el rediseño.
+
+---
+
+## 1. Ramas
+
+| Rama | Para qué | Reglas |
+| --- | --- | --- |
+| `1.21.6` | Rama principal y por defecto. Lo que está aquí es lo publicable para Minecraft 1.21.6. | Protegida: solo entra por PR aprobada por un codeowner, no se puede borrar ni hacer push forzado. El admin puede saltarse la regla. |
+| `26.3`, `26.4`… | Una rama por versión de Minecraft. | De momento `26.3` es una rama vacía sin historial. Hay que recrearla desde `1.21.6` antes de empezar el port (ver abajo). |
+| `feature/…`, `fix/…` | Ramas de trabajo para una función o un arreglo. Ahora mismo: `feature/rediseño`. | Salen de la rama de versión en la que se trabaja y vuelven con una PR. Se borran al fusionar. |
+
+### Flujo de un cambio
+
+1. Crear la rama de trabajo desde `1.21.6`: `git switch -c feature/lo-que-sea 1.21.6`.
+2. Compilar y probar en local (sección 4).
+3. Abrir la PR contra `1.21.6`, revisarla y fusionarla.
+4. Borrar la rama de trabajo en GitHub y en local.
+5. Si ya hay ramas de versiones nuevas, pasar el cambio hacia delante (sección 2).
+
+Mientras dura una rama larga como `feature/rediseño`, traer de vez en cuando lo nuevo de `1.21.6` para que no se aleje: `git merge origin/1.21.6`.
+
+---
+
+## 2. Varias versiones de Minecraft
+
+Se desarrolla en la versión más antigua que se mantiene y los cambios se pasan hacia las nuevas:
+
+```text
+feature/… ──PR──▶ 1.21.6 ──merge──▶ 26.3 ──merge──▶ 26.4
+```
+
+- **Fusionar hacia delante:** en `26.3`, `git merge 1.21.6`. Solo hay conflictos donde Minecraft o Fabric cambiaron algo (mappings, API).
+- **Cambio que solo vale para una versión:** se hace en esa rama, o se lleva con `git cherry-pick <commit>` en vez de fusionar.
+- **Nunca** fusionar hacia atrás (de `26.3` a `1.21.6`): metería código que no compila en la versión vieja.
+
+### Empezar el port a una versión nueva
+
+La rama `26.3` actual no comparte historial con `1.21.6`, así que Git no puede fusionarlas. Cuando toque portar:
+
+```powershell
+git push origin --delete 26.3
+git branch -D 26.3
+git switch -c 26.3 origin/1.21.6
+```
+
+Después, en esa rama: cambiar `minecraft_version`, `yarn_mappings`, `loader_version` y `fabric_version` en `gradle.properties`, arreglar lo que no compile y subirla.
+
+### Quién aprueba las PRs
+
+- Los que pueden aprobar están en [`.github/CODEOWNERS`](../.github/CODEOWNERS). Ahora mismo solo `@Ronambulo`.
+- Para añadir a alguien: hacerlo colaborador con permiso de escritura y añadir su `@usuario` a esa lista, con una PR.
+- GitHub no deja que el autor apruebe su propia PR. El admin fusiona las suyas saltándose la regla: al fusionar, marcar «Merge without waiting for requirements to be met».
+
+Hay que ampliar la protección a las ramas de versión nuevas. Ahora el ruleset «Proteger rama principal» solo cubre la rama por defecto: hay que añadir un patrón que cubra `26.*`.
+
+### Cuando la versión nueva pase a ser la principal
+
+- Cambiar la rama por defecto del repo a la nueva.
+- Dejar `1.21.6` solo para arreglos importantes.
+
+Si algún día se mantienen más de 3 versiones a la vez, valorar **Stonecutter**. Es un plugin de Gradle que permite tener una sola rama con condiciones por versión.
+
+---
+
+## 3. Versiones y releases
+
+| Dato | Dónde | Ejemplo |
+| --- | --- | --- |
+| Versión del mod | `mod_version` en `gradle.properties` | `0.1.0-alpha` |
+| Versión de Minecraft | `minecraft_version` en `gradle.properties` | `1.21.6` |
+| Etiqueta de la release | Tag de Git en el commit publicado | `v0.2.0+1.21.6` |
+
+- La versión del mod sigue `MAYOR.MENOR.PARCHE`. Cuando dos ramas llevan las mismas funciones, comparten el número del mod y solo cambia lo que va tras el `+`: `v0.2.0+1.21.6` y `v0.2.0+26.3`.
+- Ahora el jar se llama `carpet428-0.1.0-alpha.jar`. Conviene que el nombre incluya también la versión de Minecraft para no confundir los archivos de cada rama.
+- En Modrinth es un solo proyecto con un archivo por cada versión de juego.
+
+### Sacar una release
+
+1. Subir `mod_version` en la rama de versión, con un PR.
+2. Etiquetar el commit fusionado:
+   ```powershell
+   git tag v0.2.0+1.21.6 origin/1.21.6
+   git push origin v0.2.0+1.21.6
+   ```
+3. Crear la release en GitHub desde esa etiqueta y adjuntar el jar.
+4. Subir el mismo jar a Modrinth marcando la versión de Minecraft.
+
+---
+
+## 4. Compilar y probar
+
+```powershell
+./gradlew build --no-daemon -q
+```
+
+- El jar sale en `build/libs/carpet428-<versión>.jar`. El `-sources.jar` no se instala.
+- Para probar, copiarlo a la carpeta `mods` del perfil «Fabric 1.21.6» de Modrinth y abrir el mundo «Testing 428Carpet».
+- `.github/workflows/build.yml` compila con Java 25 en cada push y en cada PR.
+
+---
+
+## 5. Convenciones
+
+- **Commits** en español con prefijo: `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`.
+- Las reglas heredadas de Aeternum mantienen sus valores por defecto.
+- **Interfaz:**
+  - No se muestran botones en gris para funciones desactivadas: o se ocultan o, si eres OP, se pueden activar.
+  - El dock solo se abre con Tab, sin retardo.
+  - Las funciones del menú 428 (notas, jugadores, accesos rápidos) se quedan en el menú; no se separan en pantallas nuevas.
+
+---
+
+## 6. Rediseño (rama `feature/rediseño`)
+
+Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](../design/index.html). Esa página muestra cada pantalla como está y como se propone. Regla: **no se pierde ninguna función**. Si algo de la propuesta no se puede hacer con los datos que hay, se deja fuera y se apunta aquí.
+
+### Estado
+
+| Pantalla | Prioridad | Estado |
+| --- | --- | --- |
+| Menú 428 | P1 | Hecho, falta probar en juego |
+| Guías | P2 | Hecho, falta probar en juego |
+| Proyectos | P1 | Pendiente |
+| Detalle de proyecto · Materiales | P1 | Pendiente |
+| Detalle de proyecto · Subregiones | P2 | Pendiente |
+| Perímetros | P1 | Pendiente |
+| Mapa de exploración | P2 | Pendiente |
+| Waypoints | P2 | Pendiente |
+| Buscar | P2 | Pendiente |
+| Acciones · paquetes | P2 | Pendiente |
+| Acciones · editor | P3 | Pendiente |
+| Inventarios (OP) | P3 | Pendiente |
+| Inventario de bot / jugador | P3 | Pendiente |
+| Stats · Registro (OP) | P1 | Pendiente |
+| Stats · Scoreboards (OP) | P2 | Pendiente |
+| Rules (OP) | P1 | Pendiente |
+| Pantallas menores | P3 | Pendiente |
+| Dock de Tab | — | Se deja para el final |
+
+### Menú 428 (`Menu428Screen`)
+
+- Secciones agrupadas en **Juego**, **Construcción** y **Admin · OP**, con atajos `1`–`9` y `0`.
+- **Buscador:**
+  - `/` pone el cursor en él.
+  - Enter abre el primer resultado.
+  - Esc lo limpia o lo cierra.
+- **Contadores** en las secciones: waypoints guardados, proyectos reclamados y un punto verde si hay un perímetro escaneando.
+- **Columna derecha:** «Continuar», «Tareas» (editables por OP) y «Mis notas». La tecla `N` añade una nota.
+- **Careful break:**
+  - Un interruptor más un selector de modo (agachado / siempre), que recuerda el último modo usado.
+  - Si la regla está apagada y eres OP, se activa al pulsar.
+- **Navegación:** con las flechas, siguiendo la posición en pantalla.
+- **Cabecera y pie:**
+  - La cabecera muestra los jugadores en línea.
+  - El pie muestra la descripción de la sección y los atajos.
+- **Fuera:**
+  - Las notas no tienen «hecha» en el servidor, así que no hay casillas.
+  - El servidor no envía los mspt, así que no salen en la cabecera.
+
+### Guías (`GuideScreen`)
+
+- **Buscador:**
+  - Busca en título y contenido.
+  - Muestra cuántas coincidencias hay por guía y resalta las líneas.
+  - Enter salta a la siguiente coincidencia.
+  - `/` pone el cursor en él.
+- **Índice «En esta guía»:**
+  - Sale a la derecha si hay 2 títulos o más (`#`, `##`, o líneas que empiezan en `\bold`).
+  - Al hacer clic salta a esa parte, y marca la sección que se está leyendo.
+- **Botón Copiar** en las líneas con un comando (`` `/algo` `` o una línea que empieza por `/`).
+- **Markdown básico:** `---` como separador, `- lista`, `**negrita**` y `` `código` ``, además del formato del MOTD (`\gold`, `\bold`…).
+- **Categorías:** una línea `@categoria: Nombre` en la guía la agrupa en la barra lateral. Sin categorías, la lista sale plana como antes.
+- **Cabecera:** muestra «categoría › guía», con ES/EN junto a la ×.
+- **Teclado:** ↑↓, RePág/AvPág, Inicio y Fin para desplazarse.
+- **Se mantienen:** refrescar, editar, renombrar, crear, borrar con Shift, reordenar, autoguardado, ayuda y tooltips.
+- **Fuera:**
+  - El botón «Ejecutar», porque habría que decidir qué comandos son seguros.
+  - «Actualizada hace X», porque el servidor no envía la fecha de cada guía.
+
+### Al terminar el rediseño
+
+1. Probar en juego todas las pantallas cambiadas.
+2. Traer lo último de `1.21.6` a `feature/rediseño` y resolver conflictos.
+3. Abrir la PR de `feature/rediseño` contra `1.21.6`.
+4. Después, pasar los cambios a las ramas de versiones nuevas si ya existen.
