@@ -45,7 +45,7 @@ final class ExplorationMapScreen extends UiScreen {
     private long lastStatusRequest;
 
     private boolean dragging, selecting, formOpen;
-    private boolean showChunkGrid, showRegionGrid, showLabels = true;
+    private boolean showChunkGrid, showRegionGrid, showLabels = true, showWaypoints = true, stateRequested;
     private boolean sideOpen = true, settingsOpen, deleteArmed, clearArmed;
     private double lastX, lastY, pressX, pressY;
     private int selStartChunkX, selStartChunkZ, selEndChunkX, selEndChunkZ;
@@ -58,7 +58,7 @@ final class ExplorationMapScreen extends UiScreen {
     private int formX, formY, formW, formH;
 
     private final UiButton[] dimTabs = new UiButton[3];
-    private UiButton chunkGridButton, regionGridButton, labelsButton, sideToggle;
+    private UiButton chunkGridButton, regionGridButton, labelsButton, waypointsButton, sideToggle;
     private UiButton zoomOutButton, zoomLabelButton, zoomInButton, meButton, settingsButton;
     private UiButton maxReqButton, reloadButton, clearAllButton;
     private UiButton goButton, editButton, deleteButton;
@@ -131,10 +131,17 @@ final class ExplorationMapScreen extends UiScreen {
         regionGridButton.setTooltip(Tooltip.of(Text.literal("Cuadrícula de regiones (.mca, 512×512)")));
         labelsButton = UiButton.secondary(0, 0, 60, 16, "Etiquetas", b -> showLabels = !showLabels);
         labelsButton.setTooltip(Tooltip.of(Text.literal("Nombres de las zonas. Las que se pisan se ocultan; pasa el ratón o acerca el zoom para verlas")));
+        waypointsButton = UiButton.secondary(0, 0, 64, 16, "Waypoints", b -> showWaypoints = !showWaypoints);
+        waypointsButton.setTooltip(Tooltip.of(Text.literal("Waypoints de esta dimensión. Clic en uno para ir (creativo o espectador)")));
         sideToggle = UiButton.secondary(0, 0, 58, 16, "", b -> sideOpen = !sideOpen);
         addDrawableChild(chunkGridButton);
         addDrawableChild(regionGridButton);
         addDrawableChild(labelsButton);
+        addDrawableChild(waypointsButton);
+        if (!stateRequested) {
+            stateRequested = true;
+            Menu428Screen.requestState();
+        }
         addDrawableChild(sideToggle);
 
         zoomOutButton = UiButton.secondary(0, 0, 16, 16, "−", b -> zoomBy(-2));
@@ -239,7 +246,7 @@ final class ExplorationMapScreen extends UiScreen {
 
         int x = mapL + 6;
         int y = mapT + 6;
-        for (UiButton b : new UiButton[]{chunkGridButton, regionGridButton, labelsButton}) {
+        for (UiButton b : new UiButton[]{chunkGridButton, regionGridButton, labelsButton, waypointsButton}) {
             b.setX(x);
             b.setY(y);
             b.visible = bar;
@@ -248,6 +255,8 @@ final class ExplorationMapScreen extends UiScreen {
         chunkGridButton.setVariant(showChunkGrid ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
         regionGridButton.setVariant(showRegionGrid ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
         labelsButton.setVariant(showLabels ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+        waypointsButton.visible = bar && !mapWaypoints().isEmpty();
+        waypointsButton.setVariant(showWaypoints ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
 
         sideToggle.setLabel(sideOpen ? "Zonas ▸" : "◂ Zonas");
         sideToggle.setX(mapR - 6 - sideToggle.getWidth());
@@ -551,8 +560,10 @@ final class ExplorationMapScreen extends UiScreen {
             }
         }
         grid(c, l, t, r, b, cx, cy);
-        var hovered = inMap && !dragging ? areaAt(mx, my) : null;
+        var hoveredWp = inMap && !dragging ? waypointAt(mx, my) : null;
+        var hovered = inMap && !dragging && hoveredWp == null ? areaAt(mx, my) : null;
         drawAreas(c, l, t, r, b, cx, cy, hovered);
+        drawWaypoints(c, l, t, r, b, cx, cy, hoveredWp);
         playerCursor(c, cx, cy);
         c.disableScissor();
         c.drawBorder(l, t, r - l, b - t, Theme428.BORDER_SUBTLE);
@@ -584,6 +595,17 @@ final class ExplorationMapScreen extends UiScreen {
 
         if (!formOpen && isCloseButtonHit(mx, my)) {
             c.drawTooltip(textRenderer, Text.literal("Cerrar"), mx, my);
+        } else if (hoveredWp != null) {
+            List<Text> lines = new ArrayList<>();
+            lines.add(Text.literal(hoveredWp.name));
+            lines.add(Text.literal("§7" + hoveredWp.x + ", " + hoveredWp.y + ", " + hoveredWp.z));
+            if (playerInDimension()) {
+                double dx = hoveredWp.x + 0.5 - client.player.getX();
+                double dz = hoveredWp.z + 0.5 - client.player.getZ();
+                lines.add(Text.literal("§7a " + Math.round(Math.sqrt(dx * dx + dz * dz)) + " bloques"));
+            }
+            if (canTeleport()) lines.add(Text.literal("§bClic: ir"));
+            c.drawTooltip(textRenderer, lines, mx, my);
         } else if (hovered != null) {
             c.drawTooltip(textRenderer, List.of(
                 Text.literal(hovered.name()),
@@ -803,6 +825,75 @@ final class ExplorationMapScreen extends UiScreen {
         if (showRegionGrid && 512 * zoom >= 4) gridLines(c, l, t, r, b, cx, cy, 512, 0x90E0E0E0);
     }
 
+    // ---------------------------------------------------------------- waypoints
+
+    private static final int WP_SIZE = 14;
+
+    /** Waypoints de la dimensión que se está viendo (vienen en el estado del dock). */
+    private List<ScreenOpenNetworking.WaypointInfo> mapWaypoints() {
+        var s = DockOverlay428.state();
+        if (s == null || !s.waypoints || s.waypointList == null) return List.of();
+        List<ScreenOpenNetworking.WaypointInfo> out = new ArrayList<>();
+        for (var wp : s.waypointList) if (dimension.equals(wp.dimension)) out.add(wp);
+        return out;
+    }
+
+    private boolean canTeleport() {
+        return client.player != null && client.player.networkHandler != null
+            && (client.player.isCreative() || client.player.isSpectator());
+    }
+
+    private int wpScreenX(ScreenOpenNetworking.WaypointInfo wp, int cx) {
+        return (int) Math.floor(cx + (wp.x + 0.5 - centerX) * zoom);
+    }
+
+    private int wpScreenY(ScreenOpenNetworking.WaypointInfo wp, int cy) {
+        return (int) Math.floor(cy + (wp.z + 0.5 - centerZ) * zoom);
+    }
+
+    /** El de encima (el último que se dibuja) gana si hay varios bajo el ratón. */
+    private ScreenOpenNetworking.WaypointInfo waypointAt(double x, double y) {
+        if (!showWaypoints || x < mapL || x >= mapR || y < mapT || y >= mapB) return null;
+        int cx = (mapL + mapR) / 2;
+        int cy = (mapT + mapB) / 2;
+        var list = mapWaypoints();
+        int h = WP_SIZE / 2 + 1;
+        for (int i = list.size() - 1; i >= 0; i--) {
+            var wp = list.get(i);
+            int sx = wpScreenX(wp, cx);
+            int sy = wpScreenY(wp, cy);
+            if (x >= sx - h && x < sx + h && y >= sy - h && y < sy + h) return wp;
+        }
+        return null;
+    }
+
+    private void drawWaypoints(DrawContext c, int l, int t, int r, int b, int cx, int cy, ScreenOpenNetworking.WaypointInfo hovered) {
+        if (!showWaypoints) return;
+        int h = WP_SIZE / 2;
+        for (var wp : mapWaypoints()) {
+            int sx = wpScreenX(wp, cx);
+            int sy = wpScreenY(wp, cy);
+            if (sx + h + 60 < l || sx - h - 60 > r || sy + h + 12 < t || sy - h > b) continue;
+            boolean over = wp == hovered;
+            int bx = sx - h, by = sy - h;
+            c.fill(bx - 1, by + 1, bx + WP_SIZE + 1, by + WP_SIZE + 2, 0x60000000);
+            Theme428.drawCard(c, bx, by, WP_SIZE, WP_SIZE, over ? 0xF0282834 : 0xE6121216,
+                over ? Theme428.TEXT_PRIMARY : WaypointsScreen.colorOf(wp));
+            c.getMatrices().pushMatrix();
+            c.getMatrices().translate(bx + 2f, by + 2f);
+            c.getMatrices().scale(0.625f, 0.625f);
+            c.drawItem(WaypointDock.icon(wp), 0, 0);
+            c.getMatrices().popMatrix();
+            if (showLabels || over) {
+                String name = Theme428.ellipsize(textRenderer, wp.name, 90);
+                int tw = textRenderer.getWidth(name);
+                int tx = sx - tw / 2, ty = by + WP_SIZE + 2;
+                c.fill(tx - 2, ty - 1, tx + tw + 2, ty + 9, 0xB0000000);
+                c.drawText(textRenderer, name, tx, ty, over ? Theme428.TEXT_PRIMARY : 0xFFE6E6E6, false);
+            }
+        }
+    }
+
     private void playerCursor(DrawContext c, int cx, int cy) {
         if (!playerInDimension()) return;
         double px = cx + (client.player.getX() - centerX) * zoom;
@@ -941,6 +1032,14 @@ final class ExplorationMapScreen extends UiScreen {
         if (button == 0 && dragging) {
             dragging = false;
             if (Math.abs(x - pressX) < 3 && Math.abs(y - pressY) < 3) {
+                var wp = waypointAt(x, y);
+                if (wp != null) {
+                    if (canTeleport()) {
+                        client.player.networkHandler.sendChatCommand("waypoints tp " + wp.name);
+                        client.setScreen(null);
+                    }
+                    return true;
+                }
                 var area = areaAt(x, y);
                 select(area);
                 if (area != null) sideOpen = true;

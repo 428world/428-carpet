@@ -122,7 +122,7 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | Detalle de proyecto · Subregiones | P2 | Hecho, falta probar en juego |
 | Perímetros | P1 | Hecho, falta probar en juego |
 | Mapa de exploración | P2 | Hecho, falta probar en juego |
-| Waypoints | P2 | Pendiente |
+| Waypoints | P2 | Hecho, falta probar en juego |
 | Buscar | P2 | Pendiente |
 | Acciones · paquetes | P2 | Pendiente |
 | Acciones · editor | P3 | Pendiente |
@@ -260,7 +260,7 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 
 - **Cabecera:** «Mapa · Overworld» con las coordenadas del cursor (o del centro), chunk y región. A la derecha, pestañas Overworld / Nether / End y ×. Si se abre desde el menú, lleva «← Menú».
 - **Sobre el mapa:**
-  - Arriba a la izquierda, las capas como interruptores: Chunks, Regiones y Etiquetas.
+  - Arriba a la izquierda, las capas como interruptores: Chunks, Regiones, Etiquetas y Waypoints (este último solo si hay waypoints en la dimensión).
   - Arriba a la derecha, «Zonas ▸» pliega o abre el panel lateral.
   - Abajo a la derecha: −, el zoom (clic vuelve a 1×), +, «⌖ Yo» (solo si estás en esa dimensión) y ⚙.
 - **⚙ Ajustes avanzados:** «Peticiones: N» (antes «Req»), «Recargar lo cargado» (antes «Limpiar vista») y «Vaciar caché del mapa» (antes «Limpiar todo»), que pide un segundo clic para confirmar.
@@ -268,7 +268,27 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 - **Panel de zonas:** buscador, «Zonas · N» de la dimensión y lista por nombre con su tamaño. Clic en una fila la selecciona y centra el mapa en ella. Clic en una zona del mapa también la selecciona.
 - **Seleccionada:** nombre, tamaño y chunks, y botones Ir (centra y ajusta el zoom), Editar y Borrar (solo OP). Borrar pide un segundo clic. El formulario de editar ya no tiene botón de borrar.
 - **Crear zona (OP):** clic derecho y arrastrar, igual que antes. Clic derecho sobre una zona la abre para editar.
+- **Aspecto del terreno (servidor, `ExplorationMapService`):** relieve con luz desde el noroeste según la pendiente y un leve tono por altura. El agua es transparente: se ve el fondo y se oscurece con la profundidad, y las orillas se marcan. Hierba, helechos, caña y hojas toman el color de su bioma (abeto y abedul tienen el suyo fijo), y el agua también. El resto usa el color de mapa del bloque con una variación mínima. Barreras, luz y cristal no tapan el suelo. La caché en disco lleva otra marca, así que los trozos viejos se regeneran solos.
+- **Waypoints:** los de la dimensión que se ve salen como marcador de 14×14 con su icono (o el de la dimensión) y borde de su color, y el nombre debajo si Etiquetas está encendido. Al abrir el mapa se pide el estado del dock para tenerlos al día. Tooltip con nombre, coordenadas, distancia (si estás en esa dimensión) y «Clic: ir». Clic sin arrastrar teletransporta en creativo o espectador y cierra el mapa; los marcadores tapan a las zonas para el clic y el tooltip.
 - **Pie:** mspt y «cargando N» a la izquierda, atajos a la derecha (Espacio: tu posición, F: 0,0).
+
+### Waypoints (`WaypointsScreen`)
+
+- **Mismo tamaño que el resto de pantallas.** Cabecera: «N puntos · compartidos», orden **Cerca / A-Z** y ×.
+- **Campo único:** filtra la lista mientras escribes. Si el texto es un nombre válido aparece «+ Aquí» (o Enter), que guarda el punto en tu posición y **abre directamente el selector de icono** («Omitir» lo cierra). Si ya existe, el botón pasa a «↻ Aquí» y pide un segundo clic («¿Mover?»). Con caracteres no válidos el botón se oculta y el pie explica por qué.
+- **Lista agrupada por dimensión**, la tuya primero. Cerca ordena por distancia (con la equivalencia Nether ↔ Overworld ×8 en las otras dimensiones), A-Z por nombre.
+- **Fila de dos líneas:** icono (o cuadro de color), nombre y flecha + distancia si estás en su dimensión; debajo, coordenadas y la equivalencia «≙ OW / ≙ Nether». Tooltip en el nombre con quién lo guardó.
+- **Acciones en la propia fila, sin menú ⋯:** clic en el icono (icono y color), **Dock** (resaltado si está fijado), Copiar, Ir (solo creativo o espectador), ✎ renombrar en la fila (Enter guarda, Esc o clic fuera cancela) y × borrar, que pasa a «¿Borrar?» y pide un segundo clic.
+- **Selector de icono:** 8 colores arriba (se ven cuando no hay icono), buscador y rejilla con todos los bloques y objetos del juego (Enter elige el primero). «Sin icono» lo quita.
+- **Servidor:** `/waypoints rename <nombre> <nuevo>`, `/waypoints color <nombre> <color>` y `/waypoints icon <nombre> <bloque|objeto>` (`minecraft:air` lo borra). Color e icono se guardan en `waypoints.json` y se mantienen al mover un punto con `add`. `/waypoints tp` funciona en creativo y en espectador.
+- **Dock fijado:** se guarda en el cliente, por servidor, en `config/carpet428/dock_waypoints.json`; renombrar conserva el sitio y borrar lo quita.
+
+### Waypoints en el dock (`DockOverlay428`)
+
+- Los fijados salen como fichas de 16 px (estilo de la barra pequeña) a la derecha de cs/cb/dimensiones, alineados al borde derecho de la tarjeta del MOTD. Sin icono propio usan hierba, netherrack o piedra del End según la dimensión.
+- Sin límite: hasta 12 por fila y las filas siguientes se apilan hacia arriba; las notas se colocan por encima. Si a la derecha de la barra caben menos de 4, las fichas pasan a una fila propia encima de ella.
+- Hover: tooltip propio (el de vanilla no se dibuja en el HUD) con nombre, dimensión, coordenadas, distancia si estás en la misma dimensión y «Clic: ir».
+- Clic en creativo o espectador: `/waypoints tp` y se cierra el dock. En survival las fichas solo informan (sin resaltado ni acción).
 
 ### Al terminar el rediseño
 

@@ -25,6 +25,9 @@ import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtList;
 import net.minecraft.block.MapColor;
 import net.minecraft.registry.Registries;
+import net.minecraft.registry.Registry;
+import net.minecraft.registry.RegistryKeys;
+import net.minecraft.world.biome.Biome;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.WorldSavePath;
@@ -65,9 +68,11 @@ public final class ExplorationMapService {
     private static int[] readTile(MinecraftServer server,TileKey key){
         int[] colors=new int[TILE_BLOCKS*TILE_BLOCKS];Path root=server.getSavePath(WorldSavePath.ROOT);Path dir=switch(key.dimension){case "minecraft:the_nether"->root.resolve("DIM-1/region");case "minecraft:the_end"->root.resolve("DIM1/region");default->root.resolve("region");};
         int startChunkX=key.x*TILE_CHUNKS,startChunkZ=key.z*TILE_CHUNKS,regionX=Math.floorDiv(startChunkX,32),regionZ=Math.floorDiv(startChunkZ,32);Path region=dir.resolve("r."+regionX+"."+regionZ+".mca");if(!Files.isRegularFile(region))return colors;long stamp=sourceStamp(region);Path cache=root.resolve("data/carpet428_map_cache").resolve(key.dimension.replace(':','_')).resolve(key.x+"_"+key.z+".bin");int[] cached=readCache(cache,stamp);if(cached!=null)return cached;
-        try(RandomAccessFile file=new RandomAccessFile(region.toFile(),"r")){for(int z=0;z<TILE_CHUNKS;z++)for(int x=0;x<TILE_CHUNKS;x++){NbtCompound nbt=readChunk(file,region,startChunkX+x,startChunkZ+z);if(nbt!=null)renderChunk(nbt,key.dimension,colors,x*16,z*16);}}catch(IOException ignored){}if(stamp==sourceStamp(region))writeCache(cache,stamp,colors);return colors;
+        Tile tile=new Tile(colors,server);
+        try(RandomAccessFile file=new RandomAccessFile(region.toFile(),"r")){for(int z=0;z<TILE_CHUNKS;z++)for(int x=0;x<TILE_CHUNKS;x++){NbtCompound nbt=readChunk(file,region,startChunkX+x,startChunkZ+z);if(nbt!=null)renderChunk(nbt,key.dimension,tile,x*16,z*16);}}catch(IOException ignored){}
+        relief(tile);if(stamp==sourceStamp(region))writeCache(cache,stamp,colors);return colors;
     }
-    private static long sourceStamp(Path source){try{return Files.getLastModifiedTime(source).toMillis()^Files.size(source)^0x4D415035L;}catch(IOException ignored){return Long.MIN_VALUE;}}
+    private static long sourceStamp(Path source){try{return Files.getLastModifiedTime(source).toMillis()^Files.size(source)^0x4D415036L;}catch(IOException ignored){return Long.MIN_VALUE;}}
     private static int[] readCache(Path cache,long stamp){try(DataInputStream input=new DataInputStream(Files.newInputStream(cache))){if(input.readLong()!=stamp)return null;int[] colors=new int[TILE_BLOCKS*TILE_BLOCKS];for(int i=0;i<colors.length;i++)colors[i]=input.readInt();return colors;}catch(IOException ignored){return null;}}
     private static void writeCache(Path cache,long stamp,int[] colors){try{Files.createDirectories(cache.getParent());try(DataOutputStream output=new DataOutputStream(Files.newOutputStream(cache))){output.writeLong(stamp);for(int color:colors)output.writeInt(color);}}catch(IOException ignored){}}
     private static NbtCompound readChunk(RandomAccessFile file,Path region,int chunkX,int chunkZ)throws IOException{
@@ -75,19 +80,124 @@ public final class ExplorationMapService {
         if((version&0x80)!=0){Path external=region.resolveSibling("c."+chunkX+"."+chunkZ+".mcc");if(!Files.isRegularFile(external))return null;raw=Files.newInputStream(external);}else raw=new ByteArrayInputStream(data);
         try(raw;InputStream decoded=switch(compression){case 1->new GZIPInputStream(raw);case 2->new InflaterInputStream(raw);case 3->raw;default->null;}){return decoded==null?null:NbtIo.readCompound(new DataInputStream(decoded));}
     }
-    private static int color(NbtCompound chunk,String dimension){
-        try{long[] heights=chunk.getCompound("Heightmaps").flatMap(h->h.getLongArray("WORLD_SURFACE")).orElse(null);if(heights==null||heights.length==0)return 0xFF606060;int y=height(heights,8+8*16)-64;NbtList sections=chunk.getList("sections").orElse(null);if(sections==null)return 0xFF606060;String block=topBlock(sections,y,8,8);return shade(block,y,dimension);}catch(Exception ignored){return 0xFF606060;}
+    /** Colores sin relieve, alturas y qué píxeles son agua de un trozo de 128×128 bloques. */
+    private static final class Tile {
+        final int[] colors; final int[] heights=new int[TILE_BLOCKS*TILE_BLOCKS]; final boolean[] water=new boolean[TILE_BLOCKS*TILE_BLOCKS];
+        final Registry<Biome> biomes;
+        Tile(int[] colors,MinecraftServer server){this.colors=colors;java.util.Arrays.fill(heights,Integer.MIN_VALUE);Registry<Biome> b=null;try{b=server.getRegistryManager().getOrThrow(RegistryKeys.BIOME);}catch(Exception ignored){}biomes=b;}
     }
-    private static void renderChunk(NbtCompound chunk,String dimension,int[] target,int offsetX,int offsetZ){try{long[] heights=chunk.getCompound("Heightmaps").flatMap(h->h.getLongArray("WORLD_SURFACE")).orElse(null);NbtList sections=chunk.getList("sections").orElse(null);if(heights==null||sections==null)return;        boolean scanSections = "minecraft:the_nether".equals(dimension) || "minecraft:the_end".equals(dimension);
-        for(int z=0;z<16;z++)for(int x=0;x<16;x++){Surface surface=scanSections?highestSurface(sections,x,z):new Surface(surfaceBlock(sections,height(heights,x+z*16)-64,x,z,false),height(heights,x+z*16)-64);target[(offsetZ+z)*TILE_BLOCKS+offsetX+x]=shade(surface.block,surface.y,dimension);}}catch(Exception ignored){}}
-    /** Nether can contain builds above the roof; scan section data instead of trusting a heightmap. */
+
+    private static void renderChunk(NbtCompound chunk,String dimension,Tile tile,int offsetX,int offsetZ){
+        try{
+            long[] heights=chunk.getCompound("Heightmaps").flatMap(h->h.getLongArray("WORLD_SURFACE")).orElse(null);NbtList sections=chunk.getList("sections").orElse(null);if(heights==null||sections==null)return;
+            boolean scanSections="minecraft:the_nether".equals(dimension)||"minecraft:the_end".equals(dimension);
+            int baseX=chunk.getInt("xPos").orElse(0)*16,baseZ=chunk.getInt("zPos").orElse(0)*16;
+            for(int z=0;z<16;z++)for(int x=0;x<16;x++){
+                Surface surface=scanSections?highestSurface(sections,x,z):topSurface(sections,height(heights,x+z*16)-64,x,z);
+                if(air(surface.block))continue;
+                int index=(offsetZ+z)*TILE_BLOCKS+offsetX+x;
+                tile.heights[index]=surface.y;
+                Biome biome=biomeAt(tile.biomes,sections,x,surface.y,z);
+                if(isWater(surface.block)){
+                    int depth=0;String floor="minecraft:stone";int floorY=surface.y;
+                    for(int y=surface.y-1;y>=surface.y-40;y--){String b=topBlock(sections,y,x,z);if(isWater(b)||air(b)){depth++;continue;}floor=b;floorY=y;break;}
+                    int floorColor=blockColor(floor,biomeAt(tile.biomes,sections,x,floorY,z),baseX+x,baseZ+z);
+                    int waterColor=biome!=null?biome.getWaterColor():0x3F76E4;
+                    double a=Math.min(0.94,0.52+depth*0.045);
+                    tile.colors[index]=0xFF000000|mix(floorColor,mix(waterColor,0x10204A,Math.min(0.5,depth/40.0)),a);
+                    tile.water[index]=true;
+                }else{
+                    tile.colors[index]=0xFF000000|blockColor(surface.block,biome,baseX+x,baseZ+z);
+                }
+            }
+        }catch(Exception ignored){}
+    }
+
+    /** Luz desde el noroeste según la pendiente, como los mapas tipo Xaero, más un leve tono por altura. */
+    private static void relief(Tile tile){
+        int n=TILE_BLOCKS;int[] out=tile.colors.clone();
+        for(int z=0;z<n;z++)for(int x=0;x<n;x++){
+            int i=z*n+x;int h=tile.heights[i];if(h==Integer.MIN_VALUE)continue;
+            double factor=1+Math.max(-14,Math.min(14,(h-64)/2))*0.006;
+            if(!tile.water[i]){
+                int west=heightOr(tile,x-1,z,x+1,z,h,true),north=heightOr(tile,x,z-1,x,z+1,h,true);
+                int slope=(h-west)+(h-north);
+                factor+=Math.max(-6,Math.min(6,slope))*0.055;
+            }else{
+                // Orillas: el agua junto a tierra más alta se oscurece un poco.
+                int west=heightOr(tile,x-1,z,x+1,z,h,false),north=heightOr(tile,x,z-1,x,z+1,h,false);
+                if(west>h||north>h)factor-=0.08;
+            }
+            out[i]=0xFF000000|scale(tile.colors[i]&0xFFFFFF,factor);
+        }
+        System.arraycopy(out,0,tile.colors,0,out.length);
+    }
+
+    /** Altura del vecino; en el borde del trozo se usa el del otro lado (reflejado) para no dejar costuras. */
+    private static int heightOr(Tile tile,int x,int z,int mx,int mz,int fallback,boolean mirror){
+        int n=TILE_BLOCKS;
+        if(x>=0&&z>=0&&x<n&&z<n){int h=tile.heights[z*n+x];return h==Integer.MIN_VALUE?fallback:h;}
+        if(!mirror||mx<0||mz<0||mx>=n||mz>=n)return fallback;
+        int h=tile.heights[mz*n+mx];return h==Integer.MIN_VALUE?fallback:2*fallback-h;
+    }
+
+    private static Surface topSurface(NbtList sections,int y,int x,int z){
+        for(int current=y;current>=y-24;current--){String block=topBlock(sections,current,x,z);if(!air(block)&&!invisible(block))return new Surface(block,current);}
+        return new Surface("minecraft:stone",y);
+    }
+
+    private static boolean isWater(String b){return b.equals("minecraft:water")||b.equals("minecraft:bubble_column")||b.equals("minecraft:kelp")||b.equals("minecraft:kelp_plant")||b.equals("minecraft:seagrass")||b.equals("minecraft:tall_seagrass");}
+    private static boolean invisible(String b){return b.equals("minecraft:barrier")||b.equals("minecraft:light")||b.equals("minecraft:structure_void")||b.endsWith("glass_pane")||b.equals("minecraft:glass");}
+
+    private static int blockColor(String block,Biome biome,int wx,int wz){
+        String path=block.substring(block.indexOf(':')+1);
+        if(biome!=null){
+            if(path.equals("grass_block")||path.equals("short_grass")||path.equals("tall_grass")||path.equals("fern")||path.equals("large_fern")||path.equals("sugar_cane"))
+                return mix(biome.getGrassColorAt(wx,wz),0x000000,0.12);
+            if(path.equals("vine")||path.equals("oak_leaves")||path.equals("jungle_leaves")||path.equals("acacia_leaves")||path.equals("dark_oak_leaves")||path.equals("mangrove_leaves"))
+                return mix(biome.getFoliageColor(),0x000000,0.22);
+        }
+        if(path.equals("spruce_leaves"))return 0x4F7A4F;
+        if(path.equals("birch_leaves"))return 0x6D8F48;
+        int rgb;
+        try{MapColor mc=Registries.BLOCK.get(Identifier.of(block)).getDefaultMapColor();rgb=mc==MapColor.CLEAR?0x7E7E7E:mc.color;}catch(Exception ignored){rgb=0x7E7E7E;}
+        // Variación mínima por bloque para que las superficies grandes no sean planas.
+        int noise=(int)((wx*73856093L^wz*19349663L)&7)-3;
+        return scale(rgb,1+noise*0.012);
+    }
+
+    private static Biome biomeAt(Registry<Biome> registry,NbtList sections,int x,int y,int z){
+        if(registry==null)return null;
+        try{
+            for(int i=0;i<sections.size();i++){
+                NbtCompound section=sections.getCompound(i).orElse(null);
+                if(section==null||section.getByte("Y").orElse((byte)0)!=(byte)Math.floorDiv(y,16))continue;
+                NbtCompound b=section.getCompound("biomes").orElse(null);if(b==null)return null;
+                NbtList palette=b.getList("palette").orElse(null);if(palette==null||palette.isEmpty())return null;
+                int pi=0;
+                if(palette.size()>1){long[] data=b.getLongArray("data").orElse(new long[0]);int bits=32-Integer.numberOfLeadingZeros(palette.size()-1),per=64/bits;int index=(Math.floorMod(y,16)>>2)*16+(z>>2)*4+(x>>2),slot=index/per;if(slot<data.length)pi=(int)((data[slot]>>>((index%per)*bits))&((1L<<bits)-1));}
+                String name=palette.getString(Math.min(pi,palette.size()-1)).orElse(null);
+                return name==null?null:registry.get(Identifier.of(name));
+            }
+        }catch(Exception ignored){}
+        return null;
+    }
+
+    private static int mix(int a,int b,double t){
+        int r=(int)Math.round((a>>16&255)*(1-t)+(b>>16&255)*t),g=(int)Math.round((a>>8&255)*(1-t)+(b>>8&255)*t),bl=(int)Math.round((a&255)*(1-t)+(b&255)*t);
+        return (r<<16)|(g<<8)|bl;
+    }
+
+    private static int scale(int rgb,double f){
+        int r=Math.max(0,Math.min(255,(int)Math.round((rgb>>16&255)*f))),g=Math.max(0,Math.min(255,(int)Math.round((rgb>>8&255)*f))),b=Math.max(0,Math.min(255,(int)Math.round((rgb&255)*f)));
+        return (r<<16)|(g<<8)|b;
+    }
+
     private static Surface highestSurface(NbtList sections,int x,int z){List<Section> ordered=new ArrayList<>();for(int i=0;i<sections.size();i++){NbtCompound section=sections.getCompound(i).orElse(null);if(section!=null)ordered.add(new Section(section,section.getByte("Y").orElse((byte)0)));}ordered.sort(Comparator.comparingInt(Section::y).reversed());for(Section section:ordered)for(int localY=15;localY>=0;localY--){String block=blockAt(section.data,localY,x,z);if(!air(block))return new Surface(block,section.y*16+localY);}return new Surface("minecraft:air",0);}
-    private static String surfaceBlock(NbtList sections,int y,int x,int z,boolean highestOnly){int minimum=highestOnly?y-1:y-24;for(int current=y;current>=minimum;current--){String block=topBlock(sections,current,x,z);if(!air(block))return block;}return "minecraft:stone";}
     private static boolean air(String block){return block.endsWith(":air")||block.endsWith(":cave_air")||block.endsWith(":void_air");}
     private static int height(long[] values,int index){int bits=Math.max(1,(values.length*64)/256),per=64/bits,slot=index/per;return slot>=values.length?63:(int)((values[slot]>>>((index%per)*bits))&((1L<<bits)-1))-1;}
     private static String topBlock(NbtList sections,int y,int x,int z){for(int i=0;i<sections.size();i++){NbtCompound section=sections.getCompound(i).orElse(null);if(section==null||section.getByte("Y").orElse((byte)0)!=(byte)Math.floorDiv(y,16))continue;return blockAt(section,Math.floorMod(y,16),x,z);}return "minecraft:air";}
     private static String blockAt(NbtCompound section,int localY,int x,int z){NbtCompound states=section.getCompound("block_states").orElse(null);if(states==null)return "minecraft:air";NbtList palette=states.getList("palette").orElse(null);if(palette==null||palette.isEmpty())return "minecraft:air";int index=localY*256+z*16+x,pi=0;if(palette.size()>1){long[] data=states.getLongArray("data").orElse(new long[0]);int bits=Math.max(4,32-Integer.numberOfLeadingZeros(palette.size()-1)),per=64/bits,slot=index/per;if(slot>=data.length)return "minecraft:air";pi=(int)((data[slot]>>>((index%per)*bits))&((1L<<bits)-1));}return pi>=palette.size()?"minecraft:air":palette.getCompound(pi).flatMap(p->p.getString("Name")).orElse("minecraft:air");}
-    private static int shade(String block,int y,String dimension){int rgb;try{rgb=Registries.BLOCK.get(Identifier.of(block)).getDefaultMapColor().getRenderColor(MapColor.Brightness.NORMAL)&0xFFFFFF;}catch(Exception ignored){rgb=0x7E7E7E;}int light=Math.max(-22,Math.min(22,(y-64)/3));int r=Math.max(0,Math.min(255,(rgb>>16&255)+light)),g=Math.max(0,Math.min(255,(rgb>>8&255)+light)),b=Math.max(0,Math.min(255,(rgb&255)+light));return 0xFF000000|(r<<16)|(g<<8)|b;}
     private record Surface(String block,int y){}
     private record Section(NbtCompound data,int y){}
     private record TileKey(String dimension,int x,int z){}

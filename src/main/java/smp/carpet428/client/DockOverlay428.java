@@ -1,5 +1,7 @@
 package smp.carpet428.client;
 
+import smp.carpet428.network.ScreenOpenNetworking.WaypointInfo;
+
 import com.google.gson.Gson;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +29,8 @@ public final class DockOverlay428 {
     private static final long JOIN_BANNER_DURATION_MS = 5_000L;
     private static final int TILE_W = 62;
     private static final int TILE_H = 42;
+    private static final int PIN_STRIDE = 16 + 3; // DIM_TILE_W + DIM_TILE_GAP
+    private static final int PIN_MAX_COLS = 12;
     private static final int TILE_GAP = 6;
     private static final int EDIT_BTN_W = 48;
     private static final int EDIT_BTN_H = 18;
@@ -326,6 +330,24 @@ public final class DockOverlay428 {
         int dimY = dimAnchorBottom - (showMicro ? DIM_TILE_H : 0);
 
         int stackTop = showMicro ? dimY : (showMotd ? motdY : dockY);
+
+        // Waypoints fijados: a la derecha de la barra pequeña, alineados al borde derecho, filas hacia arriba.
+        List<WaypointInfo> pins = isVisible() && centerActive ? WaypointDock.resolve(cachedState) : List.of();
+        int pinRight = showMotd ? motdX + motdW : (showDock ? dockX + dockBoxW : centerX + centerW);
+        int pinLeftEdge = showMotd ? motdX : (showDock ? dockX : centerX);
+        int pinBaseY = dimAnchorBottom - DIM_TILE_H;
+        int pinCols = 0;
+        if (!pins.isEmpty()) {
+            int fromMicro = showMicro ? (pinRight - (dimX + microW + 12) + DIM_TILE_GAP) / PIN_STRIDE : 0;
+            if (showMicro && fromMicro >= 4) {
+                pinCols = Math.min(PIN_MAX_COLS, fromMicro);
+            } else {
+                if (showMicro) pinBaseY -= PIN_STRIDE;
+                pinCols = Math.max(1, Math.min(PIN_MAX_COLS, (pinRight - pinLeftEdge + DIM_TILE_GAP) / PIN_STRIDE));
+            }
+            int rows = (pins.size() + pinCols - 1) / pinCols;
+            stackTop = Math.min(stackTop, pinBaseY - (rows - 1) * PIN_STRIDE);
+        }
         int maxTodoH = todoOnSide ? Math.min(TODO_MAX_H, Math.max(64, height - 64))
             : (centerActive ? Math.min(TODO_MAX_H, Math.max(64, stackTop - 16)) : Math.min(TODO_MAX_H, Math.max(64, height - 64)));
         TodoLayout todoLayout = (!showTodo || todoCompact)
@@ -346,7 +368,54 @@ public final class DockOverlay428 {
             todoY = Math.max(8, baseBottom - todoH);
         }
 
-        return new Layout(dimX, dimY, motdX, motdY, motdW, motdH, dockX, dockY, dockBoxW, dockBoxH, dockRowW, todoX, todoY, todoW, todoH, shownTasks, todoCompact, compactLabel, todoLayout);
+        return new Layout(dimX, dimY, motdX, motdY, motdW, motdH, dockX, dockY, dockBoxW, dockBoxH, dockRowW, todoX, todoY, todoW, todoH, shownTasks, todoCompact, compactLabel, todoLayout,
+            pins, pinRight, pinBaseY, pinCols);
+    }
+
+    /** Esquina superior izquierda del waypoint fijado número {@code i}. */
+    private static int[] pinPos(Layout l, int i) {
+        int row = i / l.pinCols;
+        int col = i % l.pinCols;
+        int inRow = Math.min(l.pinCols, l.pins.size() - row * l.pinCols);
+        int x = l.pinRight - (inRow - col) * PIN_STRIDE + DIM_TILE_GAP;
+        int y = l.pinBaseY - row * PIN_STRIDE;
+        return new int[] { x, y };
+    }
+
+    private static void renderPins(DrawContext c, TextRenderer tr, Layout l, int mx, int my) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        boolean canTp = client.player != null && (client.player.isCreative() || client.player.isSpectator());
+        WaypointInfo hovered = null;
+        for (int i = 0; i < l.pins.size(); i++) {
+            WaypointInfo wp = l.pins.get(i);
+            int[] p = pinPos(l, i);
+            int bx = p[0];
+            int by = p[1];
+            boolean over = mx >= bx && mx < bx + DIM_TILE_W && my >= by && my < by + DIM_TILE_H;
+            if (over) hovered = wp;
+            boolean hl = over && canTp;
+            c.fill(bx - 1, by + 1, bx + DIM_TILE_W + 1, by + DIM_TILE_H + 2, 0x40000000);
+            Theme428.drawCard(c, bx, by, DIM_TILE_W, DIM_TILE_H, hl ? 0xE6282834 : 0xCC121216, over ? Theme428.TEXT_PRIMARY : Theme428.BORDER_SUBTLE);
+            if (hl) c.fill(bx + 1, by + 1, bx + DIM_TILE_W - 1, by + 2, Theme428.TEXT_PRIMARY);
+            c.getMatrices().pushMatrix();
+            c.getMatrices().translate(bx + 2f, by + 2f);
+            c.getMatrices().scale(0.75f, 0.75f);
+            c.drawItem(WaypointDock.icon(wp), 0, 0);
+            c.getMatrices().popMatrix();
+        }
+        if (hovered == null) return;
+        List<Text> lines = new ArrayList<>();
+        lines.add(Text.literal(hovered.name));
+        lines.add(Text.literal("§7" + WaypointsScreen.dimName(hovered.dimension) + " · " + hovered.x + ", " + hovered.y + ", " + hovered.z));
+        if (client.player != null && client.player.getWorld().getRegistryKey().getValue().toString().equals(hovered.dimension)) {
+            double dx = hovered.x + 0.5 - client.player.getX();
+            double dz = hovered.z + 0.5 - client.player.getZ();
+            lines.add(Text.literal("§7a " + (int) Math.round(Math.sqrt(dx * dx + dz * dz)) + " bloques"));
+        }
+        if (canTp) lines.add(Text.literal("§bClic: ir"));
+        pinTooltip = lines;
+        pinTooltipX = mx;
+        pinTooltipY = my;
     }
 
     private static TodoLayout measureTodos(TextRenderer tr, List<String> rawTodos, int w, boolean interactive, int maxHeight) {
@@ -418,6 +487,10 @@ public final class DockOverlay428 {
         if (!microItems.isEmpty()) {
             renderMicroToolbar(c, l, microItems, mx, my);
         }
+        pinTooltip = null;
+        if (!l.pins.isEmpty()) {
+            renderPins(c, tr, l, mx, my);
+        }
         if (showMotd) {
             renderMotdCard(c, tr, l, interactive, joinBanner, mx, my);
         }
@@ -431,7 +504,31 @@ public final class DockOverlay428 {
                 renderTodoCard(c, tr, l.todoX, l.todoY, l.todoW, l.todoH, l.todoLayout, true, mx, my);
             }
         }
+        if (pinTooltip != null) renderHudTooltip(c, tr, pinTooltip, pinTooltipX, pinTooltipY, width, height);
     }
+
+    /** El tooltip de vanilla se difiere y en el HUD no llega a dibujarse: lo pintamos a mano. */
+    private static void renderHudTooltip(DrawContext c, TextRenderer tr, List<Text> lines, int mx, int my, int width, int height) {
+        int w = 0;
+        for (Text t : lines) w = Math.max(w, tr.getWidth(t));
+        w += 12;
+        int h = lines.size() * 11 + 8;
+        int x = mx + 10;
+        if (x + w > width - 4) x = mx - 10 - w;
+        int y = my - h - 6;
+        if (y < 4) y = my + 14;
+        x = Math.max(4, x);
+        y = Math.min(y, height - h - 4);
+        c.fill(x - 1, y + 1, x + w + 1, y + h + 2, 0x50000000);
+        Theme428.drawCard(c, x, y, w, h, 0xF0101014, Theme428.BORDER_BRIGHT);
+        for (int i = 0; i < lines.size(); i++) {
+            c.drawText(tr, lines.get(i), x + 6, y + 5 + i * 11, i == 0 ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+        }
+    }
+
+    private static List<Text> pinTooltip;
+    private static int pinTooltipX;
+    private static int pinTooltipY;
 
     private static void renderMicroToolbar(DrawContext c, Layout l, List<MicroItem> items, int mx, int my) {
         int by = l.dimY;
@@ -678,6 +775,17 @@ public final class DockOverlay428 {
         List<DockAction> actions = showDock ? buildActions() : List.of();
         Layout l = resolveLayout(client.textRenderer, width, height, microItems, showMotd, showDock, showTodo, 0, actions);
 
+        for (int i = 0; i < l.pins.size(); i++) {
+            int[] p = pinPos(l, i);
+            if (mx >= p[0] && mx < p[0] + DIM_TILE_W && my >= p[1] && my < p[1] + DIM_TILE_H) {
+                if (client.player != null && (client.player.isCreative() || client.player.isSpectator()) && client.player.networkHandler != null) {
+                    client.player.networkHandler.sendChatCommand("waypoints tp " + l.pins.get(i).name);
+                    closeAfterAction(client, true);
+                }
+                return;
+            }
+        }
+
         if (!microItems.isEmpty()) {
             String currentDim = client.player.getWorld().getRegistryKey().getValue().toString();
             int by = l.dimY;
@@ -887,6 +995,7 @@ public final class DockOverlay428 {
         int motdX, int motdY, int motdW, int motdH,
         int dockX, int dockY, int dockBoxW, int dockBoxH, int dockRowW,
         int todoX, int todoY, int todoW, int todoH,
-        int shownTasks, boolean todoCompact, String compactTodoLabel, TodoLayout todoLayout
+        int shownTasks, boolean todoCompact, String compactTodoLabel, TodoLayout todoLayout,
+        List<WaypointInfo> pins, int pinRight, int pinBaseY, int pinCols
     ) {}
 }

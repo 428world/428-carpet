@@ -35,7 +35,13 @@ public final class WaypointStore {
         public float yaw;
         public float pitch;
         public String createdBy = "";
+        /** Color elegido en el menú (azul, verde…); vacío = automático según el nombre. */
+        public String color = "";
+        /** Id de un bloque del juego (minecraft:grass_block) que sirve de icono; vacío = según la dimensión. */
+        public String icon = "";
     }
+
+    public static final List<String> COLORS = List.of("azul", "verde", "ambar", "rojo", "morado", "cian", "rosa", "gris");
 
     private static final class Data {
         Map<String, Waypoint> waypoints = new LinkedHashMap<>();

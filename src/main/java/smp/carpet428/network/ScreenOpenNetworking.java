@@ -105,6 +105,8 @@ public final class ScreenOpenNetworking {
                 info.y = (int) Math.floor(wp.y);
                 info.z = (int) Math.floor(wp.z);
                 info.createdBy = wp.createdBy;
+                info.color = wp.color != null ? wp.color : "";
+                info.icon = wp.icon != null ? wp.icon : "";
                 wps.add(info);
             }
             state.waypointList = wps;
@@ -157,5 +159,7 @@ public final class ScreenOpenNetworking {
         public int y;
         public int z;
         public String createdBy = "";
+        public String color = "";
+        public String icon = "";
     }
 }
