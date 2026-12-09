@@ -118,7 +118,7 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | Menú 428 | P1 | Hecho, falta probar en juego |
 | Guías | P2 | Hecho, falta probar en juego |
 | Proyectos | P1 | Hecho, falta probar en juego |
-| Detalle de proyecto · Materiales | P1 | Pendiente |
+| Detalle de proyecto · Materiales | P1 | Hecho, falta probar en juego |
 | Detalle de proyecto · Subregiones | P2 | Pendiente |
 | Perímetros | P1 | Pendiente |
 | Mapa de exploración | P2 | Pendiente |
@@ -194,6 +194,28 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 - **Subir proyecto (OP):** tarjeta discontinua al final. Para quien no es OP no aparece.
 - **HUD global** en el pie: «Activo / Apagado», y la posición con palabras («Arriba dcha.»…).
 - **Fuera:** «HUD: Todo / Solo lo que falta». El HUD ya solo muestra lo que falta de lo reclamado, así que esa opción no cambiaría nada.
+
+### Detalle de proyecto · Materiales (`MaterialsDetailScreen`)
+
+- **Cabecera:**
+  - «← Proyectos» vuelve a la lista.
+  - Resumen «98% material · faltan 2 de 41 ítems».
+  - Litematica y las pestañas Subregiones / Materiales siguen arriba a la derecha.
+- **Filtros con contador:** Todos / Faltan / Míos / Listos, más «Ver en stacks / Ver en SB». La unidad se recuerda mientras dura la partida.
+  - La pestaña Subregiones también lleva contadores y su resumen («N subregiones · X en obra · Y listas»). El resto de esa pestaña se rediseña aparte.
+- **Columnas Progreso / Falta / Quién:**
+  - La barra va en ámbar si falta material y en verde si está listo.
+  - La cantidad sale como «1 SB 22 st» o «86 st 12».
+  - «Quién» muestra la cabeza (si el jugador está conectado) y el nombre, o «Tú».
+- **Orden:** primero lo que falta, de más a menos. Los listos salen atenuados y sin botón.
+- **Botones de fila:**
+  - «Lo traigo» reclama el ítem.
+  - «Soltar» quita tu reclamo. Un OP también puede quitar el de otros, porque el servidor ya lo permitía.
+- **Selección múltiple:** Shift+clic marca filas. «Reclamar N seleccionados» solo aparece si hay alguna marcada.
+- **Pie:**
+  - Total que falta.
+  - «Copiar lo que falta» copia la lista al portapapeles; es lo que la propuesta llamaba «Exportar lista».
+- **Fuera:** la columna TOTAL desaparece. El total exacto sigue en la ayuda emergente de cada fila.
 
 ### Al terminar el rediseño
 

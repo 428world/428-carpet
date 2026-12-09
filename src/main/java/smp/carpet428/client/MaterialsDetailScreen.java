@@ -2,11 +2,16 @@ package smp.carpet428.client;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.PlayerSkinDrawer;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.text.Text;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiButton;
@@ -18,23 +23,33 @@ import smp.carpet428.network.MaterialsActionPayload;
 import smp.carpet428.network.ProjectDownloadRequestPayload;
 import smp.carpet428.network.ProjectSubregionActionPayload;
 
+/** Detalle de un proyecto: pestaña Materiales (lo que falta, quién lo trae) y pestaña Subregiones. */
 public final class MaterialsDetailScreen extends UiScreen {
 	private enum MainTab { MATERIALS, SUBREGIONS }
 	private enum MatFilter { ALL, MISSING, MINE, DONE }
 	private enum SubFilter { ALL, FREE, CLAIMED, DONE }
 
-	private static final int MAT_ROW_H = 30, MAT_GAP = 3, MAT_STRIDE = MAT_ROW_H + MAT_GAP;
+	private static final int MAT_ROW_H = 24, MAT_GAP = 3, MAT_STRIDE = MAT_ROW_H + MAT_GAP;
 	private static final int SUB_ROW_H = 40, SUB_GAP = 4, SUB_STRIDE = SUB_ROW_H + SUB_GAP;
+	private static final int AMBER = 0xFFE8C07A, DONE_GREEN = 0xFF8FD6A0;
+	private static final int BTN_W = 60, BTN_H = 16;
+
+	/** Unidad de las cantidades: true = shulkers + stacks, false = solo stacks. Se recuerda mientras dura la partida. */
+	private static boolean unitShulkers = true;
 
 	private final Screen parent;
 	private MaterialList list;
 	private MainTab activeTab;
 	private MatFilter matFilter = MatFilter.ALL;
 	private SubFilter subFilter = SubFilter.ALL;
+	/** Ítems marcados con Shift+clic para reclamar de golpe. */
+	private final Set<String> selected = new HashSet<>();
+	private String flash;
+	private long flashUntil;
 
 	private UiTextField searchField;
-	private UiButton tabMatBtn, tabSubBtn;
-	private UiButton f1Btn, f2Btn, f3Btn, f4Btn;
+	private UiButton tabMatBtn, tabSubBtn, litematicaBtn, backBtn;
+	private UiButton f1Btn, f2Btn, f3Btn, f4Btn, unitBtn, copyBtn, claimSelBtn;
 
 	private double scroll;
 	private double targetScroll;
@@ -49,6 +64,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 
 	public void replaceData(MaterialList updated) {
 		this.list = updated;
+		pruneSelection();
 	}
 
 	public void replaceFromJson(String json) {
@@ -56,59 +72,164 @@ public final class MaterialsDetailScreen extends UiScreen {
 		for (var serverList : lists) {
 			if (!serverList.name.equals(this.list.name)) continue;
 			this.list = serverList;
+			pruneSelection();
 			return;
 		}
+	}
+
+	private void pruneSelection() {
+		selected.removeIf(id -> {
+			for (MaterialEntry e : entries()) if (id.equals(e.itemId)) return !claimable(e);
+			return true;
+		});
+	}
+
+	private String player() {
+		return MinecraftClient.getInstance().player != null ? MinecraftClient.getInstance().player.getName().getString() : "";
+	}
+
+	private boolean isOp() { return client != null && client.player != null && client.player.hasPermissionLevel(2); }
+
+	private List<MaterialEntry> entries() { return list.entries != null ? list.entries : List.of(); }
+
+	private static boolean claimed(MaterialEntry e) { return e.claimedBy != null && !e.claimedBy.isEmpty(); }
+
+	private static boolean claimable(MaterialEntry e) { return !claimed(e) && e.missing() > 0; }
+
+	private void layoutPanel() {
+		computePanel(Math.min(720, (int) (width * 0.82)), Math.min(440, (int) (height * 0.82)));
 	}
 
 	@Override
 	protected void init() {
 		String prevQuery = searchField != null ? searchField.getText() : "";
 		clearChildren();
-		computePanel(Math.min(720, (int) (width * 0.82)), Math.min(440, (int) (height * 0.82)));
+		layoutPanel();
 
-		addDrawableChild(UiButton.ghost(panelX + 10, panelY + 10, 24, 24, "\u2190", b -> close()));
+		backBtn = UiButton.ghost(panelX + 10, panelY + 11, textRenderer.getWidth("\u2190 Proyectos") + 14, 22, "\u2190 Proyectos", b -> close());
+		addDrawableChild(backBtn);
 
+		int right = panelX + panelW - 36;
 		if (list.hasSchematic) {
-			int tx = panelX + panelW - 210;
-			tabSubBtn = UiButton.secondary(tx, panelY + 11, 86, 22, "Subregiones", b -> switchTab(MainTab.SUBREGIONS));
-			tabMatBtn = UiButton.secondary(tx + 90, panelY + 11, 82, 22, "Materiales", b -> switchTab(MainTab.MATERIALS));
+			tabMatBtn = UiButton.secondary(right - 82, panelY + 11, 82, 22, "Materiales", b -> switchTab(MainTab.MATERIALS));
+			tabSubBtn = UiButton.secondary(right - 82 - 4 - 86, panelY + 11, 86, 22, "Subregiones", b -> switchTab(MainTab.SUBREGIONS));
 			tabSubBtn.setVariant(activeTab == MainTab.SUBREGIONS ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
 			tabMatBtn.setVariant(activeTab == MainTab.MATERIALS ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
 			addDrawableChild(tabSubBtn);
 			addDrawableChild(tabMatBtn);
-			addDrawableChild(UiButton.secondary(tx - 82, panelY + 11, 78, 22, "Litematica",
-				b -> ClientPlayNetworking.send(new ProjectDownloadRequestPayload(list.name, true))));
+			litematicaBtn = UiButton.ghost(tabSubBtn.getX() - 4 - 78, panelY + 11, 78, 22, "Litematica",
+				b -> ClientPlayNetworking.send(new ProjectDownloadRequestPayload(list.name, true)));
+			addDrawableChild(litematicaBtn);
 		} else {
 			tabSubBtn = null;
 			tabMatBtn = null;
+			litematicaBtn = null;
 		}
 
 		int barY = panelY + 52;
-		int searchW = Math.max(140, panelW - 294);
 		String ph = activeTab == MainTab.MATERIALS ? "Buscar ítem…" : "Buscar subregión…";
-		searchField = new UiTextField(textRenderer, panelX + 12, barY, searchW, 20, ph);
+		searchField = new UiTextField(textRenderer, panelX + 12, barY, 140, 20, ph);
 		searchField.setMaxLength(80);
 		searchField.setText(prevQuery);
 		searchField.setChangedListener(s -> { targetScroll = 0; scroll = 0; });
 		addDrawableChild(searchField);
 
-		int tabX = panelX + panelW - 270;
 		if (activeTab == MainTab.MATERIALS) {
-			f1Btn = UiButton.secondary(tabX, barY, 54, 20, "Todos", b -> setMatFilter(MatFilter.ALL));
-			f2Btn = UiButton.secondary(tabX + 58, barY, 64, 20, "Faltan", b -> setMatFilter(MatFilter.MISSING));
-			f3Btn = UiButton.secondary(tabX + 126, barY, 70, 20, "Míos", b -> setMatFilter(MatFilter.MINE));
-			f4Btn = UiButton.secondary(tabX + 200, barY, 58, 20, "Listos", b -> setMatFilter(MatFilter.DONE));
+			f1Btn = UiButton.secondary(0, barY, 50, 20, "", b -> setMatFilter(MatFilter.ALL));
+			f2Btn = UiButton.secondary(0, barY, 50, 20, "", b -> setMatFilter(MatFilter.MISSING));
+			f3Btn = UiButton.secondary(0, barY, 50, 20, "", b -> setMatFilter(MatFilter.MINE));
+			f4Btn = UiButton.secondary(0, barY, 50, 20, "", b -> setMatFilter(MatFilter.DONE));
+			unitBtn = UiButton.secondary(0, barY, 50, 20, unitLabel(), b -> {
+				unitShulkers = !unitShulkers;
+				b.setLabel(unitLabel());
+			});
+			addDrawableChild(unitBtn);
+
+			int footerY = panelY + panelH - 28;
+			copyBtn = UiButton.secondary(0, footerY, 110, 20, "Copiar lo que falta", b -> copyMissing());
+			claimSelBtn = UiButton.primary(0, footerY, 130, 20, "", b -> claimSelected());
+			addDrawableChild(copyBtn);
+			addDrawableChild(claimSelBtn);
 		} else {
-			f1Btn = UiButton.secondary(tabX, barY, 54, 20, "Todas", b -> setSubFilter(SubFilter.ALL));
-			f2Btn = UiButton.secondary(tabX + 58, barY, 64, 20, "Libres", b -> setSubFilter(SubFilter.FREE));
-			f3Btn = UiButton.secondary(tabX + 126, barY, 70, 20, "En obra", b -> setSubFilter(SubFilter.CLAIMED));
-			f4Btn = UiButton.secondary(tabX + 200, barY, 58, 20, "Listas", b -> setSubFilter(SubFilter.DONE));
+			f1Btn = UiButton.secondary(0, barY, 50, 20, "", b -> setSubFilter(SubFilter.ALL));
+			f2Btn = UiButton.secondary(0, barY, 50, 20, "", b -> setSubFilter(SubFilter.FREE));
+			f3Btn = UiButton.secondary(0, barY, 50, 20, "", b -> setSubFilter(SubFilter.CLAIMED));
+			f4Btn = UiButton.secondary(0, barY, 50, 20, "", b -> setSubFilter(SubFilter.DONE));
+			unitBtn = null;
+			copyBtn = null;
+			claimSelBtn = null;
 		}
 		addDrawableChild(f1Btn);
 		addDrawableChild(f2Btn);
 		addDrawableChild(f3Btn);
 		addDrawableChild(f4Btn);
-		updateFilterStyles();
+		layoutControls();
+	}
+
+	private String unitLabel() { return unitShulkers ? "Ver en stacks" : "Ver en SB"; }
+
+	/** Coloca los filtros (con contadores, que cambian con los datos) y el pie; se llama en cada frame. */
+	private void layoutControls() {
+		if (f1Btn == null) return;
+		String[] labels;
+		if (activeTab == MainTab.MATERIALS) {
+			String me = player();
+			int all = 0, missing = 0, mine = 0, done = 0;
+			for (MaterialEntry e : entries()) {
+				all++;
+				if (e.missing() > 0) missing++; else done++;
+				if (me.equals(e.claimedBy)) mine++;
+			}
+			labels = new String[] {"Todos " + all, "Faltan " + missing, "Míos " + mine, "Listos " + done};
+		} else {
+			int all = 0, free = 0, claimed = 0, done = 0;
+			if (list.subregions != null) for (var s : list.subregions) {
+				all++;
+				switch (s.status) {
+					case "DONE" -> done++;
+					case "CLAIMED" -> claimed++;
+					default -> free++;
+				}
+			}
+			labels = new String[] {"Todas " + all, "Libres " + free, "En obra " + claimed, "Listas " + done};
+		}
+		UiButton[] fs = {f1Btn, f2Btn, f3Btn, f4Btn};
+		int x = panelX + panelW - 12;
+		if (unitBtn != null) {
+			int w = textRenderer.getWidth(unitBtn.getMessage().getString()) + 14;
+			x -= w;
+			unitBtn.setX(x);
+			unitBtn.setWidth(w);
+			x -= 8;
+		}
+		for (int i = fs.length - 1; i >= 0; i--) {
+			fs[i].setLabel(labels[i]);
+			int w = textRenderer.getWidth(labels[i]) + 14;
+			x -= w;
+			fs[i].setX(x);
+			fs[i].setWidth(w);
+			x -= 4;
+		}
+		searchField.setWidth(Math.max(80, x - 4 - (panelX + 12)));
+
+		if (claimSelBtn != null) {
+			int right = panelX + panelW - 12;
+			claimSelBtn.visible = !selected.isEmpty();
+			String l = "Reclamar " + selected.size() + (selected.size() == 1 ? " seleccionado" : " seleccionados");
+			claimSelBtn.setLabel(l);
+			int w = textRenderer.getWidth(l) + 16;
+			if (claimSelBtn.visible) {
+				right -= w;
+				claimSelBtn.setX(right);
+				claimSelBtn.setWidth(w);
+				right -= 4;
+			}
+			boolean anyMissing = entries().stream().anyMatch(e -> e.missing() > 0);
+			copyBtn.visible = anyMissing;
+			int cw = textRenderer.getWidth(copyBtn.getMessage().getString()) + 16;
+			copyBtn.setX(right - cw);
+			copyBtn.setWidth(cw);
+		}
 	}
 
 	private void switchTab(MainTab tab) {
@@ -134,30 +255,18 @@ public final class MaterialsDetailScreen extends UiScreen {
 
 	private void updateFilterStyles() {
 		if (f1Btn == null) return;
-		if (activeTab == MainTab.MATERIALS) {
-			f1Btn.setVariant(matFilter == MatFilter.ALL ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-			f2Btn.setVariant(matFilter == MatFilter.MISSING ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-			f3Btn.setVariant(matFilter == MatFilter.MINE ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-			f4Btn.setVariant(matFilter == MatFilter.DONE ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-		} else {
-			f1Btn.setVariant(subFilter == SubFilter.ALL ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-			f2Btn.setVariant(subFilter == SubFilter.FREE ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-			f3Btn.setVariant(subFilter == SubFilter.CLAIMED ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-			f4Btn.setVariant(subFilter == SubFilter.DONE ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-		}
-	}
-
-	private List<MaterialEntry> activeMaterialSource() {
-		return list.entries != null ? list.entries : List.of();
+		int sel = activeTab == MainTab.MATERIALS ? matFilter.ordinal() : subFilter.ordinal();
+		UiButton[] fs = {f1Btn, f2Btn, f3Btn, f4Btn};
+		for (int i = 0; i < fs.length; i++) fs[i].setVariant(i == sel ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
 	}
 
 	private List<MaterialEntry> filteredMaterials(String player) {
-		String q = searchField != null ? searchField.getText().trim().toLowerCase() : "";
+		String q = searchField != null ? searchField.getText().trim().toLowerCase(Locale.ROOT) : "";
 		List<MaterialEntry> out = new ArrayList<>();
-		for (MaterialEntry e : activeMaterialSource()) {
+		for (MaterialEntry e : entries()) {
 			if (!q.isEmpty()) {
-				String name = e.itemName != null ? e.itemName.toLowerCase() : "";
-				String id = e.itemId != null ? e.itemId.toLowerCase() : "";
+				String name = e.itemName != null ? e.itemName.toLowerCase(Locale.ROOT) : "";
+				String id = e.itemId != null ? e.itemId.toLowerCase(Locale.ROOT) : "";
 				if (!name.contains(q) && !id.contains(q)) continue;
 			}
 			int missing = e.missing();
@@ -171,16 +280,17 @@ public final class MaterialsDetailScreen extends UiScreen {
 		}
 		out.sort(Comparator
 			.comparingInt((MaterialEntry e) -> e.missing() > 0 ? 0 : 1)
+			.thenComparing(MaterialEntry::missing, Comparator.reverseOrder())
 			.thenComparing(e -> e.total, Comparator.reverseOrder()));
 		return out;
 	}
 
 	private List<MaterialList.SubregionInfo> filteredSubregions() {
 		if (list.subregions == null) return List.of();
-		String q = searchField != null ? searchField.getText().trim().toLowerCase() : "";
+		String q = searchField != null ? searchField.getText().trim().toLowerCase(Locale.ROOT) : "";
 		List<MaterialList.SubregionInfo> out = new ArrayList<>();
 		for (var sub : list.subregions) {
-			if (!q.isEmpty() && !sub.name.toLowerCase().contains(q)) continue;
+			if (!q.isEmpty() && !sub.name.toLowerCase(Locale.ROOT).contains(q)) continue;
 			switch (subFilter) {
 				case FREE -> { if (!"NONE".equals(sub.status)) continue; }
 				case CLAIMED -> { if (!"CLAIMED".equals(sub.status)) continue; }
@@ -195,9 +305,10 @@ public final class MaterialsDetailScreen extends UiScreen {
 		return out;
 	}
 
-	private int matListTop() { return panelY + 98; }
+	private int matListTop() { return panelY + 96; }
 	private int subListTop() { return panelY + 80; }
-	private int listBottom() { return panelY + panelH - 14; }
+	private int listTop() { return activeTab == MainTab.MATERIALS ? matListTop() : subListTop(); }
+	private int listBottom() { return activeTab == MainTab.MATERIALS ? panelY + panelH - 40 : panelY + panelH - 14; }
 
 	private int maxScrollPx(int count, int stride, int gap, int top) {
 		int contentH = count * stride - gap;
@@ -205,51 +316,103 @@ public final class MaterialsDetailScreen extends UiScreen {
 		return Math.max(0, contentH - viewH);
 	}
 
+	// ---- Columnas de la pestaña Materiales ----
+
+	private int rowX() { return panelX + 12; }
+	private int rowW() { return panelW - 30; }
+	private int btnX() { return rowX() + rowW() - 6 - BTN_W; }
+	private int whoX() { return btnX() - 8 - 96; }
+	private int missX() { return whoX() - 8 - 80; }
+	private int progX() { return missX() - 10 - 100; }
+
+	private String subtitle() {
+		if (activeTab == MainTab.MATERIALS) {
+			long total = 0, have = 0;
+			int missingItems = 0;
+			for (MaterialEntry e : entries()) {
+				int t = Math.max(0, e.total);
+				total += t;
+				have += Math.max(0, Math.min(t, e.placed + e.available));
+				if (e.missing() > 0) missingItems++;
+			}
+			int pct = total == 0 ? 100 : (int) Math.floor(have * 100.0 / total);
+			int n = entries().size();
+			return pct + "% material · " + (missingItems == 0 ? "no falta nada" : "faltan " + missingItems + " de " + n + " ítems");
+		}
+		int n = list.subregions == null ? 0 : list.subregions.size(), claimed = 0, done = 0;
+		if (list.subregions != null) for (var s : list.subregions) {
+			if ("DONE".equals(s.status)) done++;
+			else if ("CLAIMED".equals(s.status)) claimed++;
+		}
+		return n + " subregiones · " + claimed + " en obra · " + done + (done == 1 ? " lista" : " listas");
+	}
+
 	@Override
 	public void render(DrawContext c, int mx, int my, float d) {
-		computePanel(Math.min(720, (int) (width * 0.82)), Math.min(440, (int) (height * 0.82)));
+		layoutPanel();
+		layoutControls();
 		renderBackground(c, mx, my, d);
 
 		Theme428.drawPanel(c, panelX, panelY, panelW, panelH);
 		Theme428.drawHeader(c, panelX, panelY, panelW, 44);
-		c.fill(panelX + 1, panelY + 1, panelX + 4, panelY + 43, Theme428.ACCENT_GOLD);
 
-		String titleShown = Theme428.ellipsize(textRenderer, list.name, panelW - (list.hasSchematic ? 342 : 90));
-		c.drawTextWithShadow(textRenderer, titleShown, panelX + 38, panelY + 10, Theme428.TEXT_PRIMARY);
-		String sub = list.hasSchematic
-			? (list.subregions.size() + " subregiones · " + list.totalBlocks + " bloques")
-			: (list.entries.size() + " materiales");
-		c.drawText(textRenderer, sub, panelX + 38, panelY + 25, Theme428.TEXT_SECONDARY, false);
+		int titleX = backBtn.getX() + backBtn.getWidth() + 10;
+		int titleRight = litematicaBtn != null ? litematicaBtn.getX() - 8 : panelX + panelW - 40;
+		c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, list.name, titleRight - titleX), titleX, panelY + 10, Theme428.TEXT_PRIMARY);
+		c.drawText(textRenderer, Theme428.ellipsize(textRenderer, subtitle(), titleRight - titleX), titleX, panelY + 25, Theme428.TEXT_SECONDARY, false);
 		drawCloseButton(c, mx, my);
 
 		if (activeTab == MainTab.MATERIALS) renderMaterialsTab(c, mx, my, d);
 		else renderSubregionsTab(c, mx, my, d);
 
-		if (searchField != null) {
-			searchField.renderBox(c, panelX + 12, panelY + 52, Math.max(140, panelW - 294), 20, mx, my, d);
-		}
+		searchField.renderBox(c, searchField.getX(), panelY + 52, searchField.getWidth(), 20, mx, my, d);
 		super.render(c, mx, my, d);
 
-		if (activeTab == MainTab.MATERIALS) renderMaterialTooltip(c, mx, my);
-		else if (isCloseButtonHit(mx, my)) c.drawTooltip(textRenderer, Text.literal("Cerrar"), mx, my);
+		renderTooltips(c, mx, my);
 	}
 
-	private void renderMaterialTooltip(DrawContext c, int mx, int my) {
-		if (isCloseButtonHit(mx, my)) {
-			c.drawTooltip(textRenderer, Text.literal("Cerrar"), mx, my);
+	private void renderTooltips(DrawContext c, int mx, int my) {
+		String tip = null;
+		if (isCloseButtonHit(mx, my)) tip = "Cerrar";
+		else if (backBtn.isMouseOver(mx, my)) tip = "Volver a la lista de proyectos";
+		else if (litematicaBtn != null && litematicaBtn.isMouseOver(mx, my)) tip = "Cargar el plano en Litematica, ya colocado en su sitio";
+		else if (unitBtn != null && unitBtn.isMouseOver(mx, my)) tip = "Cambiar entre shulkers (SB) y stacks";
+		else if (copyBtn != null && copyBtn.visible && copyBtn.isMouseOver(mx, my)) tip = "Copia al portapapeles la lista de lo que falta";
+		else if (claimSelBtn != null && claimSelBtn.visible && claimSelBtn.isMouseOver(mx, my)) tip = "Te apuntas a traer todos los marcados";
+		if (tip != null) {
+			c.drawTooltip(textRenderer, Text.literal(tip), mx, my);
 			return;
 		}
-		String player = MinecraftClient.getInstance().player != null ? MinecraftClient.getInstance().player.getName().getString() : "";
-		List<MaterialEntry> entries = filteredMaterials(player);
-		int lTop = matListTop(), lBottom = listBottom();
-		int rowX = panelX + 12, rowW = panelW - 30;
-		if (my < lTop || my >= lBottom || mx < rowX || mx >= rowX + rowW) return;
+		if (activeTab == MainTab.MATERIALS) renderMaterialTooltip(c, mx, my);
+	}
 
+	private int materialIndexAt(List<MaterialEntry> entries, double mx, double my) {
+		int lTop = matListTop(), lBottom = listBottom();
+		if (my < lTop || my >= lBottom || mx < rowX() || mx >= rowX() + rowW()) return -1;
 		int relY = (int) (my - lTop + scroll);
 		int idx = relY / MAT_STRIDE;
-		if (idx < 0 || idx >= entries.size() || (relY % MAT_STRIDE) >= MAT_ROW_H) return;
+		if (idx < 0 || idx >= entries.size() || (relY % MAT_STRIDE) >= MAT_ROW_H) return -1;
+		return idx;
+	}
 
+	private int rowY(int idx) { return matListTop() + idx * MAT_STRIDE - (int) Math.round(scroll); }
+
+	private void renderMaterialTooltip(DrawContext c, int mx, int my) {
+		String player = player();
+		List<MaterialEntry> entries = filteredMaterials(player);
+		int idx = materialIndexAt(entries, mx, my);
+		if (idx < 0) return;
 		MaterialEntry entry = entries.get(idx);
+		int by = rowY(idx) + (MAT_ROW_H - BTN_H) / 2;
+		if (mx >= btnX() && mx < btnX() + BTN_W && my >= by && my < by + BTN_H) {
+			String b = buttonLabel(entry, player);
+			if (b != null) {
+				c.drawTooltip(textRenderer, Text.literal(b.equals("Lo traigo")
+					? "Te apuntas a traerlo: sale en tu HUD hasta que esté"
+					: player.equals(entry.claimedBy) ? "Dejar de traerlo" : "Quitar a " + entry.claimedBy + " (OP)"), mx, my);
+				return;
+			}
+		}
 		int missing = entry.missing();
 		List<Text> tip = new ArrayList<>();
 		tip.add(Text.literal("\u00A7f" + entry.itemName + " \u00A78(" + entry.itemId + ")"));
@@ -260,16 +423,33 @@ public final class MaterialsDetailScreen extends UiScreen {
 		if (missing > 0) {
 			tip.add(Text.literal("\u00A77Falta: \u00A7f" + formatCount(missing) + " ítems \u00A78(" + formatVerbose(missing) + ")"));
 		} else {
-			tip.add(Text.literal("\u00A7f\u2713 Material completo"));
+			tip.add(Text.literal("\u00A7a\u2713 Material completo"));
 		}
-		if (entry.total >= 1728) {
-			tip.add(Text.literal("\u00A78SB = shulker (1.728) · SDC = cofre doble de shulkers (54 SB)"));
-		}
+		if (claimable(entry)) tip.add(Text.literal("\u00A78Shift+clic para marcarlo y reclamar varios a la vez"));
 		c.drawTooltip(textRenderer, tip, mx, my);
 	}
 
+	/** Texto del botón de la fila, o null si no lleva botón. */
+	private String buttonLabel(MaterialEntry e, String player) {
+		if (claimable(e)) return "Lo traigo";
+		if (claimed(e) && (player.equals(e.claimedBy) || isOp())) return "Soltar";
+		return null;
+	}
+
+	private String formatAmount(int n) {
+		if (n <= 0) return "0";
+		int stacks = n / 64, singles = n % 64;
+		if (unitShulkers && n >= 1728) {
+			int sb = n / 1728;
+			int st = (n % 1728) / 64;
+			return st == 0 ? sb + " SB" : sb + " SB " + st + " st";
+		}
+		if (stacks == 0) return String.valueOf(singles);
+		return singles == 0 ? stacks + " st" : stacks + " st " + singles;
+	}
+
 	private void renderMaterialsTab(DrawContext c, int mx, int my, float d) {
-		String player = MinecraftClient.getInstance().player != null ? MinecraftClient.getInstance().player.getName().getString() : "";
+		String player = player();
 		List<MaterialEntry> entries = filteredMaterials(player);
 		int lTop = matListTop();
 		int lBottom = listBottom();
@@ -278,23 +458,34 @@ public final class MaterialsDetailScreen extends UiScreen {
 		scroll += (targetScroll - scroll) * Math.min(1.0, d * 0.45 + 0.25);
 		scroll = Math.max(0, Math.min(scroll, maxScroll));
 
-		int colY = lTop - 18;
-		c.fill(panelX + 12, colY, panelX + panelW - 18, colY + 15, Theme428.CARD_ALT_BG);
-		c.drawText(textRenderer, "ÍTEM", panelX + 20, colY + 4, Theme428.TEXT_MUTED, false);
-		int colTotalX = panelX + (int) (panelW * 0.43);
-		int colMissingX = panelX + (int) (panelW * 0.58);
-		int colClaimX = panelX + (int) (panelW * 0.72);
-		c.drawText(textRenderer, "TOTAL", colTotalX, colY + 4, Theme428.TEXT_MUTED, false);
-		c.drawText(textRenderer, "FALTA", colMissingX, colY + 4, Theme428.TEXT_MUTED, false);
-		c.drawText(textRenderer, "CLAIM", colClaimX, colY + 4, Theme428.TEXT_MUTED, false);
+		int rowX = rowX(), rowW = rowW();
+		int colY = lTop - 16;
+		c.drawText(textRenderer, "ÍTEM", rowX + 28, colY + 3, Theme428.TEXT_MUTED, false);
+		c.drawText(textRenderer, "PROGRESO", progX(), colY + 3, Theme428.TEXT_MUTED, false);
+		c.drawText(textRenderer, "FALTA", missX(), colY + 3, Theme428.TEXT_MUTED, false);
+		c.drawText(textRenderer, "QUIÉN", whoX(), colY + 3, Theme428.TEXT_MUTED, false);
+
+		// Pie: total que falta y ayuda.
+		int footerTop = panelY + panelH - 36;
+		Theme428.drawFooter(c, panelX, footerTop, panelW, panelY + panelH);
+		long missingTotal = 0;
+		for (MaterialEntry e : entries()) missingTotal += Math.max(0, e.missing());
+		String foot;
+		if (flash != null && System.currentTimeMillis() < flashUntil) foot = flash;
+		else if (missingTotal == 0) foot = "\u2713 Material completo";
+		else foot = "Falta " + formatAmount((int) Math.min(Integer.MAX_VALUE, missingTotal)) + " · Shift+clic marca varios";
+		int footRight = copyBtn.visible ? copyBtn.getX() - 8 : panelX + panelW - 12;
+		c.drawText(textRenderer, Theme428.ellipsize(textRenderer, foot, footRight - panelX - 14), panelX + 14, panelY + panelH - 22, Theme428.TEXT_SECONDARY, false);
 
 		int viewH = lBottom - lTop;
-		int rowX = panelX + 12, rowW = panelW - 30;
 		if (entries.isEmpty()) {
-			c.drawCenteredTextWithShadow(textRenderer, "Sin resultados.", width / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
+			String msg = entries().isEmpty() ? "Este proyecto no tiene materiales." : matFilter == MatFilter.MINE && searchField.getText().isBlank()
+				? "No te has apuntado a traer nada." : "Sin resultados.";
+			c.drawCenteredTextWithShadow(textRenderer, msg, width / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
 			return;
 		}
 
+		int bx = btnX(), wx = whoX(), fx = missX(), px = progX();
 		c.enableScissor(panelX + 6, lTop, panelX + panelW - 10, lBottom);
 		for (int i = 0; i < entries.size(); i++) {
 			int rowY = lTop + i * MAT_STRIDE - (int) Math.round(scroll);
@@ -302,42 +493,94 @@ public final class MaterialsDetailScreen extends UiScreen {
 
 			MaterialEntry entry = entries.get(i);
 			int missing = entry.missing();
+			boolean done = missing <= 0;
 			int have = Math.min(entry.total, entry.placed + entry.available);
 			float ratio = entry.total <= 0 ? 1f : Math.min(1f, (float) have / (float) entry.total);
-			boolean mine = player.equals(entry.claimedBy);
-			boolean hover = my >= lTop && my < lBottom && mx >= rowX && mx < rowX + rowW && my >= rowY && my < rowY + MAT_ROW_H;
+			boolean sel = entry.itemId != null && selected.contains(entry.itemId);
+			boolean inList = my >= lTop && my < lBottom;
+			boolean hover = inList && mx >= rowX && mx < rowX + rowW && my >= rowY && my < rowY + MAT_ROW_H;
 
-			int bg = mine ? Theme428.CARD_SELECTED : (hover ? Theme428.CARD_HOVER : (i % 2 == 0 ? Theme428.CARD_BG : Theme428.CARD_ALT_BG));
-			int border = mine ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE;
+			int bg = sel ? Theme428.CARD_SELECTED : done ? Theme428.CARD_ALT_BG : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG;
+			int border = sel || hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE;
 			Theme428.drawCard(c, rowX, rowY, rowW, MAT_ROW_H, bg, border);
+			if (sel) c.fill(rowX, rowY, rowX + 2, rowY + MAT_ROW_H, Theme428.TEXT_PRIMARY);
 
-			Theme428.drawItemIcon(c, entry.itemId, rowX + 6, rowY + 7);
-			int nameMaxW = colTotalX - (rowX + 30);
-			c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, entry.itemName, nameMaxW), rowX + 28, rowY + 6, Theme428.TEXT_PRIMARY);
-			Theme428.drawProgressBar(c, rowX + 28, rowY + 20, Math.max(40, nameMaxW - 6), 4, ratio, Theme428.ACCENT_GOLD);
+			int ty = rowY + (MAT_ROW_H - 8) / 2;
+			Theme428.drawItemIcon(c, entry.itemId, rowX + 6, rowY + (MAT_ROW_H - 16) / 2);
+			c.drawText(textRenderer, Theme428.ellipsize(textRenderer, entry.itemName, px - 10 - (rowX + 28)), rowX + 28, ty,
+				done ? Theme428.TEXT_MUTED : Theme428.TEXT_PRIMARY, false);
 
-			c.drawText(textRenderer, formatStack(entry.total), colTotalX, rowY + 11, Theme428.TEXT_SECONDARY, false);
-			c.drawText(textRenderer, missing == 0 ? "\u2713 Listo" : formatStack(missing), colMissingX, rowY + 11,
-				missing == 0 ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+			Theme428.drawProgressBar(c, px, rowY + MAT_ROW_H / 2 - 2, 100, 4, ratio, done ? DONE_GREEN : AMBER);
+			c.drawText(textRenderer, done ? "\u2713 Listo" : formatAmount(missing), fx, ty, done ? DONE_GREEN : AMBER, false);
 
-			String claimed = (entry.claimedBy != null && !entry.claimedBy.isEmpty()) ? entry.claimedBy : "-";
-			c.drawText(textRenderer, Theme428.ellipsize(textRenderer, claimed, (rowX + rowW - 64) - colClaimX), colClaimX, rowY + 11,
-				mine ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+			if (claimed(entry)) {
+				PlayerListEntry online = client.getNetworkHandler() != null ? client.getNetworkHandler().getPlayerListEntry(entry.claimedBy) : null;
+				int nx = wx;
+				if (online != null) {
+					PlayerSkinDrawer.draw(c, online.getSkinTextures(), wx, rowY + (MAT_ROW_H - 10) / 2, 10);
+					nx += 14;
+				}
+				boolean me = player.equals(entry.claimedBy);
+				c.drawText(textRenderer, Theme428.ellipsize(textRenderer, me ? "Tú" : entry.claimedBy, wx + 96 - nx), nx, ty,
+					me ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+			} else {
+				c.drawText(textRenderer, "\u2014", wx, ty, Theme428.TEXT_MUTED, false);
+			}
 
-			int btnX = rowX + rowW - 58, btnY = rowY + 6, btnW = 52, btnH = 18;
-			boolean btnHover = my >= lTop && my < lBottom && mx >= btnX && mx < btnX + btnW && my >= btnY && my < btnY + btnH;
-			if (entry.claimedBy == null || entry.claimedBy.isEmpty()) {
-				Theme428.drawCard(c, btnX, btnY, btnW, btnH, btnHover ? 0xFF2E2E38 : 0xFF1D1D24, 0xFFD4D4DF);
-				c.drawTextWithShadow(textRenderer, "Claim", btnX + (btnW - textRenderer.getWidth("Claim")) / 2, btnY + 5, Theme428.TEXT_PRIMARY);
-			} else if (mine) {
-				Theme428.drawCard(c, btnX, btnY, btnW, btnH, btnHover ? 0xFF2B2B34 : 0xFF18181E, 0xFF8C8C9A);
-				c.drawTextWithShadow(textRenderer, "Soltar", btnX + (btnW - textRenderer.getWidth("Soltar")) / 2, btnY + 5, Theme428.TEXT_SECONDARY);
+			String label = buttonLabel(entry, player);
+			if (label != null) {
+				int by = rowY + (MAT_ROW_H - BTN_H) / 2;
+				boolean bh = inList && mx >= bx && mx < bx + BTN_W && my >= by && my < by + BTN_H;
+				boolean primary = label.equals("Lo traigo");
+				int bbg = primary ? (bh ? 0xFFFFFFFF : 0xFFE4E4EA) : (bh ? 0xFF2E2E38 : 0xFF1D1D24);
+				int bborder = primary ? 0xFFFFFFFF : (bh ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+				Theme428.drawCard(c, bx, by, BTN_W, BTN_H, bbg, bborder);
+				c.drawText(textRenderer, label, bx + (BTN_W - textRenderer.getWidth(label)) / 2, by + 4,
+					primary ? 0xFF101014 : Theme428.TEXT_PRIMARY, false);
 			}
 		}
 		c.disableScissor();
 
 		Theme428.drawScrollbar(c, panelX + panelW - 12, lTop, lBottom,
 			entries.size() * MAT_STRIDE - MAT_GAP, viewH, scroll, draggingScrollbar);
+	}
+
+	private void claim(MaterialEntry e, String player) {
+		ClientPlayNetworking.send(new MaterialsActionPayload(list.name, e.itemId, player, true));
+		e.claimedBy = player;
+	}
+
+	private void claimSelected() {
+		String player = player();
+		int n = 0;
+		for (MaterialEntry e : entries()) {
+			if (e.itemId != null && selected.contains(e.itemId) && claimable(e)) {
+				claim(e, player);
+				n++;
+			}
+		}
+		selected.clear();
+		showFlash(n == 1 ? "Te has apuntado a 1 ítem" : "Te has apuntado a " + n + " ítems");
+	}
+
+	private void copyMissing() {
+		List<MaterialEntry> missing = new ArrayList<>();
+		for (MaterialEntry e : entries()) if (e.missing() > 0) missing.add(e);
+		missing.sort(Comparator.comparing(MaterialEntry::missing, Comparator.reverseOrder()));
+		StringBuilder sb = new StringBuilder("Falta para ").append(list.name).append(":\n");
+		for (MaterialEntry e : missing) {
+			sb.append("- ").append(e.itemName).append(": ").append(formatAmount(e.missing()))
+				.append(" (").append(formatCount(e.missing())).append(")");
+			if (claimed(e)) sb.append(" · lo trae ").append(e.claimedBy);
+			sb.append('\n');
+		}
+		client.keyboard.setClipboard(sb.toString());
+		showFlash("Copiado: " + missing.size() + (missing.size() == 1 ? " ítem" : " ítems"));
+	}
+
+	private void showFlash(String text) {
+		flash = text;
+		flashUntil = System.currentTimeMillis() + 2500;
 	}
 
 	private void renderSubregionsTab(DrawContext c, int mx, int my, float d) {
@@ -356,7 +599,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 			return;
 		}
 
-		String player = MinecraftClient.getInstance().player != null ? MinecraftClient.getInstance().player.getName().getString() : "";
+		String player = player();
 		boolean isOp = client.player != null && client.player.hasPermissionLevel(2);
 		c.enableScissor(panelX + 6, lTop, panelX + panelW - 10, lBottom);
 		for (int i = 0; i < subs.size(); i++) {
@@ -428,13 +671,13 @@ public final class MaterialsDetailScreen extends UiScreen {
 		if (super.mouseClicked(mx, my, b)) return true;
 		if (b != 0) return false;
 
-		int lTop = activeTab == MainTab.MATERIALS ? matListTop() : subListTop();
+		int lTop = listTop();
 		int lBottom = listBottom();
 		int viewH = lBottom - lTop;
 		int rowX = panelX + 12, rowW = panelW - 30;
 
 		if (activeTab == MainTab.MATERIALS) {
-			String player = MinecraftClient.getInstance().player != null ? MinecraftClient.getInstance().player.getName().getString() : "";
+			String player = player();
 			List<MaterialEntry> entries = filteredMaterials(player);
 			int maxScroll = maxScrollPx(entries.size(), MAT_STRIDE, MAT_GAP, lTop);
 			if (maxScroll > 0 && mx >= panelX + panelW - 16 && mx <= panelX + panelW - 4 && my >= lTop && my <= lBottom) {
@@ -442,23 +685,24 @@ public final class MaterialsDetailScreen extends UiScreen {
 				updateScrollFromMouse(my, lTop, viewH, maxScroll, entries.size(), MAT_STRIDE, MAT_GAP);
 				return true;
 			}
-			if (my >= lTop && my < lBottom && mx >= rowX && mx < rowX + rowW) {
-				int relY = (int) (my - lTop + scroll);
-				int idx = relY / MAT_STRIDE;
-				if (idx >= 0 && idx < entries.size() && (relY % MAT_STRIDE) < MAT_ROW_H) {
-					int rowY = lTop + idx * MAT_STRIDE - (int) Math.round(scroll);
-					int btnX = rowX + rowW - 58, btnY = rowY + 6;
-					if (mx >= btnX && mx < btnX + 52 && my >= btnY && my < btnY + 18) {
-						MaterialEntry entry = entries.get(idx);
-						if (entry.claimedBy == null || entry.claimedBy.isEmpty()) {
-							ClientPlayNetworking.send(new MaterialsActionPayload(list.name, entry.itemId, player, true));
-							entry.claimedBy = player;
-						} else if (entry.claimedBy.equals(player)) {
-							ClientPlayNetworking.send(new MaterialsActionPayload(list.name, entry.itemId, player, false));
-							entry.claimedBy = null;
-						}
-						return true;
+			int idx = materialIndexAt(entries, mx, my);
+			if (idx >= 0) {
+				MaterialEntry entry = entries.get(idx);
+				if (hasShiftDown()) {
+					if (claimable(entry) && entry.itemId != null && !selected.remove(entry.itemId)) selected.add(entry.itemId);
+					return true;
+				}
+				int by = rowY(idx) + (MAT_ROW_H - BTN_H) / 2;
+				String label = buttonLabel(entry, player);
+				if (label != null && mx >= btnX() && mx < btnX() + BTN_W && my >= by && my < by + BTN_H) {
+					if (label.equals("Lo traigo")) {
+						claim(entry, player);
+						selected.remove(entry.itemId);
+					} else {
+						ClientPlayNetworking.send(new MaterialsActionPayload(list.name, entry.itemId, player, false));
+						entry.claimedBy = null;
 					}
+					return true;
 				}
 			}
 		} else {
@@ -484,7 +728,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 						return true;
 					}
 					if (mx >= claimBtnX && mx < claimBtnX + 56 && my >= btnY && my < btnY + 20) {
-						String player = MinecraftClient.getInstance().player != null ? MinecraftClient.getInstance().player.getName().getString() : "";
+						String player = player();
 						boolean isOp = client.player != null && client.player.hasPermissionLevel(2);
 						boolean hasClaimer = sub.claimedBy != null && !sub.claimedBy.isEmpty();
 						if (!hasClaimer) {
@@ -503,10 +747,10 @@ public final class MaterialsDetailScreen extends UiScreen {
 	@Override
 	public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
 		if (draggingScrollbar && button == 0) {
-			int lTop = activeTab == MainTab.MATERIALS ? matListTop() : subListTop();
+			int lTop = listTop();
 			int stride = activeTab == MainTab.MATERIALS ? MAT_STRIDE : SUB_STRIDE;
 			int gap = activeTab == MainTab.MATERIALS ? MAT_GAP : SUB_GAP;
-			String player = MinecraftClient.getInstance().player != null ? MinecraftClient.getInstance().player.getName().getString() : "";
+			String player = player();
 			int count = activeTab == MainTab.MATERIALS ? filteredMaterials(player).size() : filteredSubregions().size();
 			updateScrollFromMouse(my, lTop, listBottom() - lTop, maxScrollPx(count, stride, gap, lTop), count, stride, gap);
 			return true;
@@ -532,10 +776,10 @@ public final class MaterialsDetailScreen extends UiScreen {
 	@Override
 	public boolean mouseScrolled(double mx, double my, double h, double v) {
 		if (v != 0) {
-			int lTop = activeTab == MainTab.MATERIALS ? matListTop() : subListTop();
+			int lTop = listTop();
 			int stride = activeTab == MainTab.MATERIALS ? MAT_STRIDE : SUB_STRIDE;
 			int gap = activeTab == MainTab.MATERIALS ? MAT_GAP : SUB_GAP;
-			String player = MinecraftClient.getInstance().player != null ? MinecraftClient.getInstance().player.getName().getString() : "";
+			String player = player();
 			int count = activeTab == MainTab.MATERIALS ? filteredMaterials(player).size() : filteredSubregions().size();
 			int maxScroll = maxScrollPx(count, stride, gap, lTop);
 			targetScroll = Math.max(0, Math.min(maxScroll, targetScroll - v * 28));
@@ -547,14 +791,6 @@ public final class MaterialsDetailScreen extends UiScreen {
 	@Override
 	public void close() {
 		client.setScreen(parent);
-	}
-
-	private static String formatStack(int n) {
-		if (n >= 93312) return String.format(java.util.Locale.ROOT, "SDC %.2f", n / 93312.0);
-		if (n >= 1728) return String.format(java.util.Locale.ROOT, "SB %.2f", n / 1728.0);
-		int stacks = n / 64, singles = n % 64;
-		if (stacks > 0) return singles == 0 ? "64 x " + stacks : "64 x " + stacks + " + " + singles;
-		return String.valueOf(n);
 	}
 
 	private static String formatCount(int n) {
