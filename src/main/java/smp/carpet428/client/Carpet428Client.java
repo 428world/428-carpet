@@ -133,6 +133,11 @@ public final class Carpet428Client implements ClientModInitializer {
                 screen.acceptPlayerDetail(payload.uuid(), payload.json());
             }
         }));
+        ClientPlayNetworking.registerGlobalReceiver(smp.carpet428.network.FinderResultPayload.ID, (payload, context) -> context.client().execute(() -> {
+            if (context.client().currentScreen instanceof FinderScreen screen) {
+                screen.acceptResult(payload.json());
+            }
+        }));
         ClientPlayNetworking.registerGlobalReceiver(ProjectDownloadDataPayload.ID, (payload, context) -> context.client().execute(() ->
             LitematicaBridge.handleDownload(payload)
         ));

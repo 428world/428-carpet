@@ -123,7 +123,7 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | Perímetros | P1 | Hecho, falta probar en juego |
 | Mapa de exploración | P2 | Hecho, falta probar en juego |
 | Waypoints | P2 | Hecho, falta probar en juego |
-| Buscar | P2 | Pendiente |
+| Buscar | P2 | Hecho |
 | Acciones · paquetes | P2 | Pendiente |
 | Acciones · editor | P3 | Pendiente |
 | Inventarios (OP) | P3 | Pendiente |
@@ -289,6 +289,19 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 - Sin límite: hasta 12 por fila y las filas siguientes se apilan hacia arriba; las notas se colocan por encima. Si a la derecha de la barra caben menos de 4, las fichas pasan a una fila propia encima de ella.
 - Hover: tooltip propio (el de vanilla no se dibuja en el HUD) con nombre, dimensión, coordenadas, distancia si estás en la misma dimensión y «Clic: ir».
 - Clic en creativo o espectador: `/waypoints tp` y se cierra el dock. En survival las fichas solo informan (sin resaltado ni acción).
+
+### Buscar (`FinderScreen`)
+
+- **Fila del ítem:** cuadro con el icono del ítem escrito (id o nombre exacto en el idioma del cliente; «?» si no se reconoce), campo, **Buscar** (botón principal, blanco) y **Contar ⇧↵**. Enter busca, Shift+Enter cuenta.
+- **Autocompletado** con el registro de ítems del cliente: hasta 6 sugerencias con icono, id y nombre traducido (por id o por nombre, sin tildes). ↑/↓ eligen, Tab o clic completa, Enter completa si hay una elegida, Esc la cierra.
+- **EN:** «Cerca (20)», cada almacén escaneado y **Todos** (solo con dos o más almacenes). El lugar elegido se recuerda en la sesión. Sin almacenes, una línea explica que solo se busca a 20 bloques.
+- **Resultado en la pantalla**, ya no en el chat. Tarjeta con icono, nombre y total en **SB / stacks** (`3 SB 14 st (6.040)`, según el tamaño de stack del ítem). Debajo, «N contenedores en …» y la lista de cofres ordenada por distancia: tipo, coordenadas, cantidad (`27 st +5`) y metros, o la dimensión si estás en otra. Con «Todos», cada fila lleva el almacén. Rueda para desplazar; el servidor manda como mucho los 300 más cercanos.
+- **Contar** enseña solo la tarjeta del total. **Buscar** enseña además la lista.
+- **Marcar cofres** lanza las partículas y los cristales de `/find` (8 s), solo en los de tu dimensión. Antes, Buscar marcaba siempre; ahora es un botón aparte.
+- **Recientes:** chips con icono de las últimas 8 búsquedas de la sesión; clic busca otra vez.
+- **Cabecera:** «en main_storage · N contenedores revisados al buscar». No hay «escaneado hace…»: cada búsqueda vuelve a leer los cofres (como `/find`), así que el dato siempre es actual.
+- **Pie:** atajos y, para OP, `/finder scan <pos1> <pos2> <nombre>` · `/finder list`.
+- **Red:** `finder_query` (cliente → servidor: lugar, texto, marcar) y `finder_result` (JSON). Hacen el mismo cálculo que `/find` y `/count` en `FinderNetworking`; `__all__` recorre todos los almacenes. Si el servidor no tiene el paquete, la pantalla usa los comandos de antes y el resultado sale en el chat.
 
 ### Reglas (`CarpetRulesScreen`)
 
