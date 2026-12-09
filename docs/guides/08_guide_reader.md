@@ -11,10 +11,10 @@ Biblioteca interna de documentación dentro de Minecraft con soporte bilingüe (
 | Elemento | Valor |
 | --- | --- |
 | **Regla Carpet** | `commandGuide` (`false` por defecto) |
-| **Comando** | `/guide` — Abre el lector dentro del juego (cliente y servidor necesitan Aeternum Carpet). |
+| **Comando** | `/guide` — Abre el lector dentro del juego (cliente y servidor necesitan 428 Carpet). |
 | **Lectura** | Disponible para **todos los jugadores** cuando `commandGuide=true`. |
 | **Edición / Creación** | Solo **OPs** ven los botones `Editar` y `Refrescar`. |
-| **Ruta en el servidor** | `world/data/aeternum_guides/es/` y `world/data/aeternum_guides/en/` |
+| **Ruta en el servidor** | `world/data/carpet428_guides/es/` y `world/data/carpet428_guides/en/` |
 
 ---
 
@@ -28,7 +28,7 @@ Biblioteca interna de documentación dentro de Minecraft con soporte bilingüe (
 
 ## 3. Edición y Sintaxis de Formato (`MotdMarkup`)
 
-Los administradores pueden editar guías directamente en el juego o modificar los archivos de texto en `world/data/aeternum_guides/<lang>/` y pulsar **Refrescar**.
+Los administradores pueden editar guías directamente en el juego o modificar los archivos de texto en `world/data/carpet428_guides/<lang>/` y pulsar **Refrescar**.
 
 El formato utiliza tokens con barra invertida (`\`):
 - **Colores:** `\black`, `\dark_blue`, `\dark_green`, `\dark_aqua`, `\dark_red`, `\dark_purple`, `\gold`, `\gray`, `\dark_gray`, `\blue`, `\green`, `\aqua`, `\red`, `\light_purple`, `\yellow`, `\white`

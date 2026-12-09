@@ -1,0 +1,720 @@
+package smp.carpet428.compat.syncmatica;
+
+import ch.endte.syncmatica.Context;
+import ch.endte.syncmatica.Feature;
+import ch.endte.syncmatica.Syncmatica;
+import ch.endte.syncmatica.communication.CommunicationManager;
+import ch.endte.syncmatica.communication.ExchangeTarget;
+import ch.endte.syncmatica.communication.FeatureSet;
+import ch.endte.syncmatica.communication.ServerCommunicationManager;
+import ch.endte.syncmatica.data.ServerPlacement;
+import ch.endte.syncmatica.data.SyncmaticManager;
+import ch.endte.syncmatica.extended_core.PlayerIdentifier;
+import ch.endte.syncmatica.extended_core.SubRegionData;
+import ch.endte.syncmatica.extended_core.SubRegionPlacementModification;
+import ch.endte.syncmatica.network.PacketType;
+import ch.endte.syncmatica.util.SyncmaticaUtil;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.reflect.TypeToken;
+import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.PacketByteBuf;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.text.MutableText;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
+import net.minecraft.util.BlockMirror;
+import net.minecraft.util.BlockRotation;
+import net.minecraft.util.WorldSavePath;
+import net.minecraft.util.math.BlockPos;
+import smp.carpet428.Carpet428;
+import smp.carpet428.Settings428;
+import smp.carpet428.materials.MaterialList;
+import smp.carpet428.materials.MaterialsStore;
+import smp.carpet428.network.MaterialsNetworking;
+
+import java.io.ByteArrayInputStream;
+import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+
+/**
+ * Sincroniza en ambos sentidos los placements de Syncmatica con los Proyectos (/projects).
+ * <ul>
+ *   <li>Placement nuevo en Syncmatica → se crea un proyecto con el mismo .litematic y posición.</li>
+ *   <li>Proyecto con posición configurada → se comparte en Syncmatica.</li>
+ *   <li>Mover/rotar/espejar (y subregiones) en un lado se refleja en el otro.</li>
+ *   <li>Borrar en un lado borra en el otro. Resubir el .litematic de un proyecto lo recomparte.</li>
+ * </ul>
+ * Solo se carga si Syncmatica está instalado (ver {@link SyncmaticaCompat}).
+ */
+final class SyncmaticaBridge {
+	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+	private static final int STARTUP_DELAY_TICKS = 100;
+	private static final int INTERVAL_TICKS = 20;
+
+	private static final class Link {
+		String project;
+		UUID placement;
+		/** Firma (dimensión, posición, rotación, espejo, subregiones) en la que ambos lados coincidían. */
+		String sig = "";
+		long stampTime;
+		long stampSize;
+		transient boolean pending;
+
+		Link() {}
+
+		Link(String project, UUID placement) {
+			this.project = project;
+			this.placement = placement;
+		}
+	}
+
+	private static final Map<String, Link> byProject = new LinkedHashMap<>();
+	private static final Map<UUID, Link> byPlacement = new HashMap<>();
+	private static final Set<UUID> seenPlacements = new HashSet<>();
+	private static final Set<String> seenProjects = new HashSet<>();
+	private static final Set<UUID> failedPlacements = new HashSet<>();
+	private static final Set<String> failedProjects = new HashSet<>();
+	/** Placements de no-OP ya avisados en modo "op" (para no repetir el aviso). */
+	private static final Set<UUID> deniedPlacements = new HashSet<>();
+
+	private static Field broadcastTargetsField;
+	private static Path linksFile;
+	private static boolean active;
+	private static boolean reconciled;
+	private static boolean dirty;
+	private static boolean paused;
+	private static int ticks;
+
+	private SyncmaticaBridge() {}
+
+	// ==================== Ciclo de vida ====================
+
+	static void start(MinecraftServer server) {
+		clear();
+		linksFile = server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("carpet428_syncmatica_links.json");
+		loadLinks();
+		active = true;
+		Carpet428.LOGGER.info("[428] Puente Syncmatica <-> Proyectos activo ({} enlaces guardados)", byProject.size());
+	}
+
+	static void stop() {
+		if (active && dirty) saveLinks();
+		active = false;
+		clear();
+	}
+
+	private static void clear() {
+		byProject.clear();
+		byPlacement.clear();
+		seenPlacements.clear();
+		seenProjects.clear();
+		failedPlacements.clear();
+		failedProjects.clear();
+		deniedPlacements.clear();
+		SyncmaticaActors.clear();
+		paused = false;
+		reconciled = false;
+		dirty = false;
+		ticks = 0;
+	}
+
+	static void tick(MinecraftServer server) {
+		if (!active) return;
+		ticks++;
+		if (ticks < STARTUP_DELAY_TICKS || ticks % INTERVAL_TICKS != 0) return;
+
+		if (mode() == Mode.OFF) {
+			paused = true;
+			return;
+		}
+		if (paused) {
+			// Lo que pasó con la regla apagada se trata como un arranque: no se borra nada.
+			paused = false;
+			reconciled = false;
+			seenPlacements.clear();
+			seenProjects.clear();
+			deniedPlacements.clear();
+			SyncmaticaActors.clear();
+		}
+
+		Context ctx = Syncmatica.getContext(Syncmatica.SERVER_CONTEXT);
+		if (ctx == null || !ctx.isServer() || !ctx.isStarted()) return;
+		SyncmaticManager manager = ctx.getSyncmaticManager();
+		if (manager == null) return;
+
+		Map<UUID, ServerPlacement> placements = new LinkedHashMap<>();
+		for (ServerPlacement p : new ArrayList<>(manager.getAll())) placements.put(p.getId(), p);
+
+		if (!reconciled) {
+			reconcileAfterStartup(placements);
+			reconciled = true;
+		}
+
+		syncFromSyncmatica(server, ctx, placements);
+		syncFromProjects(server, ctx, placements);
+
+		if (dirty) saveLinks();
+	}
+
+	/**
+	 * Lo que cambió con el servidor apagado no se puede saber con certeza: se sueltan los enlaces rotos
+	 * (sin borrar nada) y el ciclo normal vuelve a emparejar o recompartir lo que haga falta.
+	 */
+	private static void reconcileAfterStartup(Map<UUID, ServerPlacement> placements) {
+		for (Link link : new ArrayList<>(byProject.values())) {
+			MaterialList list = MaterialsStore.get(link.project);
+			if (!placements.containsKey(link.placement) || list == null || !list.hasSchematic) {
+				unlink(link);
+			}
+		}
+	}
+
+	// ==================== Syncmatica → Proyectos ====================
+
+	private static void syncFromSyncmatica(MinecraftServer server, Context ctx, Map<UUID, ServerPlacement> placements) {
+		for (ServerPlacement p : placements.values()) {
+			UUID id = p.getId();
+			seenPlacements.add(id);
+			Link link = byPlacement.get(id);
+			try {
+				if (link == null) {
+					if (!failedPlacements.contains(id)) pullNewPlacement(server, ctx, p);
+				} else if (!link.pending) {
+					String sig = sigOf(p);
+					if (!sig.equals(link.sig)) applyPlacementToProject(server, ctx, link, p, sig);
+				}
+			} catch (Exception e) {
+				failedPlacements.add(id);
+				Carpet428.LOGGER.error("[428] Syncmatica → Proyectos: fallo con el placement '{}'", p.getName(), e);
+			}
+		}
+
+		// Placements que existían en esta sesión y ya no están: se borró en Syncmatica.
+		for (Link link : new ArrayList<>(byPlacement.values())) {
+			if (link.pending || placements.containsKey(link.placement) || !seenPlacements.contains(link.placement)) continue;
+			seenPlacements.remove(link.placement);
+			unlink(link);
+			GameProfile remover = SyncmaticaActors.takeRemover(link.placement);
+			if (MaterialsStore.get(link.project) == null) continue;
+			if (!allowed(server, remover)) {
+				// Modo "op": el proyecto se queda y en el siguiente ciclo se vuelve a compartir.
+				tell(server, remover, "Solo los OP pueden borrar proyectos desde Syncmatica: «" + link.project + "» se vuelve a compartir.");
+				Carpet428.LOGGER.info("[428] {} quitó '{}' de Syncmatica sin ser OP; se recomparte", nameOf(remover), link.project);
+				continue;
+			}
+			MaterialsStore.delete(link.project);
+			seenProjects.remove(link.project);
+			MaterialsNetworking.broadcastData(server);
+			announce(server, nameOf(remover) + " quitó «" + link.project + "» de Syncmatica → borrado de Proyectos");
+			Carpet428.LOGGER.info("[428] Proyecto '{}' borrado porque {} lo quitó de Syncmatica", link.project, nameOf(remover));
+		}
+	}
+
+	private static void pullNewPlacement(MinecraftServer server, Context ctx, ServerPlacement p) throws Exception {
+		if (deniedPlacements.contains(p.getId())) return;
+		if (!ctx.getFileStorage().getLocalState(p).isLocalFileReady()) return; // aún subiéndose
+		GameProfile owner = profileOf(p.getOwner());
+		if (!allowed(server, owner)) {
+			deniedPlacements.add(p.getId());
+			tell(server, owner, "«" + p.getName() + "» está en Syncmatica, pero solo los OP pueden añadir planos a Proyectos.");
+			return;
+		}
+		Path file = ctx.getFileStorage().getLocalLitematic(p);
+		if (file == null || !Files.isRegularFile(file)) return;
+
+		String base = sanitizeName(p.getName());
+		if (base.isEmpty()) base = "syncmatica";
+
+		// ¿Ya existe un proyecto con ese nombre y exactamente el mismo archivo? Se enlazan sin duplicar.
+		MaterialList existing = MaterialsStore.get(base);
+		if (existing != null && existing.hasSchematic && !byProject.containsKey(base)) {
+			byte[] projectBytes = MaterialsStore.readSchematicBytes(base);
+			if (projectBytes != null && checksum(projectBytes).equals(p.getHash())) {
+				Link link = new Link(base, p.getId());
+				// Firma del proyecto: en el siguiente ciclo manda la posición de Syncmatica.
+				link.sig = sigOf(existing.placement);
+				recordStamp(link);
+				putLink(link);
+				announce(server, "«" + p.getName() + "» de Syncmatica enlazado con el proyecto «" + base + "»");
+				Carpet428.LOGGER.info("[428] Placement de Syncmatica '{}' enlazado con el proyecto existente '{}'", p.getName(), base);
+				return;
+			}
+		}
+
+		String name = uniqueProjectName(base);
+		byte[] bytes = Files.readAllBytes(file);
+		MaterialList.PlacementInfo info = toPlacementInfo(p, null);
+
+		Link link = new Link(name, p.getId());
+		link.pending = true;
+		link.sig = sigOf(p);
+		putLink(link);
+
+		UUID id = p.getId();
+		String ownerName = nameOf(owner);
+		MaterialsStore.uploadProjectAsync(name, bytes, ownerName, info,
+			ok -> {
+				link.pending = false;
+				dirty = true;
+				announce(server, ownerName + " compartió «" + p.getName() + "» en Syncmatica → añadido a Proyectos como «" + ok + "»");
+				Carpet428.LOGGER.info("[428] Proyecto '{}' creado desde Syncmatica ('{}')", ok, p.getName());
+			},
+			err -> {
+				unlink(link);
+				failedPlacements.add(id);
+				Carpet428.LOGGER.warn("[428] No se pudo crear el proyecto desde Syncmatica '{}': {}", p.getName(), err);
+			});
+	}
+
+	private static void applyPlacementToProject(MinecraftServer server, Context ctx, Link link, ServerPlacement p, String sig) throws Exception {
+		MaterialList list = MaterialsStore.get(link.project);
+		if (list == null) return;
+		GameProfile modifier = profileOf(p.getLastModifiedBy());
+		if (!allowed(server, modifier) && isConfigured(list.placement)) {
+			// Modo "op": manda la posición del proyecto; se deshace el cambio en Syncmatica.
+			applyProjectToPlacement(ctx, p, list.placement);
+			link.sig = sigOf(list.placement);
+			dirty = true;
+			tell(server, modifier, "Solo los OP pueden mover proyectos desde Syncmatica: «" + link.project + "» vuelve a su sitio.");
+			return;
+		}
+		MaterialList.PlacementInfo info = toPlacementInfo(p, list.placement);
+		if (MaterialsStore.updatePlacement(link.project, info)) {
+			link.sig = sig;
+			dirty = true;
+			announce(server, nameOf(modifier) + " movió «" + link.project + "» en Syncmatica → Proyectos actualizado");
+		}
+	}
+
+	// ==================== Proyectos → Syncmatica ====================
+
+	private static void syncFromProjects(MinecraftServer server, Context ctx, Map<UUID, ServerPlacement> placements) {
+		Set<String> present = new HashSet<>();
+		for (MaterialList list : new ArrayList<>(MaterialsStore.all())) {
+			if (list == null || list.name == null || !list.hasSchematic) continue;
+			String name = list.name;
+			present.add(name);
+			seenProjects.add(name);
+			Link link = byProject.get(name);
+			try {
+				if (link == null) {
+					if (isConfigured(list.placement) && !failedProjects.contains(name)) pushNewProject(server, ctx, list);
+					continue;
+				}
+				if (link.pending) continue;
+				ServerPlacement sp = placements.get(link.placement);
+				if (sp == null) continue;
+
+				if (link.stampTime == 0) {
+					recordStamp(link);
+				} else if (schematicChanged(link)) {
+					// El .litematic del proyecto se ha resubido: Syncmatica no permite cambiar el archivo de un
+					// placement, así que se quita el viejo y se comparte uno nuevo.
+					removeFromSyncmatica(ctx, sp);
+					seenPlacements.remove(link.placement);
+					unlink(link);
+					if (isConfigured(list.placement)) pushNewProject(server, ctx, list);
+					continue;
+				}
+
+				if (!isConfigured(list.placement)) continue;
+				String sig = sigOf(list.placement);
+				if (!sig.equals(link.sig)) {
+					applyProjectToPlacement(ctx, sp, list.placement);
+					link.sig = sig;
+					dirty = true;
+					announce(server, "Proyecto «" + name + "» movido → Syncmatica actualizado");
+				}
+			} catch (Exception e) {
+				failedProjects.add(name);
+				Carpet428.LOGGER.error("[428] Proyectos → Syncmatica: fallo con el proyecto '{}'", name, e);
+			}
+		}
+
+		// Proyectos que existían en esta sesión y ya no están: se borró desde /projects.
+		for (Link link : new ArrayList<>(byProject.values())) {
+			if (link.pending || present.contains(link.project) || !seenProjects.contains(link.project)) continue;
+			seenProjects.remove(link.project);
+			unlink(link);
+			ServerPlacement sp = placements.get(link.placement);
+			if (sp != null) {
+				try {
+					removeFromSyncmatica(ctx, sp);
+					seenPlacements.remove(link.placement);
+					announce(server, "Proyecto «" + link.project + "» borrado → quitado de Syncmatica");
+					Carpet428.LOGGER.info("[428] Placement '{}' quitado de Syncmatica porque se borró el proyecto", sp.getName());
+				} catch (Exception e) {
+					Carpet428.LOGGER.error("[428] No se pudo quitar '{}' de Syncmatica", sp.getName(), e);
+				}
+			}
+		}
+	}
+
+	private static void pushNewProject(MinecraftServer server, Context ctx, MaterialList list) throws Exception {
+		byte[] bytes = MaterialsStore.readSchematicBytes(list.name);
+		if (bytes == null) {
+			failedProjects.add(list.name);
+			return;
+		}
+		UUID hash = checksum(bytes);
+		Path folder = ctx.getLitematicFolder();
+		Files.createDirectories(folder);
+		Path target = folder.resolve(hash + ".litematic");
+		if (!Files.isRegularFile(target)) Files.write(target, bytes);
+
+		PlayerIdentifier owner = ownerFor(server, ctx, list.uploadedBy);
+		ServerPlacement sp = new ServerPlacement(UUID.randomUUID(), list.name + ".litematic", list.name, hash, owner);
+		sp.setLastModifiedBy(owner);
+		applyPosition(sp, list.placement);
+
+		Link link = new Link(list.name, sp.getId());
+		link.sig = sigOf(list.placement);
+		recordStamp(link);
+		putLink(link);
+		seenPlacements.add(sp.getId());
+
+		CommunicationManager com = ctx.getCommunicationManager();
+		if (com instanceof ServerCommunicationManager scm) {
+			// Con un UUID nuevo nunca se usa el ExchangeTarget (solo sirve para cancelar duplicados).
+			scm.addPlacement(null, sp);
+		} else {
+			ctx.getSyncmaticManager().addPlacement(sp);
+		}
+		announce(server, "Proyecto «" + list.name + "» compartido en Syncmatica");
+		Carpet428.LOGGER.info("[428] Proyecto '{}' compartido en Syncmatica", list.name);
+	}
+
+	private static void applyProjectToPlacement(Context ctx, ServerPlacement sp, MaterialList.PlacementInfo info) throws Exception {
+		applyPosition(sp, info);
+		ctx.getSyncmaticManager().updateServerPlacement(sp);
+		broadcastModify(ctx, sp);
+	}
+
+	private static void removeFromSyncmatica(Context ctx, ServerPlacement sp) throws Exception {
+		ctx.getSyncmaticManager().removePlacement(sp);
+		for (ExchangeTarget target : broadcastTargets(ctx)) {
+			sendRemove(ctx, target, sp.getId());
+		}
+	}
+
+	// ==================== Red de Syncmatica ====================
+
+	/** Igual que hace Syncmatica tras un "modify" de un jugador: avisa a todos los clientes. */
+	private static void broadcastModify(Context ctx, ServerPlacement sp) throws Exception {
+		CommunicationManager com = ctx.getCommunicationManager();
+		PlayerIdentifier modifier = sp.getLastModifiedBy() != null ? sp.getLastModifiedBy()
+			: sp.getOwner() != null ? sp.getOwner() : PlayerIdentifier.MISSING_PLAYER;
+		for (ExchangeTarget target : broadcastTargets(ctx)) {
+			FeatureSet features = target.getFeatureSet();
+			if (features != null && features.hasFeature(Feature.MODIFY)) {
+				PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+				buf.writeUuid(sp.getId());
+				com.putPositionData(sp, buf, target);
+				if (features.hasFeature(Feature.CORE_EX)) {
+					buf.writeUuid(modifier.uuid);
+					buf.writeString(modifier.getName());
+				}
+				target.sendPacket(PacketType.MODIFY, buf, ctx);
+			} else {
+				sendRemove(ctx, target, sp.getId());
+				PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+				com.putMetaData(sp, buf, target);
+				target.sendPacket(PacketType.REGISTER_METADATA, buf, ctx);
+			}
+		}
+	}
+
+	private static void sendRemove(Context ctx, ExchangeTarget target, UUID id) {
+		PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+		buf.writeUuid(id);
+		target.sendPacket(PacketType.REMOVE_SYNCMATIC, buf, ctx);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static List<ExchangeTarget> broadcastTargets(Context ctx) throws Exception {
+		if (broadcastTargetsField == null) {
+			Field f = CommunicationManager.class.getDeclaredField("broadcastTargets");
+			f.setAccessible(true);
+			broadcastTargetsField = f;
+		}
+		Object raw = broadcastTargetsField.get(ctx.getCommunicationManager());
+		return raw instanceof Collection<?> c ? new ArrayList<>((Collection<ExchangeTarget>) c) : List.of();
+	}
+
+	private static PlayerIdentifier ownerFor(MinecraftServer server, Context ctx, String playerName) {
+		if (playerName != null && !playerName.isBlank()) {
+			ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerName);
+			if (player != null) return ctx.getPlayerIdentifierProvider().createOrGet(player.getGameProfile());
+		}
+		return PlayerIdentifier.MISSING_PLAYER;
+	}
+
+	// ==================== Permisos y avisos ====================
+
+	private enum Mode { OFF, OP, ALL }
+
+	private static Mode mode() {
+		String v = Settings428.syncmaticaSync;
+		if ("all".equalsIgnoreCase(v)) return Mode.ALL;
+		if ("op".equalsIgnoreCase(v)) return Mode.OP;
+		return Mode.OFF;
+	}
+
+	/** En modo "all" todo vale; en modo "op" solo si el jugador es OP (conectado o no). */
+	private static boolean allowed(MinecraftServer server, GameProfile actor) {
+		if (mode() == Mode.ALL) return true;
+		if (actor == null || actor.getId() == null) return false;
+		ServerPlayerEntity online = server.getPlayerManager().getPlayer(actor.getId());
+		if (online != null) return online.hasPermissionLevel(2);
+		return server.getPlayerManager().isOperator(actor);
+	}
+
+	private static GameProfile profileOf(PlayerIdentifier id) {
+		if (id == null || id == PlayerIdentifier.MISSING_PLAYER || id.uuid == null) return null;
+		return new GameProfile(id.uuid, id.getName());
+	}
+
+	private static String nameOf(GameProfile profile) {
+		return profile != null && profile.getName() != null && !profile.getName().isBlank() ? profile.getName() : "Alguien";
+	}
+
+	private static MutableText prefix() {
+		return Text.literal("[428] ").formatted(Formatting.GOLD);
+	}
+
+	/** Aviso para todos los jugadores conectados. */
+	private static void announce(MinecraftServer server, String message) {
+		server.getPlayerManager().broadcast(prefix().append(Text.literal(message).formatted(Formatting.GRAY)), false);
+	}
+
+	/** Aviso solo para un jugador, si está conectado. */
+	private static void tell(MinecraftServer server, GameProfile who, String message) {
+		if (who == null || who.getId() == null) return;
+		ServerPlayerEntity player = server.getPlayerManager().getPlayer(who.getId());
+		if (player != null) player.sendMessage(prefix().append(Text.literal(message).formatted(Formatting.YELLOW)), false);
+	}
+
+	// ==================== Conversión de posiciones ====================
+
+	private record Sub(String name, boolean enabled, int x, int y, int z, String rotation, String mirror) {}
+
+	private static boolean isConfigured(MaterialList.PlacementInfo info) {
+		return info != null && info.configured;
+	}
+
+	private static String sigOf(ServerPlacement p) {
+		BlockPos pos = p.getPosition();
+		List<Sub> subs = new ArrayList<>();
+		SubRegionData data = p.getSubRegionData();
+		if (data != null && data.getModificationData() != null) {
+			for (SubRegionPlacementModification m : data.getModificationData().values()) {
+				subs.add(new Sub(m.name, true, m.position.getX(), m.position.getY(), m.position.getZ(),
+					m.rotation.name(), m.mirror.name()));
+			}
+		}
+		return sig(p.getDimension(), pos.getX(), pos.getY(), pos.getZ(), p.getRotation().name(), p.getMirror().name(), subs);
+	}
+
+	private static String sigOf(MaterialList.PlacementInfo info) {
+		if (info == null) return "";
+		return sig(info.dimension, info.x, info.y, info.z, info.rotation, info.mirror, parseSubs(info.subregionsJson));
+	}
+
+	private static String sig(String dim, int x, int y, int z, String rot, String mir, List<Sub> subs) {
+		StringBuilder sb = new StringBuilder();
+		sb.append(dim).append('|').append(x).append(',').append(y).append(',').append(z)
+			.append('|').append(rot).append('|').append(mir);
+		Map<String, Sub> sorted = new TreeMap<>();
+		for (Sub s : subs) sorted.put(s.name(), s);
+		for (Sub s : sorted.values()) {
+			sb.append('|').append(s.name()).append(':').append(s.x()).append(',').append(s.y()).append(',').append(s.z())
+				.append(',').append(s.rotation()).append(',').append(s.mirror());
+		}
+		return sb.toString();
+	}
+
+	private static MaterialList.PlacementInfo toPlacementInfo(ServerPlacement p, MaterialList.PlacementInfo previous) {
+		Map<String, Boolean> enabled = new HashMap<>();
+		if (previous != null) {
+			for (Sub s : parseSubs(previous.subregionsJson)) enabled.put(s.name(), s.enabled());
+		}
+		JsonArray subs = new JsonArray();
+		SubRegionData data = p.getSubRegionData();
+		if (data != null && data.getModificationData() != null) {
+			List<SubRegionPlacementModification> mods = new ArrayList<>(data.getModificationData().values());
+			mods.sort(Comparator.comparing(m -> m.name));
+			for (SubRegionPlacementModification m : mods) {
+				JsonObject o = new JsonObject();
+				o.addProperty("name", m.name);
+				o.addProperty("enabled", enabled.getOrDefault(m.name, true));
+				o.addProperty("x", m.position.getX());
+				o.addProperty("y", m.position.getY());
+				o.addProperty("z", m.position.getZ());
+				o.addProperty("rotation", m.rotation.name());
+				o.addProperty("mirror", m.mirror.name());
+				subs.add(o);
+			}
+		}
+		BlockPos pos = p.getPosition();
+		return new MaterialList.PlacementInfo(p.getDimension(), pos.getX(), pos.getY(), pos.getZ(),
+			p.getRotation().name(), p.getMirror().name(), subs.toString());
+	}
+
+	private static void applyPosition(ServerPlacement sp, MaterialList.PlacementInfo info) {
+		sp.move(info.dimension, new BlockPos(info.x, info.y, info.z), rotation(info.rotation), mirror(info.mirror));
+		SubRegionData data = sp.getSubRegionData();
+		data.reset();
+		for (Sub s : parseSubs(info.subregionsJson)) {
+			data.modify(s.name(), new BlockPos(s.x(), s.y(), s.z()), rotation(s.rotation()), mirror(s.mirror()));
+		}
+	}
+
+	private static List<Sub> parseSubs(String json) {
+		List<Sub> out = new ArrayList<>();
+		if (json == null || json.isBlank()) return out;
+		try {
+			JsonElement root = JsonParser.parseString(json);
+			if (!root.isJsonArray()) return out;
+			for (JsonElement e : root.getAsJsonArray()) {
+				if (!e.isJsonObject()) continue;
+				JsonObject o = e.getAsJsonObject();
+				if (!o.has("name")) continue;
+				out.add(new Sub(
+					o.get("name").getAsString(),
+					!o.has("enabled") || o.get("enabled").getAsBoolean(),
+					o.has("x") ? o.get("x").getAsInt() : 0,
+					o.has("y") ? o.get("y").getAsInt() : 0,
+					o.has("z") ? o.get("z").getAsInt() : 0,
+					o.has("rotation") ? o.get("rotation").getAsString() : "NONE",
+					o.has("mirror") ? o.get("mirror").getAsString() : "NONE"));
+			}
+		} catch (Exception e) {
+			Carpet428.LOGGER.warn("[428] subregionsJson inválido: {}", json);
+		}
+		return out;
+	}
+
+	private static BlockRotation rotation(String name) {
+		try {
+			return BlockRotation.valueOf(name);
+		} catch (Exception e) {
+			return BlockRotation.NONE;
+		}
+	}
+
+	private static BlockMirror mirror(String name) {
+		try {
+			return BlockMirror.valueOf(name);
+		} catch (Exception e) {
+			return BlockMirror.NONE;
+		}
+	}
+
+	// ==================== Utilidades ====================
+
+	private static UUID checksum(byte[] bytes) throws Exception {
+		return SyncmaticaUtil.createChecksum(new ByteArrayInputStream(bytes));
+	}
+
+	/** Mismo saneado que usa MaterialsStore para los nombres de proyecto. */
+	private static String sanitizeName(String raw) {
+		if (raw == null) return "";
+		String s = raw.trim().replaceAll("(?i)\\.litematic$", "");
+		return s.replaceAll("[^a-zA-Z0-9_-]", "_").replaceAll("^_+|_+$", "");
+	}
+
+	private static String uniqueProjectName(String base) {
+		String name = base;
+		int i = 2;
+		while (MaterialsStore.get(name) != null || byProject.containsKey(name)) {
+			name = base + "_" + i++;
+		}
+		return name;
+	}
+
+	private static void recordStamp(Link link) {
+		Path p = MaterialsStore.schematicPath(link.project);
+		if (p == null) return;
+		try {
+			BasicFileAttributes a = Files.readAttributes(p, BasicFileAttributes.class);
+			link.stampTime = a.lastModifiedTime().toMillis();
+			link.stampSize = a.size();
+			dirty = true;
+		} catch (Exception ignored) {
+		}
+	}
+
+	private static boolean schematicChanged(Link link) {
+		Path p = MaterialsStore.schematicPath(link.project);
+		if (p == null) return false;
+		try {
+			BasicFileAttributes a = Files.readAttributes(p, BasicFileAttributes.class);
+			return a.lastModifiedTime().toMillis() != link.stampTime || a.size() != link.stampSize;
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private static void putLink(Link link) {
+		byProject.put(link.project, link);
+		byPlacement.put(link.placement, link);
+		dirty = true;
+	}
+
+	private static void unlink(Link link) {
+		byProject.remove(link.project, link);
+		byPlacement.remove(link.placement, link);
+		dirty = true;
+	}
+
+	// ==================== Persistencia ====================
+
+	private static void loadLinks() {
+		if (linksFile == null || !Files.isRegularFile(linksFile)) return;
+		try {
+			List<Link> list = GSON.fromJson(Files.readString(linksFile), new TypeToken<List<Link>>() {}.getType());
+			if (list == null) return;
+			for (Link l : list) {
+				if (l == null || l.project == null || l.placement == null) continue;
+				if (l.sig == null) l.sig = "";
+				byProject.put(l.project, l);
+				byPlacement.put(l.placement, l);
+			}
+		} catch (Exception e) {
+			Carpet428.LOGGER.error("[428] No se pudo leer {}", linksFile, e);
+		}
+	}
+
+	private static void saveLinks() {
+		if (linksFile == null) return;
+		dirty = false;
+		List<Link> list = new ArrayList<>();
+		for (Link l : byProject.values()) if (!l.pending) list.add(l);
+		try {
+			Files.createDirectories(linksFile.getParent());
+			Files.writeString(linksFile, GSON.toJson(list));
+		} catch (Exception e) {
+			Carpet428.LOGGER.error("[428] No se pudo guardar {}", linksFile, e);
+		}
+	}
+}

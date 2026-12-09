@@ -1,0 +1,3 @@
+package smp.carpet428.network;
+import net.minecraft.network.RegistryByteBuf;import net.minecraft.network.codec.PacketCodec;import net.minecraft.network.packet.CustomPayload;import smp.carpet428.Carpet428;
+public record GuideDataPayload(String json,boolean open,boolean canEdit,String lang) implements CustomPayload{public static final Id<GuideDataPayload>ID=new Id<>(Carpet428.id("guide_data"));public static final PacketCodec<RegistryByteBuf,GuideDataPayload>CODEC=PacketCodec.of((p,b)->{b.writeString(p.json,1_000_000);b.writeBoolean(p.open);b.writeBoolean(p.canEdit);b.writeString(p.lang,8);},b->new GuideDataPayload(b.readString(1_000_000),b.readBoolean(),b.readBoolean(),b.readString(8)));@Override public Id<? extends CustomPayload>getId(){return ID;}}

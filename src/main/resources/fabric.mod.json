@@ -1,32 +1,35 @@
 {
 	"schemaVersion": 1,
-	"id": "aeternum-carpet",
+	"id": "carpet428",
 	"version": "${version}",
-	"name": "Aeternum carpet",
-	"description": "This is an example description! Tell everyone what your mod is about!",
+	"name": "428 Carpet",
+	"description": "Extensión de Fabric Carpet para el servidor 428: utilidades técnicas, perímetros, proyectos con .litematic y materiales, finder y herramientas de bots. Fork de AeternumCarpet (mjpr-3435).",
 	"authors": [
-		"Me!"
+		"Ronambulo"
+	],
+	"contributors": [
+		"mjpr-3435 (AeternumCarpet original)"
 	],
 	"contact": {
-		"homepage": "https://fabricmc.net/",
-		"sources": "https://github.com/FabricMC/fabric-example-mod"
+		"homepage": "https://github.com/Ronambulo/428Carpet",
+		"sources": "https://github.com/Ronambulo/428Carpet"
 	},
 	"license": "CC0-1.0",
-	"icon": "assets/aeternum-carpet/icon.png",
+	"icon": "assets/carpet428/icon.png",
 	"environment": "*",
 	"entrypoints": {
 		"main": [
-			"smp.aeternum.carpet.AeternumCarpet"
+			"smp.carpet428.Carpet428"
 		],
 		"client": [
-			"smp.aeternum.carpet.client.AeternumCarpetClient"
+			"smp.carpet428.client.Carpet428Client"
 		],
 		"carpet": [
-			"smp.aeternum.carpet.AeternumCarpetExtension"
+			"smp.carpet428.Carpet428Extension"
 		]
 	},
 	"mixins": [
-		"aeternum-carpet.mixins.json"
+		"carpet428.mixins.json"
 	],
 	"depends": {
 		"fabricloader": ">=0.19.2",

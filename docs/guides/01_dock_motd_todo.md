@@ -1,6 +1,6 @@
 # Dock Rápido, Banner MOTD y Notas To-Do
 
-El sistema de **Dock Rápido** centraliza los accesos a las interfaces de Aeternum Carpet, cambios rápidos de dimensión, modos personales y notas sobre la hotbar, sin escribir comandos.
+El sistema de **Dock Rápido** centraliza los accesos a las interfaces de 428 Carpet, cambios rápidos de dimensión, modos personales y notas sobre la hotbar, sin escribir comandos.
 
 ![Dock Rápido, MOTD y Notas](../images/13_dock_and_motd.png)
 
@@ -8,12 +8,12 @@ El sistema de **Dock Rápido** centraliza los accesos a las interfaces de Aetern
 
 ## 1. Requisitos y Reglas Configurables
 
-Todas estas reglas pertenecen a la categoría `AETERNUM` y se configuran con `/carpet <regla> <valor>` o desde `/rules`:
+Todas estas reglas pertenecen a la categoría `CARPET428` y se configuran con `/carpet <regla> <valor>` o desde `/rules`:
 
 | Regla | Default | Valores | Qué habilita |
 | --- | --- | --- | --- |
-| `quickDock` | `false` | `true`, `false` | Activa la barra rápida sobre la hotbar al mantener la tecla **Aeternum Dock**. |
-| `joinMotd` | `false` | `true`, `false` | Muestra el banner MOTD de Aeternum Network al entrar al servidor (5 segundos) y dentro del Dock. |
+| `quickDock` | `false` | `true`, `false` | Activa la barra rápida sobre la hotbar al mantener la tecla **428 Dock**. |
+| `joinMotd` | `false` | `true`, `false` | Muestra el banner MOTD de 428 al entrar al servidor (5 segundos) y dentro del Dock. |
 | `todoList` | `false` | `true`, `false` | Habilita las notas personales **To-Do** en el Dock y su modo pineado en pantalla. |
 | `cameraMode` | `"off"` | `"off"`, `"on"`, `"restrictive"` | Muestra el botón rápido de `/cs` en el Dock si es distinto de `"off"`. |
 | `carefulBreak` | `false` | `true`, `false` | Muestra el botón rápido de `/carefulbreak` en el Dock. |
@@ -26,8 +26,8 @@ Todas estas reglas pertenecen a la categoría `AETERNUM` y se configuran con `/c
 
 ## 2. Controles y Tecla Configurable
 
-- **Tecla por defecto:** `Left Alt` (`key.aeternum_carpet.quick_dock`).
-- **Cómo cambiarla:** Ve a **Opciones → Controles → Asignación de teclas → categoría `Aeternum Carpet`** y reasigna la tecla del Dock.
+- **Tecla por defecto:** `Left Alt` (`key.carpet428.quick_dock`).
+- **Cómo cambiarla:** Ve a **Opciones → Controles → Asignación de teclas → categoría `428 Carpet`** y reasigna la tecla del Dock.
 - **Funcionamiento:** El Dock es **por pulsación sostenida** (*hold-to-open*). Mientras mantienes `Alt`, el cursor se desbloquea para hacer clic en cualquier botón; al soltar `Alt`, el Dock se cierra automáticamente.
 
 ---
@@ -36,7 +36,7 @@ Todas estas reglas pertenecen a la categoría `AETERNUM` y se configuran con `/c
 
 1. **Banner MOTD (`joinMotd`)**
    - Aparece automáticamente durante **5 segundos** al conectarte al servidor y permanece accesible dentro del Dock.
-   - Muestra el logo de Aeternum, tiempo activo y la lista de tareas globales del servidor.
+   - Muestra el logo de 428, tiempo activo y la lista de tareas globales del servidor.
    - Botón **Tareas** (OPs): abre el editor `Tareas del MOTD` para agregar, reordenar (`▲` / `▼`), eliminar y dar formato a las tareas.
    - Botones de red/servidor (`SMP`, `CMP`, `MMP`, `PMP`) cuando estén configurados.
 2. **Accesos a Interfaces**
@@ -48,7 +48,7 @@ Todas estas reglas pertenecen a la categoría `AETERNUM` y se configuran con `/c
    - **CarefulBreak:** Alterna el modo de recolección directa al inventario (`off` / `sneak` / `always`).
 4. **Notas Personales (`todoList`)**
    - Botón **Notas** en la esquina inferior derecha del Dock para desplegar/colapsar tu lista personal o crear una nota rápida (`+ Nota`).
-   - Puedes **pinear** la lista para que permanezca visible en pantalla aunque cierres el Dock (la preferencia de colapsado/pineado se guarda en `config/aeternum-carpet/hud.json` en tu cliente).
+   - Puedes **pinear** la lista para que permanezca visible en pantalla aunque cierres el Dock (la preferencia de colapsado/pineado se guarda en `config/carpet428/hud.json` en tu cliente).
 
 ---
 
