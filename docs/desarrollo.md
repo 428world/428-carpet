@@ -119,7 +119,7 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | Guías | P2 | Hecho, falta probar en juego |
 | Proyectos | P1 | Hecho, falta probar en juego |
 | Detalle de proyecto · Materiales | P1 | Hecho, falta probar en juego |
-| Detalle de proyecto · Subregiones | P2 | Pendiente |
+| Detalle de proyecto · Subregiones | P2 | Hecho, falta probar en juego |
 | Perímetros | P1 | Pendiente |
 | Mapa de exploración | P2 | Pendiente |
 | Waypoints | P2 | Pendiente |
@@ -202,7 +202,7 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
   - Resumen «98% material · faltan 2 de 41 ítems».
   - Litematica y las pestañas Subregiones / Materiales siguen arriba a la derecha.
 - **Filtros con contador:** Todos / Faltan / Míos / Listos, más «Ver en stacks / Ver en SB». La unidad se recuerda mientras dura la partida.
-  - La pestaña Subregiones también lleva contadores y su resumen («N subregiones · X en obra · Y listas»). El resto de esa pestaña se rediseña aparte.
+  - La pestaña Subregiones también lleva contadores y su resumen («N subregiones · X en obra · Y listas»). El resto de esa pestaña está en su propio apartado.
 - **Columnas Progreso / Falta / Quién:**
   - La barra va en ámbar si falta material y en verde si está listo.
   - La cantidad sale como «1 SB 22 st» o «86 st 12».
@@ -216,6 +216,23 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
   - Total que falta.
   - «Copiar lo que falta» copia la lista al portapapeles; es lo que la propuesta llamaba «Exportar lista».
 - **Fuera:** la columna TOTAL desaparece. El total exacto sigue en la ayuda emergente de cada fila.
+
+### Detalle de proyecto · Subregiones (`MaterialsDetailScreen`)
+
+- **Dos vistas:**
+  - **Cuadrícula:** sale por defecto con 16 o más subregiones. Hasta 15 columnas, una celda por subregión, coloreada por estado: libre (gris), en obra (ámbar), tuya (ámbar con borde blanco) o lista (verde). Una franja abajo marca los bloques puestos.
+  - **Lista:** una fila por subregión con estado, quién la lleva (cabeza si está conectado), barra y porcentaje. En paneles estrechos solo nombre, estado y porcentaje.
+  - El botón «Ver lista» / «Ver cuadrícula» cambia de vista y se recuerda mientras dura la partida.
+- **Orden natural fijo** (r2 antes que r10): una subregión no cambia de celda al actualizarse.
+- **Selección:** clic elige una; arrastrar elige un rectángulo en la cuadrícula o un tramo en la lista; Shift+clic añade o quita. Clic en un hueco deselecciona.
+- **Panel lateral:**
+  - Con una: nombre, estado, bloques, barra y quién la lleva.
+  - Con varias: cuántas hay de cada estado y el % de bloques.
+  - Botones solo si sirven: Reclamar, Soltar (la tuya, o cualquiera si eres OP), Marcar lista, Reabrir. Con varias actúan sobre todas las que encajan.
+  - «» Reclamar la siguiente libre» (abajo): coge la primera libre según los filtros, la selecciona y la trae a la vista.
+- Pasar el ratón por una celda muestra nombre, estado, quién y bloques.
+- Las acciones se ven al momento; si el servidor las rechaza, manda el estado real.
+- Quitado de la propuesta: «Mostrar en HUD» e «Ir», porque el mod no tiene esas funciones para subregiones.
 
 ### Al terminar el rediseño
 

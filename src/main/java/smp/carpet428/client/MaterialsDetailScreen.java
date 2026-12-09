@@ -30,12 +30,16 @@ public final class MaterialsDetailScreen extends UiScreen {
 	private enum SubFilter { ALL, FREE, CLAIMED, DONE }
 
 	private static final int MAT_ROW_H = 24, MAT_GAP = 3, MAT_STRIDE = MAT_ROW_H + MAT_GAP;
-	private static final int SUB_ROW_H = 40, SUB_GAP = 4, SUB_STRIDE = SUB_ROW_H + SUB_GAP;
+	private static final int SUB_ROW_H = 22, SUB_GAP = 3, SUB_STRIDE = SUB_ROW_H + SUB_GAP;
+	private static final int CELL_GAP = 3, SIDE_W_MAX = 184;
 	private static final int AMBER = 0xFFE8C07A, DONE_GREEN = 0xFF8FD6A0;
+	private static final int CELL_FREE = 0xFF2A2A33, CELL_FREE_BORDER = 0xFF3C3C48;
 	private static final int BTN_W = 60, BTN_H = 16;
 
 	/** Unidad de las cantidades: true = shulkers + stacks, false = solo stacks. Se recuerda mientras dura la partida. */
 	private static boolean unitShulkers = true;
+	/** Vista de subregiones elegida a mano (null = automática: cuadrícula si hay muchas). */
+	private static Boolean subGridPref;
 
 	private final Screen parent;
 	private MaterialList list;
@@ -50,6 +54,12 @@ public final class MaterialsDetailScreen extends UiScreen {
 	private UiTextField searchField;
 	private UiButton tabMatBtn, tabSubBtn, litematicaBtn, backBtn;
 	private UiButton f1Btn, f2Btn, f3Btn, f4Btn, unitBtn, copyBtn, claimSelBtn;
+	private UiButton viewBtn, actClaimBtn, actUnclaimBtn, actDoneBtn, actReopenBtn, nextFreeBtn;
+
+	/** Subregiones seleccionadas (por nombre), en el orden de la cuadrícula. */
+	private final Set<String> subSel = new java.util.LinkedHashSet<>();
+	private int dragAnchor = -1;
+	private boolean draggingSel;
 
 	private double scroll;
 	private double targetScroll;
@@ -82,7 +92,19 @@ public final class MaterialsDetailScreen extends UiScreen {
 			for (MaterialEntry e : entries()) if (id.equals(e.itemId)) return !claimable(e);
 			return true;
 		});
+		subSel.removeIf(name -> findSub(name) == null);
 	}
+
+	private MaterialList.SubregionInfo findSub(String name) {
+		if (list.subregions != null) for (var s : list.subregions) if (s.name.equals(name)) return s;
+		return null;
+	}
+
+	private static boolean subClaimed(MaterialList.SubregionInfo s) { return s.claimedBy != null && !s.claimedBy.isEmpty(); }
+
+	private static boolean subDone(MaterialList.SubregionInfo s) { return "DONE".equals(s.status); }
+
+	private static boolean subFree(MaterialList.SubregionInfo s) { return !subDone(s) && !subClaimed(s); }
 
 	private String player() {
 		return MinecraftClient.getInstance().player != null ? MinecraftClient.getInstance().player.getName().getString() : "";
@@ -158,7 +180,25 @@ public final class MaterialsDetailScreen extends UiScreen {
 			unitBtn = null;
 			copyBtn = null;
 			claimSelBtn = null;
+			viewBtn = UiButton.secondary(0, barY, 50, 20, viewLabel(), b -> {
+				subGridPref = !gridView();
+				b.setLabel(viewLabel());
+				targetScroll = 0;
+				scroll = 0;
+			});
+			addDrawableChild(viewBtn);
+			actClaimBtn = UiButton.primary(0, 0, 100, 20, "", b -> subAction("claim"));
+			actUnclaimBtn = UiButton.secondary(0, 0, 100, 20, "", b -> subAction("unclaim"));
+			actDoneBtn = UiButton.secondary(0, 0, 100, 20, "", b -> subAction("done"));
+			actReopenBtn = UiButton.secondary(0, 0, 100, 20, "", b -> subAction("reopen"));
+			nextFreeBtn = UiButton.secondary(0, 0, 100, 20, "» Reclamar la siguiente libre", b -> claimNextFree());
+			addDrawableChild(actClaimBtn);
+			addDrawableChild(actUnclaimBtn);
+			addDrawableChild(actDoneBtn);
+			addDrawableChild(actReopenBtn);
+			addDrawableChild(nextFreeBtn);
 		}
+		if (activeTab == MainTab.MATERIALS) viewBtn = actClaimBtn = actUnclaimBtn = actDoneBtn = actReopenBtn = nextFreeBtn = null;
 		addDrawableChild(f1Btn);
 		addDrawableChild(f2Btn);
 		addDrawableChild(f3Btn);
@@ -167,6 +207,13 @@ public final class MaterialsDetailScreen extends UiScreen {
 	}
 
 	private String unitLabel() { return unitShulkers ? "Ver en stacks" : "Ver en SB"; }
+
+	private boolean gridView() {
+		if (subGridPref != null) return subGridPref;
+		return list.subregions != null && list.subregions.size() >= 16;
+	}
+
+	private String viewLabel() { return gridView() ? "Ver lista" : "Ver cuadrícula"; }
 
 	/** Coloca los filtros (con contadores, que cambian con los datos) y el pie; se llama en cada frame. */
 	private void layoutControls() {
@@ -195,11 +242,12 @@ public final class MaterialsDetailScreen extends UiScreen {
 		}
 		UiButton[] fs = {f1Btn, f2Btn, f3Btn, f4Btn};
 		int x = panelX + panelW - 12;
-		if (unitBtn != null) {
-			int w = textRenderer.getWidth(unitBtn.getMessage().getString()) + 14;
+		UiButton extra = unitBtn != null ? unitBtn : viewBtn;
+		if (extra != null) {
+			int w = textRenderer.getWidth(extra.getMessage().getString()) + 14;
 			x -= w;
-			unitBtn.setX(x);
-			unitBtn.setWidth(w);
+			extra.setX(x);
+			extra.setWidth(w);
 			x -= 8;
 		}
 		for (int i = fs.length - 1; i >= 0; i--) {
@@ -230,6 +278,44 @@ public final class MaterialsDetailScreen extends UiScreen {
 			copyBtn.setX(right - cw);
 			copyBtn.setWidth(cw);
 		}
+		if (actClaimBtn != null) layoutSideButtons();
+	}
+
+	/** Botones del panel lateral: solo los que sirven para lo seleccionado, apilados. */
+	private void layoutSideButtons() {
+		List<MaterialList.SubregionInfo> sel = selectedSubs();
+		String me = player();
+		boolean op = isOp();
+		int free = 0, mine = 0, notDone = 0, done = 0;
+		for (var s : sel) {
+			if (subFree(s)) free++;
+			if (subClaimed(s) && (me.equals(s.claimedBy) || op)) mine++;
+			if (subDone(s)) done++; else notDone++;
+		}
+		boolean one = sel.size() == 1;
+		actClaimBtn.setLabel(one ? "Reclamar" : "Reclamar " + free + (free == 1 ? " libre" : " libres"));
+		actUnclaimBtn.setLabel(one ? "Soltar" : "Soltar " + mine);
+		actDoneBtn.setLabel(one ? "Marcar lista ✓" : "Marcar " + notDone + (notDone == 1 ? " lista" : " listas"));
+		actReopenBtn.setLabel(one ? "Reabrir" : "Reabrir " + done);
+		actClaimBtn.visible = free > 0;
+		actUnclaimBtn.visible = mine > 0;
+		actDoneBtn.visible = notDone > 0;
+		actReopenBtn.visible = done > 0;
+
+		int sx = sideX() + 8, sw = sideW() - 16;
+		int y = sideTop() + (one ? 88 : 64);
+		for (UiButton b : new UiButton[] {actClaimBtn, actUnclaimBtn, actDoneBtn, actReopenBtn}) {
+			b.setX(sx);
+			b.setY(y);
+			b.setWidth(sw);
+			if (b.visible) y += 24;
+		}
+		boolean anyFree = false;
+		if (list.subregions != null) for (var s : list.subregions) if (subFree(s)) { anyFree = true; break; }
+		nextFreeBtn.visible = anyFree;
+		nextFreeBtn.setX(sx);
+		nextFreeBtn.setY(listBottom() - 28);
+		nextFreeBtn.setWidth(sw);
 	}
 
 	private void switchTab(MainTab tab) {
@@ -299,16 +385,104 @@ public final class MaterialsDetailScreen extends UiScreen {
 			}
 			out.add(sub);
 		}
-		out.sort(Comparator
-			.comparingInt((MaterialList.SubregionInfo s) -> "DONE".equals(s.status) ? 1 : 0)
-			.thenComparing(s -> s.name, String.CASE_INSENSITIVE_ORDER));
+		// Orden natural y fijo (r2 antes que r10): así cada subregión no cambia de celda al actualizarse.
+		out.sort((a, b) -> naturalCompare(a.name, b.name));
+		return out;
+	}
+
+	private static int naturalCompare(String a, String b) {
+		int i = 0, j = 0;
+		while (i < a.length() && j < b.length()) {
+			char ca = a.charAt(i), cb = b.charAt(j);
+			if (Character.isDigit(ca) && Character.isDigit(cb)) {
+				int si = i, sj = j;
+				while (i < a.length() && Character.isDigit(a.charAt(i))) i++;
+				while (j < b.length() && Character.isDigit(b.charAt(j))) j++;
+				String na = a.substring(si, i).replaceFirst("^0+(?=.)", ""), nb = b.substring(sj, j).replaceFirst("^0+(?=.)", "");
+				if (na.length() != nb.length()) return na.length() - nb.length();
+				int cmp = na.compareTo(nb);
+				if (cmp != 0) return cmp;
+			} else {
+				int cmp = Character.compare(Character.toLowerCase(ca), Character.toLowerCase(cb));
+				if (cmp != 0) return cmp;
+				i++;
+				j++;
+			}
+		}
+		return (a.length() - i) - (b.length() - j);
+	}
+
+	/** Seleccionadas que siguen existiendo, en orden de cuadrícula. */
+	private List<MaterialList.SubregionInfo> selectedSubs() {
+		List<MaterialList.SubregionInfo> out = new ArrayList<>();
+		if (subSel.isEmpty() || list.subregions == null) return out;
+		for (var s : list.subregions) if (subSel.contains(s.name)) out.add(s);
+		out.sort((a, b) -> naturalCompare(a.name, b.name));
 		return out;
 	}
 
 	private int matListTop() { return panelY + 96; }
-	private int subListTop() { return panelY + 80; }
+	private int subListTop() { return panelY + 96; }
 	private int listTop() { return activeTab == MainTab.MATERIALS ? matListTop() : subListTop(); }
-	private int listBottom() { return activeTab == MainTab.MATERIALS ? panelY + panelH - 40 : panelY + panelH - 14; }
+	private int listBottom() { return panelY + panelH - 40; }
+
+	// ---- Geometría de la pestaña Subregiones ----
+
+	private int subLeftX() { return panelX + 12; }
+	private int sideW() { return Math.max(130, Math.min(SIDE_W_MAX, panelW / 3)); }
+	private int sideX() { return panelX + panelW - 12 - sideW(); }
+	private int sideTop() { return panelY + 80; }
+	/** Ancho útil del área izquierda (sin la barra de scroll). */
+	private int subContentW() { return sideX() - 10 - subLeftX() - 10; }
+	private int gridCols() { return Math.max(4, Math.min(15, (subContentW() + CELL_GAP) / (14 + CELL_GAP))); }
+	private int cellSize() { return Math.min(30, (subContentW() - (gridCols() - 1) * CELL_GAP) / gridCols()); }
+	private int subStride() { return gridView() ? cellSize() + CELL_GAP : SUB_STRIDE; }
+
+	private int subContentH(int n) {
+		if (n == 0) return 0;
+		if (!gridView()) return n * SUB_STRIDE - SUB_GAP;
+		int rows = (n + gridCols() - 1) / gridCols();
+		return rows * subStride() - CELL_GAP;
+	}
+
+	private int scrollbarX() { return activeTab == MainTab.MATERIALS ? panelX + panelW - 12 : sideX() - 14; }
+
+	private int contentH() {
+		if (activeTab == MainTab.MATERIALS) return filteredMaterials(player()).size() * MAT_STRIDE - MAT_GAP;
+		return subContentH(filteredSubregions().size());
+	}
+
+	private int maxScroll() { return Math.max(0, contentH() - (listBottom() - listTop())); }
+
+	/** Índice de la subregión bajo el ratón, o -1. Con {@code loose} acepta huecos y bordes (para arrastrar). */
+	private int subIndexAt(int n, double mx, double my, boolean loose) {
+		int lTop = subListTop(), lBottom = listBottom(), x0 = subLeftX(), x1 = x0 + subContentW();
+		if (n == 0) return -1;
+		if (!loose && (my < lTop || my >= lBottom || mx < x0 || mx >= x1)) return -1;
+		double cy = Math.max(lTop, Math.min(lBottom - 1, my));
+		double cx = Math.max(x0, Math.min(x1 - 1, mx));
+		int relY = (int) (cy - lTop + scroll);
+		if (gridView()) {
+			int stride = subStride(), cols = gridCols();
+			int col = Math.min(cols - 1, (int) (cx - x0) / stride), row = relY / stride;
+			if (!loose && ((int) (cx - x0) % stride >= cellSize() || relY % stride >= cellSize())) return -1;
+			int idx = row * cols + col;
+			return loose ? Math.min(n - 1, idx) : (idx < n ? idx : -1);
+		}
+		int idx = relY / SUB_STRIDE;
+		if (!loose && (idx >= n || relY % SUB_STRIDE >= SUB_ROW_H)) return -1;
+		return Math.max(0, Math.min(n - 1, idx));
+	}
+
+	/** Posición en pantalla (x, y) de la subregión {@code i} en la vista actual. */
+	private int[] subPos(int i) {
+		int lTop = subListTop(), sc = (int) Math.round(scroll);
+		if (gridView()) {
+			int stride = subStride(), cols = gridCols();
+			return new int[] {subLeftX() + (i % cols) * stride, lTop + (i / cols) * stride - sc};
+		}
+		return new int[] {subLeftX(), lTop + i * SUB_STRIDE - sc};
+	}
 
 	private int maxScrollPx(int count, int stride, int gap, int top) {
 		int contentH = count * stride - gap;
@@ -379,11 +553,48 @@ public final class MaterialsDetailScreen extends UiScreen {
 		else if (unitBtn != null && unitBtn.isMouseOver(mx, my)) tip = "Cambiar entre shulkers (SB) y stacks";
 		else if (copyBtn != null && copyBtn.visible && copyBtn.isMouseOver(mx, my)) tip = "Copia al portapapeles la lista de lo que falta";
 		else if (claimSelBtn != null && claimSelBtn.visible && claimSelBtn.isMouseOver(mx, my)) tip = "Te apuntas a traer todos los marcados";
+		else if (viewBtn != null && viewBtn.isMouseOver(mx, my)) tip = "Cambiar entre cuadrícula y lista";
+		else if (nextFreeBtn != null && nextFreeBtn.visible && nextFreeBtn.isMouseOver(mx, my)) tip = "Te quedas la primera subregión libre y la selecciona";
+		else if (actUnclaimBtn != null && actUnclaimBtn.visible && actUnclaimBtn.isMouseOver(mx, my)) {
+			String me = player();
+			boolean others = selectedSubs().stream().anyMatch(s -> subClaimed(s) && !me.equals(s.claimedBy));
+			tip = others ? "Quitar quién la lleva (OP)" : "Dejar de llevarla";
+		}
 		if (tip != null) {
 			c.drawTooltip(textRenderer, Text.literal(tip), mx, my);
 			return;
 		}
 		if (activeTab == MainTab.MATERIALS) renderMaterialTooltip(c, mx, my);
+		else if (!draggingSel) renderSubTooltip(c, mx, my);
+	}
+
+	private void renderSubTooltip(DrawContext c, int mx, int my) {
+		if (!gridView()) return; // en la lista ya se ve todo
+		List<MaterialList.SubregionInfo> subs = filteredSubregions();
+		int idx = subIndexAt(subs.size(), mx, my, false);
+		if (idx < 0) return;
+		var s = subs.get(idx);
+		List<Text> tip = new ArrayList<>();
+		tip.add(Text.literal("§f" + s.name));
+		tip.add(Text.literal("§7" + statusLabel(s) + (subClaimed(s) ? " §8· §f" + whoLabel(s) : "")));
+		tip.add(Text.literal("§7" + formatCount(s.placedBlocks) + " / " + formatCount(s.totalBlocks) + " bloques §8(" + pct(s) + "%)"));
+		c.drawTooltip(textRenderer, tip, mx, my);
+	}
+
+	private static int pct(MaterialList.SubregionInfo s) {
+		return s.totalBlocks <= 0 ? 100 : (int) Math.floor(Math.min(1.0, s.placedBlocks / (double) s.totalBlocks) * 100);
+	}
+
+	private static String statusLabel(MaterialList.SubregionInfo s) {
+		return subDone(s) ? "Lista" : subClaimed(s) ? "En obra" : "Libre";
+	}
+
+	private String whoLabel(MaterialList.SubregionInfo s) {
+		return player().equals(s.claimedBy) ? "Tú" : s.claimedBy;
+	}
+
+	private int subColor(MaterialList.SubregionInfo s) {
+		return subDone(s) ? DONE_GREEN : subClaimed(s) ? AMBER : Theme428.TEXT_SECONDARY;
 	}
 
 	private int materialIndexAt(List<MaterialEntry> entries, double mx, double my) {
@@ -541,7 +752,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 		}
 		c.disableScissor();
 
-		Theme428.drawScrollbar(c, panelX + panelW - 12, lTop, lBottom,
+		Theme428.drawScrollbar(c, scrollbarX(), lTop, lBottom,
 			entries.size() * MAT_STRIDE - MAT_GAP, viewH, scroll, draggingScrollbar);
 	}
 
@@ -587,79 +798,250 @@ public final class MaterialsDetailScreen extends UiScreen {
 		List<MaterialList.SubregionInfo> subs = filteredSubregions();
 		int lTop = subListTop();
 		int lBottom = listBottom();
-		int maxScroll = maxScrollPx(subs.size(), SUB_STRIDE, SUB_GAP, lTop);
+		int maxScroll = Math.max(0, subContentH(subs.size()) - (lBottom - lTop));
 		targetScroll = Math.max(0, Math.min(targetScroll, maxScroll));
 		scroll += (targetScroll - scroll) * Math.min(1.0, d * 0.45 + 0.25);
 		scroll = Math.max(0, Math.min(scroll, maxScroll));
 
+		String player = player();
+		int x0 = subLeftX(), cw = subContentW();
+
+		// Leyenda
+		int ly = lTop - 14;
+		int lx = x0;
+		lx = legend(c, lx, ly, CELL_FREE, CELL_FREE_BORDER, "libre");
+		lx = legend(c, lx, ly, AMBER, AMBER, "en obra");
+		lx = legend(c, lx, ly, AMBER, Theme428.TEXT_PRIMARY, "tuya");
+		legend(c, lx, ly, DONE_GREEN, DONE_GREEN, "lista");
+
+		// Pie
+		int footerTop = panelY + panelH - 36;
+		Theme428.drawFooter(c, panelX, footerTop, panelW, panelY + panelH);
+		String foot;
+		if (flash != null && System.currentTimeMillis() < flashUntil) foot = flash;
+		else foot = (gridView() ? "Clic en una celda para seleccionarla" : "Clic en una fila para seleccionarla")
+			+ " · arrastra o Shift+clic para elegir varias";
+		c.drawText(textRenderer, Theme428.ellipsize(textRenderer, foot, panelW - 28), panelX + 14, panelY + panelH - 22, Theme428.TEXT_SECONDARY, false);
+
+		renderSidePanel(c);
+
 		int viewH = lBottom - lTop;
-		int rowX = panelX + 12, rowW = panelW - 30;
 		if (subs.isEmpty()) {
-			c.drawCenteredTextWithShadow(textRenderer, "No hay subregiones que coincidan.", width / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
+			String msg = list.subregions == null || list.subregions.isEmpty() ? "Este proyecto no tiene subregiones." : "Sin resultados.";
+			c.drawCenteredTextWithShadow(textRenderer, msg, x0 + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
 			return;
 		}
 
-		String player = player();
-		boolean isOp = client.player != null && client.player.hasPermissionLevel(2);
-		c.enableScissor(panelX + 6, lTop, panelX + panelW - 10, lBottom);
-		for (int i = 0; i < subs.size(); i++) {
-			int ry = lTop + i * SUB_STRIDE - (int) Math.round(scroll);
-			if (ry + SUB_ROW_H < lTop || ry > lBottom) continue;
-
-			MaterialList.SubregionInfo sub = subs.get(i);
-			boolean isDone = "DONE".equals(sub.status);
-			boolean hasClaimer = sub.claimedBy != null && !sub.claimedBy.isEmpty();
-			boolean isMine = player.equals(sub.claimedBy);
-			boolean isClaimed = "CLAIMED".equals(sub.status);
-			boolean hover = my >= lTop && my < lBottom && mx >= rowX && mx < rowX + rowW && my >= ry && my < ry + SUB_ROW_H;
-
-			int bg = isDone ? 0xFF1D2220 : (isClaimed ? Theme428.CARD_SELECTED : (hover ? Theme428.CARD_HOVER : Theme428.CARD_BG));
-			int border = isDone ? Theme428.TEXT_PRIMARY : (isClaimed ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-			Theme428.drawCard(c, rowX, ry, rowW, SUB_ROW_H, bg, border);
-
-			int doneBtnX = rowX + rowW - 64;
-			int claimBtnX = doneBtnX - 62;
-			int btnY = ry + 10;
-
-			String nameShown = Theme428.ellipsize(textRenderer, sub.name, claimBtnX - rowX - 130);
-			c.drawTextWithShadow(textRenderer, nameShown, rowX + 10, ry + 7, Theme428.TEXT_PRIMARY);
-
-			String statusText = switch (sub.status) {
-				case "DONE" -> "\u2713 Lista" + (hasClaimer ? " (" + sub.claimedBy + ")" : "");
-				case "CLAIMED" -> "Claim: " + (hasClaimer ? sub.claimedBy : "?");
-				default -> "Libre";
-			};
-			Theme428.drawBadge(c, textRenderer, rowX + 16 + textRenderer.getWidth(nameShown), ry + 5,
-				statusText, isDone ? 0xFF282830 : 0xFF1A1A20, isDone ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
-
-			float ratio = sub.totalBlocks <= 0 ? 1f : Math.min(1f, (float) sub.placedBlocks / (float) sub.totalBlocks);
-			String blockLabel = sub.placedBlocks + " / " + sub.totalBlocks + " (" + Math.round(ratio * 100f) + "%)";
-			c.drawText(textRenderer, blockLabel, rowX + 10, ry + 24, Theme428.TEXT_MUTED, false);
-			int barX = rowX + 18 + textRenderer.getWidth(blockLabel);
-			int barW = Math.max(40, claimBtnX - barX - 10);
-			Theme428.drawProgressBar(c, barX, ry + 26, barW, 4, ratio, Theme428.ACCENT_CYAN);
-
-			boolean canUnclaim = hasClaimer && (isMine || isOp);
-			boolean claimActive = !hasClaimer || canUnclaim;
-			String claimLabel = !hasClaimer ? "Claim" : (canUnclaim ? "Soltar" : "Ocupada");
-			boolean overClaim = claimActive && my >= lTop && my < lBottom && mx >= claimBtnX && mx < claimBtnX + 56 && my >= btnY && my < btnY + 20;
-			int cBg = !claimActive ? 0xFF121216 : (overClaim ? 0xFF2E2E38 : 0xFF1D1D24);
-			int cBorder = !claimActive ? Theme428.BORDER_SUBTLE : (hasClaimer ? 0xFF8C8C9A : 0xFFD0D0DC);
-			int cFg = !claimActive ? Theme428.TEXT_MUTED : (hasClaimer ? Theme428.TEXT_SECONDARY : Theme428.TEXT_PRIMARY);
-			Theme428.drawCard(c, claimBtnX, btnY, 56, 20, cBg, cBorder);
-			c.drawTextWithShadow(textRenderer, claimLabel, claimBtnX + (56 - textRenderer.getWidth(claimLabel)) / 2, btnY + 6, cFg);
-
-			String doneLabel = isDone ? "Reabrir" : "Listo \u2713";
-			boolean overDone = my >= lTop && my < lBottom && mx >= doneBtnX && mx < doneBtnX + 56 && my >= btnY && my < btnY + 20;
-			int dBg = overDone ? 0xFF2E2E38 : (isDone ? 0xFF262630 : 0xFF1D1D24);
-			int dBorder = isDone ? Theme428.TEXT_PRIMARY : 0xFFD0D0DC;
-			Theme428.drawCard(c, doneBtnX, btnY, 56, 20, dBg, dBorder);
-			c.drawTextWithShadow(textRenderer, doneLabel, doneBtnX + (56 - textRenderer.getWidth(doneLabel)) / 2, btnY + 6, Theme428.TEXT_PRIMARY);
+		boolean inArea = my >= lTop && my < lBottom;
+		int hoverIdx = draggingSel ? -1 : subIndexAt(subs.size(), mx, my, false);
+		c.enableScissor(x0 - 2, lTop, x0 + cw + 2, lBottom);
+		if (gridView()) {
+			int cell = cellSize();
+			for (int i = 0; i < subs.size(); i++) {
+				int[] p = subPos(i);
+				if (p[1] + cell < lTop || p[1] > lBottom) continue;
+				var s = subs.get(i);
+				boolean mine = player.equals(s.claimedBy);
+				boolean sel = subSel.contains(s.name);
+				int fill = subDone(s) ? DONE_GREEN : subClaimed(s) ? AMBER : CELL_FREE;
+				int border = sel ? Theme428.TEXT_PRIMARY : mine && !subDone(s) ? Theme428.TEXT_PRIMARY
+					: i == hoverIdx ? Theme428.BORDER_BRIGHT : subFree(s) ? CELL_FREE_BORDER : fill;
+				c.fill(p[0], p[1], p[0] + cell, p[1] + cell, fill);
+				// Progreso de bloques: franja inferior en las que aún no están listas.
+				if (!subDone(s) && s.totalBlocks > 0 && s.placedBlocks > 0 && cell >= 10) {
+					int w = Math.max(1, (int) ((cell - 2) * Math.min(1.0, s.placedBlocks / (double) s.totalBlocks)));
+					c.fill(p[0] + 1, p[1] + cell - 3, p[0] + 1 + w, p[1] + cell - 1, subClaimed(s) ? 0xFF7A5E30 : 0xFF6A6A78);
+				}
+				c.drawBorder(p[0], p[1], cell, cell, border);
+				if (sel) c.drawBorder(p[0] + 1, p[1] + 1, cell - 2, cell - 2, 0xFF101014);
+				else if (i == hoverIdx) c.fill(p[0], p[1], p[0] + cell, p[1] + cell, 0x22FFFFFF);
+			}
+		} else {
+			boolean compact = cw < 320; // sin sitio: fuera las columnas Quién y barra
+			int statusX = compact ? x0 + cw - 6 - 34 - 58 : x0 + cw - 6 - 34 - 60 - 8 - 90 - 8 - 58;
+			int whoX = statusX + 58;
+			int barX = whoX + 90 + 8;
+			for (int i = 0; i < subs.size(); i++) {
+				int[] p = subPos(i);
+				if (p[1] + SUB_ROW_H < lTop || p[1] > lBottom) continue;
+				var s = subs.get(i);
+				boolean sel = subSel.contains(s.name);
+				boolean hover = inArea && i == hoverIdx;
+				int bg = sel ? Theme428.CARD_SELECTED : subDone(s) ? Theme428.CARD_ALT_BG : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG;
+				Theme428.drawCard(c, x0, p[1], cw, SUB_ROW_H, bg, sel || hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+				if (sel) c.fill(x0, p[1], x0 + 2, p[1] + SUB_ROW_H, Theme428.TEXT_PRIMARY);
+				int ty = p[1] + (SUB_ROW_H - 8) / 2;
+				c.fill(x0 + 8, p[1] + SUB_ROW_H / 2 - 3, x0 + 14, p[1] + SUB_ROW_H / 2 + 3, subDone(s) ? DONE_GREEN : subClaimed(s) ? AMBER : CELL_FREE_BORDER);
+				c.drawText(textRenderer, Theme428.ellipsize(textRenderer, s.name, statusX - 10 - (x0 + 20)), x0 + 20, ty,
+					subDone(s) ? Theme428.TEXT_MUTED : Theme428.TEXT_PRIMARY, false);
+				c.drawText(textRenderer, statusLabel(s), statusX, ty, subColor(s), false);
+				if (compact) {
+					// nada
+				} else if (subClaimed(s)) {
+					PlayerListEntry online = client.getNetworkHandler() != null ? client.getNetworkHandler().getPlayerListEntry(s.claimedBy) : null;
+					int nx = whoX;
+					if (online != null) {
+						PlayerSkinDrawer.draw(c, online.getSkinTextures(), whoX, p[1] + (SUB_ROW_H - 10) / 2, 10);
+						nx += 14;
+					}
+					boolean me = player.equals(s.claimedBy);
+					c.drawText(textRenderer, Theme428.ellipsize(textRenderer, whoLabel(s), whoX + 90 - nx), nx, ty,
+						me ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+				} else {
+					c.drawText(textRenderer, "—", whoX, ty, Theme428.TEXT_MUTED, false);
+				}
+				float ratio = s.totalBlocks <= 0 ? 1f : Math.min(1f, s.placedBlocks / (float) s.totalBlocks);
+				if (!compact) Theme428.drawProgressBar(c, barX, p[1] + SUB_ROW_H / 2 - 2, 60, 4, ratio, subDone(s) ? DONE_GREEN : subClaimed(s) ? AMBER : Theme428.TEXT_SECONDARY);
+				String pc = pct(s) + "%";
+				c.drawText(textRenderer, pc, x0 + cw - 6 - textRenderer.getWidth(pc), ty, Theme428.TEXT_MUTED, false);
+			}
 		}
 		c.disableScissor();
 
-		Theme428.drawScrollbar(c, panelX + panelW - 12, lTop, lBottom,
-			subs.size() * SUB_STRIDE - SUB_GAP, viewH, scroll, draggingScrollbar);
+		Theme428.drawScrollbar(c, scrollbarX(), lTop, lBottom, subContentH(subs.size()), viewH, scroll, draggingScrollbar);
+	}
+
+	private int legend(DrawContext c, int x, int y, int fill, int border, String label) {
+		c.fill(x, y, x + 8, y + 8, fill);
+		c.drawBorder(x, y, 8, 8, border);
+		c.drawText(textRenderer, label, x + 12, y, Theme428.TEXT_MUTED, false);
+		return x + 12 + textRenderer.getWidth(label) + 12;
+	}
+
+	/** Panel de la derecha: lo seleccionado y sus acciones (los botones los coloca layoutSideButtons). */
+	private void renderSidePanel(DrawContext c) {
+		int sx = sideX(), top = sideTop(), bottom = listBottom();
+		Theme428.drawCard(c, sx, top, sideW(), bottom - top, Theme428.CARD_ALT_BG, Theme428.BORDER_SUBTLE);
+		int tx = sx + 8, tw = sideW() - 16;
+		List<MaterialList.SubregionInfo> sel = selectedSubs();
+		if (sel.isEmpty()) {
+			c.drawText(textRenderer, "SELECCIONADA", tx, top + 8, Theme428.TEXT_MUTED, false);
+			int y = top + 24;
+			for (var line : textRenderer.wrapLines(Text.literal(gridView()
+				? "Elige una celda para ver quién la lleva y reclamarla. Arrastra para elegir varias."
+				: "Elige una fila para ver quién la lleva y reclamarla. Arrastra para elegir varias."), tw)) {
+				c.drawText(textRenderer, line, tx, y, Theme428.TEXT_SECONDARY, false);
+				y += 10;
+			}
+			return;
+		}
+		if (sel.size() == 1) {
+			var s = sel.get(0);
+			c.drawText(textRenderer, "SELECCIONADA", tx, top + 8, Theme428.TEXT_MUTED, false);
+			c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, s.name, tw), tx, top + 22, Theme428.TEXT_PRIMARY);
+			String chip = statusLabel(s).toUpperCase(Locale.ROOT);
+			Theme428.drawBadge(c, textRenderer, tx, top + 35, chip, 0xFF1A1A20, subColor(s));
+			c.drawText(textRenderer, formatCount(s.placedBlocks) + " / " + formatCount(s.totalBlocks) + " bloques · " + pct(s) + "%",
+				tx, top + 54, Theme428.TEXT_SECONDARY, false);
+			float ratio = s.totalBlocks <= 0 ? 1f : Math.min(1f, s.placedBlocks / (float) s.totalBlocks);
+			Theme428.drawProgressBar(c, tx, top + 66, tw, 4, ratio, subDone(s) ? DONE_GREEN : subClaimed(s) ? AMBER : Theme428.TEXT_SECONDARY);
+			String who = subClaimed(s) ? "La lleva: " + whoLabel(s) : "Nadie la lleva";
+			c.drawText(textRenderer, Theme428.ellipsize(textRenderer, who, tw), tx, top + 75, subClaimed(s) ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+			return;
+		}
+		int free = 0, work = 0, done = 0;
+		long placed = 0, total = 0;
+		for (var s : sel) {
+			if (subDone(s)) done++; else if (subClaimed(s)) work++; else free++;
+			placed += Math.max(0, Math.min(s.placedBlocks, s.totalBlocks));
+			total += Math.max(0, s.totalBlocks);
+		}
+		c.drawText(textRenderer, sel.size() + " SELECCIONADAS", tx, top + 8, Theme428.TEXT_MUTED, false);
+		c.drawText(textRenderer, Theme428.ellipsize(textRenderer, free + " libres · " + work + " en obra · " + done + " listas", tw),
+			tx, top + 22, Theme428.TEXT_SECONDARY, false);
+		float ratio = total == 0 ? 1f : (float) placed / total;
+		c.drawText(textRenderer, Math.round(ratio * 100) + "% de los bloques", tx, top + 36, Theme428.TEXT_SECONDARY, false);
+		Theme428.drawProgressBar(c, tx, top + 48, tw, 4, ratio, Theme428.TEXT_SECONDARY);
+	}
+
+	private void subAction(String action) {
+		String me = player();
+		boolean op = isOp();
+		int n = 0;
+		for (var s : selectedSubs()) {
+			boolean ok = switch (action) {
+				case "claim" -> subFree(s);
+				case "unclaim" -> subClaimed(s) && (me.equals(s.claimedBy) || op);
+				case "done" -> !subDone(s);
+				case "reopen" -> subDone(s);
+				default -> false;
+			};
+			if (!ok) continue;
+			ClientPlayNetworking.send(new ProjectSubregionActionPayload(list.name, s.name, action));
+			applyLocal(s, action, me);
+			n++;
+		}
+		if (n > 1) {
+			String what = switch (action) {
+				case "claim" -> "Reclamadas";
+				case "unclaim" -> "Soltadas";
+				case "done" -> "Marcadas como listas";
+				default -> "Reabiertas";
+			};
+			showFlash(what + " " + n + " subregiones");
+		}
+	}
+
+	/** Lo mismo que hará el servidor, para que se vea al momento (si lo rechaza, manda el estado real). */
+	private static void applyLocal(MaterialList.SubregionInfo s, String action, String me) {
+		switch (action) {
+			case "claim" -> {
+				s.claimedBy = me;
+				if ("NONE".equals(s.status)) s.status = "CLAIMED";
+			}
+			case "unclaim" -> {
+				s.claimedBy = null;
+				if ("CLAIMED".equals(s.status)) s.status = "NONE";
+			}
+			case "done" -> {
+				s.status = "DONE";
+				if (!subClaimed(s)) s.claimedBy = me;
+			}
+			case "reopen" -> s.status = subClaimed(s) ? "CLAIMED" : "NONE";
+			default -> {}
+		}
+	}
+
+	private void claimNextFree() {
+		List<MaterialList.SubregionInfo> pool = filteredSubregions();
+		MaterialList.SubregionInfo next = pool.stream().filter(MaterialsDetailScreen::subFree).findFirst().orElse(null);
+		if (next == null) {
+			List<MaterialList.SubregionInfo> all = new ArrayList<>(list.subregions != null ? list.subregions : List.of());
+			all.sort((a, b) -> naturalCompare(a.name, b.name));
+			next = all.stream().filter(MaterialsDetailScreen::subFree).findFirst().orElse(null);
+		}
+		if (next == null) return;
+		ClientPlayNetworking.send(new ProjectSubregionActionPayload(list.name, next.name, "claim"));
+		applyLocal(next, "claim", player());
+		subSel.clear();
+		subSel.add(next.name);
+		showFlash("Te quedas " + next.name);
+		// Que se vea en pantalla
+		List<MaterialList.SubregionInfo> shown = filteredSubregions();
+		int idx = shown.indexOf(next);
+		if (idx >= 0) {
+			int y = subPos(idx)[1] + (int) Math.round(scroll) - subListTop();
+			int h = gridView() ? cellSize() : SUB_ROW_H, viewH = listBottom() - subListTop();
+			if (y < targetScroll) targetScroll = y;
+			else if (y + h > targetScroll + viewH) targetScroll = y + h - viewH;
+		}
+	}
+
+	/** Selecciona del ancla al índice dado: rectángulo en la cuadrícula, tramo en la lista. */
+	private void selectRange(List<MaterialList.SubregionInfo> subs, int a, int b) {
+		subSel.clear();
+		if (a < 0 || b < 0) return;
+		if (gridView()) {
+			int cols = gridCols();
+			int r0 = Math.min(a / cols, b / cols), r1 = Math.max(a / cols, b / cols);
+			int c0 = Math.min(a % cols, b % cols), c1 = Math.max(a % cols, b % cols);
+			for (int r = r0; r <= r1; r++) for (int col = c0; col <= c1; col++) {
+				int i = r * cols + col;
+				if (i < subs.size()) subSel.add(subs.get(i).name);
+			}
+		} else {
+			for (int i = Math.min(a, b); i <= Math.max(a, b); i++) subSel.add(subs.get(i).name);
+		}
 	}
 
 	@Override
@@ -671,20 +1053,10 @@ public final class MaterialsDetailScreen extends UiScreen {
 		if (super.mouseClicked(mx, my, b)) return true;
 		if (b != 0) return false;
 
-		int lTop = listTop();
-		int lBottom = listBottom();
-		int viewH = lBottom - lTop;
-		int rowX = panelX + 12, rowW = panelW - 30;
-
 		if (activeTab == MainTab.MATERIALS) {
 			String player = player();
 			List<MaterialEntry> entries = filteredMaterials(player);
-			int maxScroll = maxScrollPx(entries.size(), MAT_STRIDE, MAT_GAP, lTop);
-			if (maxScroll > 0 && mx >= panelX + panelW - 16 && mx <= panelX + panelW - 4 && my >= lTop && my <= lBottom) {
-				draggingScrollbar = true;
-				updateScrollFromMouse(my, lTop, viewH, maxScroll, entries.size(), MAT_STRIDE, MAT_GAP);
-				return true;
-			}
+			if (scrollbarHit(mx, my)) return true;
 			int idx = materialIndexAt(entries, mx, my);
 			if (idx >= 0) {
 				MaterialEntry entry = entries.get(idx);
@@ -706,53 +1078,50 @@ public final class MaterialsDetailScreen extends UiScreen {
 				}
 			}
 		} else {
+			if (scrollbarHit(mx, my)) return true;
 			List<MaterialList.SubregionInfo> subs = filteredSubregions();
-			int maxScroll = maxScrollPx(subs.size(), SUB_STRIDE, SUB_GAP, lTop);
-			if (maxScroll > 0 && mx >= panelX + panelW - 16 && mx <= panelX + panelW - 4 && my >= lTop && my <= lBottom) {
-				draggingScrollbar = true;
-				updateScrollFromMouse(my, lTop, viewH, maxScroll, subs.size(), SUB_STRIDE, SUB_GAP);
+			int idx = subIndexAt(subs.size(), mx, my, false);
+			if (idx >= 0) {
+				String name = subs.get(idx).name;
+				if (hasShiftDown()) {
+					if (!subSel.remove(name)) subSel.add(name);
+				} else {
+					subSel.clear();
+					subSel.add(name);
+					dragAnchor = idx;
+					draggingSel = true;
+				}
 				return true;
 			}
-			if (my >= lTop && my < lBottom && mx >= rowX && mx < rowX + rowW) {
-				int relY = (int) (my - lTop + scroll);
-				int idx = relY / SUB_STRIDE;
-				if (idx >= 0 && idx < subs.size() && (relY % SUB_STRIDE) < SUB_ROW_H) {
-					MaterialList.SubregionInfo sub = subs.get(idx);
-					int ry = lTop + idx * SUB_STRIDE - (int) Math.round(scroll);
-					int doneBtnX = rowX + rowW - 64;
-					int claimBtnX = doneBtnX - 62;
-					int btnY = ry + 10;
-					if (mx >= doneBtnX && mx < doneBtnX + 56 && my >= btnY && my < btnY + 20) {
-						String nextAction = "DONE".equals(sub.status) ? "reopen" : "done";
-						ClientPlayNetworking.send(new ProjectSubregionActionPayload(list.name, sub.name, nextAction));
-						return true;
-					}
-					if (mx >= claimBtnX && mx < claimBtnX + 56 && my >= btnY && my < btnY + 20) {
-						String player = player();
-						boolean isOp = client.player != null && client.player.hasPermissionLevel(2);
-						boolean hasClaimer = sub.claimedBy != null && !sub.claimedBy.isEmpty();
-						if (!hasClaimer) {
-							ClientPlayNetworking.send(new ProjectSubregionActionPayload(list.name, sub.name, "claim"));
-						} else if (player.equals(sub.claimedBy) || isOp) {
-							ClientPlayNetworking.send(new ProjectSubregionActionPayload(list.name, sub.name, "unclaim"));
-						}
-						return true;
-					}
-				}
+			// Clic en un hueco del área: deselecciona
+			if (my >= subListTop() && my < listBottom() && mx >= subLeftX() && mx < subLeftX() + subContentW()) {
+				subSel.clear();
+				return true;
 			}
 		}
 		return false;
 	}
 
+	private boolean scrollbarHit(double mx, double my) {
+		int lTop = listTop(), lBottom = listBottom(), sbx = scrollbarX();
+		if (maxScroll() <= 0 || mx < sbx - 4 || mx > sbx + 8 || my < lTop || my > lBottom) return false;
+		draggingScrollbar = true;
+		updateScrollFromMouse(my);
+		return true;
+	}
+
 	@Override
 	public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
 		if (draggingScrollbar && button == 0) {
-			int lTop = listTop();
-			int stride = activeTab == MainTab.MATERIALS ? MAT_STRIDE : SUB_STRIDE;
-			int gap = activeTab == MainTab.MATERIALS ? MAT_GAP : SUB_GAP;
-			String player = player();
-			int count = activeTab == MainTab.MATERIALS ? filteredMaterials(player).size() : filteredSubregions().size();
-			updateScrollFromMouse(my, lTop, listBottom() - lTop, maxScrollPx(count, stride, gap, lTop), count, stride, gap);
+			updateScrollFromMouse(my);
+			return true;
+		}
+		if (draggingSel && button == 0 && activeTab == MainTab.SUBREGIONS) {
+			// Arrastrar fuera del área desplaza la vista
+			if (my < subListTop()) targetScroll = Math.max(0, targetScroll - 8);
+			else if (my > listBottom()) targetScroll = Math.min(maxScroll(), targetScroll + 8);
+			List<MaterialList.SubregionInfo> subs = filteredSubregions();
+			selectRange(subs, Math.min(dragAnchor, subs.size() - 1), subIndexAt(subs.size(), mx, my, true));
 			return true;
 		}
 		return super.mouseDragged(mx, my, button, dx, dy);
@@ -761,28 +1130,24 @@ public final class MaterialsDetailScreen extends UiScreen {
 	@Override
 	public boolean mouseReleased(double mx, double my, int b) {
 		if (b == 0 && draggingScrollbar) { draggingScrollbar = false; return true; }
+		if (b == 0 && draggingSel) { draggingSel = false; dragAnchor = -1; return true; }
 		return super.mouseReleased(mx, my, b);
 	}
 
-	private void updateScrollFromMouse(double my, int top, int viewH, int maxScroll, int count, int stride, int gap) {
-		if (maxScroll == 0) return;
-		int totalH = count * stride - gap;
+	private void updateScrollFromMouse(double my) {
+		int top = listTop(), viewH = listBottom() - top, max = maxScroll();
+		if (max == 0) return;
+		int totalH = contentH();
 		int barH = Math.max(22, viewH * viewH / Math.max(1, totalH));
 		double f = (my - top - barH / 2.0) / Math.max(1.0, viewH - barH);
-		targetScroll = Math.max(0, Math.min(1, f)) * maxScroll;
+		targetScroll = Math.max(0, Math.min(1, f)) * max;
 		scroll = targetScroll;
 	}
 
 	@Override
 	public boolean mouseScrolled(double mx, double my, double h, double v) {
 		if (v != 0) {
-			int lTop = listTop();
-			int stride = activeTab == MainTab.MATERIALS ? MAT_STRIDE : SUB_STRIDE;
-			int gap = activeTab == MainTab.MATERIALS ? MAT_GAP : SUB_GAP;
-			String player = player();
-			int count = activeTab == MainTab.MATERIALS ? filteredMaterials(player).size() : filteredSubregions().size();
-			int maxScroll = maxScrollPx(count, stride, gap, lTop);
-			targetScroll = Math.max(0, Math.min(maxScroll, targetScroll - v * 28));
+			targetScroll = Math.max(0, Math.min(maxScroll(), targetScroll - v * 28));
 			return true;
 		}
 		return super.mouseScrolled(mx, my, h, v);
