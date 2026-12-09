@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
@@ -20,6 +21,7 @@ import org.lwjgl.glfw.GLFW;
 import smp.carpet428.Carpet428;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiScreen;
+import smp.carpet428.client.ui.UiTextField;
 import smp.carpet428.motd.MotdMarkup;
 import smp.carpet428.network.PerimeterNetworking.HudSnapshot;
 import smp.carpet428.network.ScreenOpenNetworking.DockState;
@@ -30,10 +32,14 @@ import smp.carpet428.network.TodoActionPayload;
 public final class Menu428Screen extends UiScreen {
     private static final Identifier LOGO = Carpet428.id("textures/gui/carpet428_logo.png");
     private static final String[] SERVERS = {"SMP", "CMP", "MMP"};
+    private static final String[] GROUPS = {"JUEGO", "CONSTRUCCIÓN", "ADMIN · OP"};
     private static final int HEADER_H = 44;
     private static final int FOOTER_H = 20;
     private static final int SIDE_W = 180;
     private static final int GAP = 5;
+    private static final int SEARCH_H = 18;
+    private static final int QUICK_H = 39;
+    private static final int SCAN_DOT = 0xFF5BD67A;
 
     // ---- Volver al menú (Esc y botón "← Menú") ----
     /** Menú al que vuelve la pantalla del mod abierta desde él. */
@@ -44,6 +50,8 @@ public final class Menu428Screen extends UiScreen {
     private static boolean escActive;
     /** Último apartado abierto en esta sesión, para el bloque "Continuar". */
     private static @Nullable String lastSectionId;
+    /** Último modo de Careful break distinto de off, para volver a él con el interruptor. */
+    private static String lastCarefulMode = "sneak";
 
     public static void beginEsc() { escActive = true; }
     public static void endEsc() { escActive = false; }
@@ -89,8 +97,8 @@ public final class Menu428Screen extends UiScreen {
         return target;
     }
 
-    /** rule: regla de Carpet que hay que activar al abrirlo (null si ya está activa). */
-    private record Section(String title, String desc, String id, ItemStack icon, @Nullable String rule) {}
+    /** rule: regla de Carpet que hay que activar al abrirlo (null si ya está activa). group: índice en GROUPS. */
+    private record Section(String title, String desc, String id, ItemStack icon, @Nullable String rule, int group) {}
 
     private record Hit(int x, int y, int w, int h, Runnable action) {
         boolean contains(double mx, double my) {
@@ -98,14 +106,25 @@ public final class Menu428Screen extends UiScreen {
         }
     }
 
+    /** Posición de un apartado en el último frame, para moverse con las flechas. */
+    private record Tile(int index, int x, int y, int w, int h) {
+        int cx() { return x + w / 2; }
+        int cy() { return y + h / 2; }
+    }
+
     private final @Nullable Screen parent;
     /** Zonas clicables del último frame: el layout se calcula solo en render. */
     private final List<Hit> hits = new ArrayList<>();
+    private final List<Tile> tiles = new ArrayList<>();
     private List<Section> sections = List.of();
+    /** Apartados que pasan el filtro de búsqueda, en el orden en que se dibujan. */
+    private List<Section> visible = List.of();
     private String hoverDesc = null;
-    /** Apartado elegido con el teclado (-1: ninguno). */
+    /** Apartado elegido con el teclado (-1: ninguno); índice en visible. */
     private int selected = -1;
-    private int cols = 5;
+    private UiTextField search;
+    private String query = "";
+    private int searchX, searchY, searchW;
 
     public Menu428Screen(@Nullable Screen parent) {
         super(Text.literal("Menú 428"));
@@ -114,6 +133,10 @@ public final class Menu428Screen extends UiScreen {
 
     @Override
     protected void init() {
+        search = new UiTextField(textRenderer, 0, 0, 100, SEARCH_H, "Buscar apartado…  ( / )");
+        search.setMaxLength(32);
+        search.setText(query);
+        addSelectableChild(search);
         requestState();
     }
 
@@ -131,22 +154,34 @@ public final class Menu428Screen extends UiScreen {
     private static List<Section> buildSections(DockState s) {
         List<Section> out = new ArrayList<>();
         // Un OP ve todos los apartados: si su regla está apagada, abrirlo la activa.
-        add(out, s, s.guide, "commandGuide", "Guías", "Guías del servidor", "guide", Items.BOOKSHELF);
-        add(out, s, s.projects, "commandProjects", "Proyectos", "Planos, materiales y subregiones", "projects", Items.SHULKER_BOX);
-        add(out, s, s.perimeters, "commandPerimeters", "Perímetros", "Zonas, paleta de bloques y guías 3D", "perimeters", Items.TNT);
-        add(out, s, s.exploration, "explorationManager", "Mapa", "Zonas de generación del mundo", "exploration", Items.FILLED_MAP);
-        add(out, s, s.waypoints, "commandWaypoints", "Waypoints", "Puntos guardados del servidor", "waypoints", Items.RECOVERY_COMPASS);
-        add(out, s, s.finder, "commandFinder", "Buscar", "Encontrar y contar ítems en los almacenes", "finder", Items.SPYGLASS);
-        add(out, s, s.actions, "commandActions", "Acciones", "Automatizar comandos del servidor", "actions", Items.COMPARATOR);
-        if (s.isOp) add(out, s, s.viewInv, "commandViewInventory", "Inventarios", "Ver y editar inventarios de jugadores y bots", "inventories", Items.ENDER_CHEST);
-        if (s.isOp) add(out, s, s.stats, "commandStats", "Stats", "Jugadores, bots y estadísticas", "stats", Items.WRITABLE_BOOK);
-        if (s.isOp) out.add(new Section("Rules", "Reglas de Carpet, 428 y Aeternum", "rules", new ItemStack(Items.COMMAND_BLOCK), null));
+        add(out, s, s.guide, "commandGuide", "Guías", "Guías del servidor", "guide", Items.BOOKSHELF, 0);
+        add(out, s, s.exploration, "explorationManager", "Mapa", "Zonas de generación del mundo", "exploration", Items.FILLED_MAP, 0);
+        add(out, s, s.waypoints, "commandWaypoints", "Waypoints", "Puntos guardados del servidor", "waypoints", Items.RECOVERY_COMPASS, 0);
+        add(out, s, s.finder, "commandFinder", "Buscar", "Encontrar y contar ítems en los almacenes", "finder", Items.SPYGLASS, 0);
+        add(out, s, s.projects, "commandProjects", "Proyectos", "Planos, materiales y subregiones", "projects", Items.SHULKER_BOX, 1);
+        add(out, s, s.perimeters, "commandPerimeters", "Perímetros", "Zonas, paleta de bloques y guías 3D", "perimeters", Items.TNT, 1);
+        add(out, s, s.actions, "commandActions", "Acciones", "Automatizar comandos del servidor", "actions", Items.COMPARATOR, 1);
+        if (s.isOp) add(out, s, s.viewInv, "commandViewInventory", "Inventarios", "Ver y editar inventarios de jugadores y bots", "inventories", Items.ENDER_CHEST, 2);
+        if (s.isOp) add(out, s, s.stats, "commandStats", "Stats", "Jugadores, bots y estadísticas", "stats", Items.WRITABLE_BOOK, 2);
+        if (s.isOp) out.add(new Section("Rules", "Reglas de Carpet, 428 y Aeternum", "rules", new ItemStack(Items.COMMAND_BLOCK), null, 2));
         return out;
     }
 
-    private static void add(List<Section> out, DockState s, boolean on, String rule, String title, String desc, String id, net.minecraft.item.Item icon) {
-        if (on) out.add(new Section(title, desc, id, new ItemStack(icon), null));
-        else if (s.isOp) out.add(new Section(title, desc + "  ·  se activará la regla " + rule, id, new ItemStack(icon), rule));
+    private static void add(List<Section> out, DockState s, boolean on, String rule, String title, String desc, String id,
+                            net.minecraft.item.Item icon, int group) {
+        if (on) out.add(new Section(title, desc, id, new ItemStack(icon), null, group));
+        else if (s.isOp) out.add(new Section(title, desc + "  ·  se activará la regla " + rule, id, new ItemStack(icon), rule, group));
+    }
+
+    private List<Section> filter(List<Section> all) {
+        String q = query.trim().toLowerCase(Locale.ROOT);
+        if (q.isEmpty()) return all;
+        List<Section> out = new ArrayList<>();
+        for (Section s : all) {
+            if (s.title.toLowerCase(Locale.ROOT).contains(q) || s.desc.toLowerCase(Locale.ROOT).contains(q)
+                || s.id.contains(q)) out.add(s);
+        }
+        return out;
     }
 
     private @Nullable Section section(String id) {
@@ -172,6 +207,17 @@ public final class Menu428Screen extends UiScreen {
         returnTo = this;
         if (local != null) client.setScreen(local);
         else ClientPlayNetworking.send(new ScreenOpenRequestPayload(section.id));
+    }
+
+    /** Abre el cuadro de nueva nota; si la regla está apagada y eres OP, la activa antes. */
+    private void openNoteInput(DockState s) {
+        if (client == null || (!s.todoList && !s.isOp)) return;
+        if (!s.todoList) {
+            command("carpet todoList true", false);
+            s.todoList = true;
+            requestState();
+        }
+        client.setScreen(new TodoQuickInputScreen());
     }
 
     /** Ejecuta un comando; si leave, vuelve al juego. */
@@ -200,15 +246,39 @@ public final class Menu428Screen extends UiScreen {
         c.drawText(textRenderer, text, x, y, Theme428.TEXT_MUTED, false);
     }
 
+    /** Enlace de texto alineado a la derecha (Editar, + Nota). */
+    private void link(DrawContext c, String text, int right, int y, int mx, int my, Runnable action) {
+        int tw = textRenderer.getWidth(text);
+        boolean hover = over(right - tw - 2, y - 2, tw + 4, 12, mx, my);
+        c.drawText(textRenderer, text, right - tw, y, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+        hits.add(new Hit(right - tw - 2, y - 2, tw + 4, 12, action));
+    }
+
+    private boolean searchFocused() {
+        return search != null && search.isFocused();
+    }
+
+    private String menuKeyName() {
+        if (ScreenKeybinds.menuKey == null) return "Tab";
+        return ScreenKeybinds.menuKey.getBoundKeyLocalizedText().getString();
+    }
+
     @Override
     public void render(DrawContext c, int mx, int my, float delta) {
         super.render(c, mx, my, delta);
         hits.clear();
+        tiles.clear();
         hoverDesc = null;
         if (client == null || client.player == null) return;
         DockState s = DockOverlay428.state();
         sections = buildSections(s);
-        if (selected >= sections.size()) selected = sections.size() - 1;
+        String typed = search.getText();
+        if (!typed.equals(query)) {
+            query = typed;
+            selected = query.isBlank() ? -1 : 0;
+        }
+        visible = filter(sections);
+        if (selected >= visible.size()) selected = visible.size() - 1;
 
         computePanel(Math.min(640, (int) (width * 0.75)), Math.min(420, (int) (height * 0.78)));
         Theme428.drawPanel(c, panelX, panelY, panelW, panelH);
@@ -220,29 +290,25 @@ public final class Menu428Screen extends UiScreen {
         c.fill(sideX, bodyTop, panelX + panelW - 1, bodyBottom, Theme428.SIDEBAR_BG);
         c.fill(sideX, bodyTop, sideX + 1, bodyBottom, Theme428.BORDER_SUBTLE);
 
-        renderMain(c, s, panelX + 12, bodyTop + 10, sideX - panelX - 24, bodyBottom - bodyTop - 20, mx, my);
+        renderMain(c, s, panelX + 12, bodyTop + 10, sideX - panelX - 24, bodyBottom - bodyTop - 20, mx, my, delta);
         renderSide(c, s, sideX + 10, bodyTop + 10, SIDE_W - 20, bodyBottom - bodyTop - 18, mx, my);
+        renderFooter(c, bodyBottom);
+    }
 
-        Theme428.drawFooter(c, panelX, bodyBottom, panelW, panelY + panelH);
-        String hint;
-        int hintColor = Theme428.TEXT_SECONDARY;
-        if (hoverDesc != null) {
-            hint = hoverDesc;
-        } else if (selected >= 0 && selected < sections.size()) {
-            Section sec = sections.get(selected);
-            hint = sec.title + ": " + sec.desc + "  ·  Enter abrir";
-        } else {
-            hint = "Flechas elegir  ·  Enter abrir  ·  1-9 atajo  ·  Esc volver";
-            hintColor = Theme428.TEXT_MUTED;
-        }
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, hint, panelW - 24), panelX + 12, bodyBottom + 7, hintColor, false);
+    private List<PlayerListEntry> onlinePlayers() {
+        Collection<PlayerListEntry> entries = client.getNetworkHandler() != null ? client.getNetworkHandler().getPlayerList() : List.of();
+        List<PlayerListEntry> players = new ArrayList<>(entries);
+        players.sort(Comparator.comparing(e -> e.getProfile().getName().toLowerCase(Locale.ROOT)));
+        return players;
     }
 
     private void renderHeader(DrawContext c, DockState s, int mx, int my) {
         Theme428.drawHeader(c, panelX, panelY, panelW, HEADER_H);
         c.drawTexture(RenderPipelines.GUI_TEXTURED, LOGO, panelX + 10, panelY + 10, 0f, 0f, 24, 24, 24, 24);
         c.drawTextWithShadow(textRenderer, "428", panelX + 42, panelY + 11, Theme428.TEXT_PRIMARY);
-        String sub = s.activeTime != null && !s.activeTime.isEmpty() ? s.activeTime : "Menú del servidor";
+        int online = onlinePlayers().size();
+        String base = s.activeTime != null && !s.activeTime.isEmpty() ? s.activeTime : "Menú del servidor";
+        String sub = base + "  ·  " + online + " en línea";
         c.drawText(textRenderer, sub, panelX + 42, panelY + 24, Theme428.TEXT_SECONDARY, false);
         int leftEnd = panelX + 42 + Math.max(textRenderer.getWidth("428"), textRenderer.getWidth(sub)) + 14;
 
@@ -284,97 +350,122 @@ public final class Menu428Screen extends UiScreen {
         return showDims || s.isOp || csOn || s.carefulBreak;
     }
 
-    private void renderMain(DrawContext c, DockState s, int x, int y, int w, int h, int mx, int my) {
+    private void renderMain(DrawContext c, DockState s, int x, int y, int w, int h, int mx, int my, float delta) {
+        // Búsqueda de apartados: "/" la enfoca, Enter abre el primero.
+        searchX = x;
+        searchY = y;
+        searchW = w;
+        search.setBoxBounds(x, y, w, SEARCH_H);
+        search.renderBox(c, x, y, w, SEARCH_H, mx, my, delta);
+        if (over(x, y, w, SEARCH_H, mx, my) && !searchFocused()) hoverDesc = "Filtra los apartados por nombre  ·  atajo /";
+
         boolean quick = hasQuickRow(s);
-        int continueH = 23 + 34;
-        int quickH = quick ? 39 : 0;
-        int py = y;
-        label(c, "APARTADOS", x, py);
-        py += 12;
+        int top = y + SEARCH_H + 9;
+        int bottom = y + h - (quick ? QUICK_H : 0);
 
-        if (sections.isEmpty()) {
-            c.drawText(textRenderer, "No hay apartados activos en este servidor.", x, py + 4, Theme428.TEXT_SECONDARY, false);
-            py += 20;
+        if (visible.isEmpty()) {
+            String msg = query.isBlank() ? "No hay apartados activos en este servidor."
+                : "Ningún apartado coincide con «" + query.trim() + "».";
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, msg, w), x, top + 4, Theme428.TEXT_SECONDARY, false);
         } else {
-            cols = w >= 400 ? 5 : 4;
-            int tileW = (w - (cols - 1) * GAP) / cols;
-            int rows = (sections.size() + cols - 1) / cols;
-            int slots = Math.max(rows, 2);
-            int tileH = Math.max(44, Math.min(84, (h - 12 - continueH - quickH - 12 - (slots - 1) * GAP) / slots));
-            for (int i = 0; i < sections.size(); i++) {
-                Section sec = sections.get(i);
-                int tx = x + (i % cols) * (tileW + GAP);
-                int ty = py + (i / cols) * (tileH + GAP);
-                boolean hover = over(tx, ty, tileW, tileH, mx, my);
-                boolean sel = i == selected;
-                boolean lit = hover || sel;
-                Theme428.drawCard(c, tx, ty, tileW, tileH, lit ? Theme428.CARD_HOVER : Theme428.CARD_BG,
-                    lit ? Theme428.TEXT_PRIMARY : Theme428.BORDER_SUBTLE);
-                if (sel) c.fill(tx + 1, ty + tileH - 3, tx + tileW - 1, ty + tileH - 1, Theme428.TEXT_PRIMARY);
-                c.drawItem(sec.icon, tx + (tileW - 16) / 2, ty + tileH / 2 - 15);
-                String title = Theme428.ellipsize(textRenderer, sec.title, tileW - 6);
-                c.drawText(textRenderer, title, tx + (tileW - textRenderer.getWidth(title)) / 2, ty + tileH / 2 + 7,
-                    lit ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
-                if (i < 9) c.drawText(textRenderer, String.valueOf(i + 1), tx + 4, ty + 4, Theme428.TEXT_MUTED, false);
-                if (hover) hoverDesc = sec.title + ": " + sec.desc;
-                hits.add(new Hit(tx, ty, tileW, tileH, () -> openSection(sec)));
-            }
-            py += rows * (tileH + GAP) - GAP;
+            renderTiles(c, s, x, top, w, bottom - top, mx, my);
         }
-
-        renderContinue(c, x, py + 12, w, mx, my);
         if (quick) renderQuick(c, s, x, y + h - 27, w, mx, my);
     }
 
-    private record Resume(ItemStack icon, String title, String detail, Runnable action, String desc) {}
+    /** Apartados agrupados (Juego, Construcción, Admin); si no caben, rejilla compacta sin grupos. */
+    private void renderTiles(DrawContext c, DockState s, int x, int y, int w, int h, int mx, int my) {
+        List<List<Integer>> groups = new ArrayList<>();
+        for (int g = 0; g < GROUPS.length; g++) groups.add(new ArrayList<>());
+        for (int i = 0; i < visible.size(); i++) groups.get(visible.get(i).group).add(i);
+        int nonEmpty = 0;
+        int rows = 0;
+        int cols = 4;
+        for (List<Integer> g : groups) {
+            if (g.isEmpty()) continue;
+            nonEmpty++;
+            rows += (g.size() + cols - 1) / cols;
+        }
+        int labelH = 12;
+        int groupGap = 7;
+        int tileH = (h - nonEmpty * labelH - (nonEmpty - 1) * groupGap - Math.max(0, rows - nonEmpty) * GAP) / Math.max(1, rows);
+        tileH = Math.min(64, tileH);
+        int tileW = (w - (cols - 1) * GAP) / cols;
 
-    /** Bloque "Continuar": último apartado abierto y lo que el jugador tiene en marcha (materiales, perímetro). */
-    private void renderContinue(DrawContext c, int x, int y, int w, int mx, int my) {
-        label(c, "CONTINUAR", x, y);
-        int cy = y + 11;
-        List<Resume> items = new ArrayList<>();
-        Section last = lastSectionId != null ? section(lastSectionId) : null;
-        if (last != null) {
-            items.add(new Resume(last.icon, last.title, "Último apartado abierto", () -> openSection(last),
-                "Volver a " + last.title));
-        }
-        Section projects = section("projects");
-        if (projects != null && MaterialsHudOverlay.claimedCount() > 0) {
-            int n = MaterialsHudOverlay.claimedCount();
-            items.add(new Resume(new ItemStack(Items.CHEST), "Mis materiales",
-                n + (n == 1 ? " ítem" : " ítems") + " · faltan " + MaterialsHudOverlay.claimedMissing(),
-                () -> openSection(projects), "Materiales que has reclamado en Proyectos"));
-        }
-        Section perims = section("perimeters");
-        HudSnapshot hud = PerimeterHudOverlay.current();
-        if (perims != null && hud != null && hud.name != null) {
-            String detail = hud.scanning && hud.totalChunks > 0
-                ? "Escaneando " + (hud.scannedChunks * 100 / hud.totalChunks) + "%"
-                : hud.totalClusters + " grupos · " + hud.totalMatchedBlocks + " bloques";
-            items.add(new Resume(new ItemStack(Items.TNT), hud.name, detail, () -> openSection(perims),
-                "Perímetro activo en el HUD"));
-        }
-        if (items.isEmpty()) {
-            Theme428.drawCard(c, x, cy, w, 34, Theme428.CARD_ALT_BG, Theme428.BORDER_SUBTLE);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Lo que abras o tengas en marcha aparecerá aquí para volver de un clic.", w - 16),
-                x + 8, cy + 13, Theme428.TEXT_MUTED, false);
+        if (tileH >= 30) {
+            int py = y;
+            for (int g = 0; g < GROUPS.length; g++) {
+                List<Integer> idx = groups.get(g);
+                if (idx.isEmpty()) continue;
+                label(c, GROUPS[g], x, py);
+                py += labelH;
+                for (int k = 0; k < idx.size(); k++) {
+                    int tx = x + (k % cols) * (tileW + GAP);
+                    int ty = py + (k / cols) * (tileH + GAP);
+                    drawTile(c, s, idx.get(k), tx, ty, tileW, tileH, mx, my);
+                }
+                py += ((idx.size() + cols - 1) / cols) * (tileH + GAP) - GAP + groupGap;
+            }
             return;
         }
-        int cw = (w - (items.size() - 1) * GAP) / items.size();
-        for (int i = 0; i < items.size(); i++) {
-            Resume r = items.get(i);
-            int cx = x + i * (cw + GAP);
-            boolean hover = over(cx, cy, cw, 34, mx, my);
-            Theme428.drawCard(c, cx, cy, cw, 34, hover ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG,
-                hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-            c.drawItem(r.icon, cx + 8, cy + 9);
-            int tw = cw - 36;
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, r.title, tw), cx + 30, cy + 7,
-                hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_PRIMARY, false);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, r.detail, tw), cx + 30, cy + 19, Theme428.TEXT_SECONDARY, false);
-            if (hover) hoverDesc = r.desc;
-            hits.add(new Hit(cx, cy, cw, 34, r.action));
+
+        // Poco espacio: todo en una rejilla sin títulos de grupo.
+        cols = w >= 400 ? 5 : 4;
+        tileW = (w - (cols - 1) * GAP) / cols;
+        int flatRows = (visible.size() + cols - 1) / cols;
+        tileH = Math.max(22, Math.min(64, (h - (flatRows - 1) * GAP) / flatRows));
+        for (int i = 0; i < visible.size(); i++) {
+            drawTile(c, s, i, x + (i % cols) * (tileW + GAP), y + (i / cols) * (tileH + GAP), tileW, tileH, mx, my);
         }
+    }
+
+    private void drawTile(DrawContext c, DockState s, int i, int tx, int ty, int tw, int th, int mx, int my) {
+        Section sec = visible.get(i);
+        boolean hover = over(tx, ty, tw, th, mx, my);
+        boolean sel = i == selected;
+        boolean lit = hover || sel;
+        Theme428.drawCard(c, tx, ty, tw, th, lit ? Theme428.CARD_HOVER : Theme428.CARD_BG,
+            lit ? Theme428.TEXT_PRIMARY : Theme428.BORDER_SUBTLE);
+        if (sel) c.fill(tx + 1, ty + th - 3, tx + tw - 1, ty + th - 1, Theme428.TEXT_PRIMARY);
+        int titleColor = lit ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY;
+        if (th >= 40) {
+            c.drawItem(sec.icon, tx + (tw - 16) / 2, ty + th / 2 - 15);
+            String title = Theme428.ellipsize(textRenderer, sec.title, tw - 6);
+            c.drawText(textRenderer, title, tx + (tw - textRenderer.getWidth(title)) / 2, ty + th / 2 + 7, titleColor, false);
+        } else {
+            c.drawItem(sec.icon, tx + 14, ty + (th - 16) / 2);
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, sec.title, tw - 40), tx + 34, ty + (th - 7) / 2, titleColor, false);
+        }
+        if (i < 10) c.drawText(textRenderer, String.valueOf((i + 1) % 10), tx + 4, ty + 4, Theme428.TEXT_MUTED, false);
+
+        // Insignias: lo que tiene datos se cuenta, lo que trabaja lleva un punto.
+        String badge = null;
+        String badgeDesc = null;
+        switch (sec.id) {
+            case "waypoints" -> {
+                int n = s.waypointList != null ? s.waypointList.size() : 0;
+                if (n > 0) { badge = String.valueOf(n); badgeDesc = n + (n == 1 ? " waypoint guardado" : " waypoints guardados"); }
+            }
+            case "projects" -> {
+                int n = MaterialsHudOverlay.claimedCount();
+                if (n > 0) { badge = String.valueOf(n); badgeDesc = n + (n == 1 ? " material reclamado" : " materiales reclamados"); }
+            }
+            case "perimeters" -> {
+                HudSnapshot hud = PerimeterHudOverlay.current();
+                if (hud != null && hud.scanning) {
+                    c.fill(tx + tw - 8, ty + 4, tx + tw - 4, ty + 8, SCAN_DOT);
+                    badgeDesc = "escaneando " + (hud.totalChunks > 0 ? hud.scannedChunks * 100 / hud.totalChunks + "%" : "");
+                }
+            }
+            default -> { }
+        }
+        if (badge != null) {
+            int bw = textRenderer.getWidth(badge) + 10;
+            Theme428.drawBadge(c, textRenderer, tx + tw - bw - 3, ty + 3, badge, Theme428.CARD_SELECTED, Theme428.TEXT_PRIMARY);
+        }
+        if (hover) hoverDesc = sec.title + ": " + sec.desc + (badgeDesc != null ? "  ·  " + badgeDesc : "");
+        tiles.add(new Tile(i, tx, ty, tw, th));
+        hits.add(new Hit(tx, ty, tw, th, () -> openSection(sec)));
     }
 
     private void renderQuick(DrawContext c, DockState s, int x, int py, int w, int mx, int my) {
@@ -390,6 +481,7 @@ public final class Menu428Screen extends UiScreen {
                 int bw = textRenderer.getWidth(d[0]) + 12;
                 boolean here = d[1].equals(current);
                 button(c, qx, py, bw, 16, d[0], here, mx, my, here ? null : () -> command(d[2], true));
+                if (over(qx, py, bw, 16, mx, my)) hoverDesc = here ? "Ya estás en " + d[0] : "Ir a " + d[0];
                 qx += bw + 3;
             }
             qx += 6;
@@ -406,65 +498,69 @@ public final class Menu428Screen extends UiScreen {
                 hoverDesc = csOn ? "Alterna el modo cámara (espectador) y vuelve a tu posición"
                     : "Activa /cs en el servidor (cameraMode on) y entra en modo cámara";
             }
-            qx += bw + 3;
+            qx += bw + 9;
         }
-        if (!cbOn && s.isOp) {
-            String text = "Careful break: off";
-            int bw = textRenderer.getWidth(text) + 12;
-            if (qx + bw <= x + w) {
-                button(c, qx, py, bw, 16, text, false, mx, my, () -> {
-                    command("carpet carefulBreak true", false);
-                    command("carefulbreak sneak", false);
-                    s.carefulBreak = true;
-                    s.carefulBreakMode = "sneak";
-                    requestState();
-                });
-                if (over(qx, py, bw, 16, mx, my)) hoverDesc = "Activa Careful break en el servidor y lo pone en modo sneak";
-            }
-        } else if (cbOn) {
-            String mode = s.carefulBreakMode == null ? "off" : s.carefulBreakMode;
-            String next = switch (mode) {
-                case "off" -> "sneak";
-                case "sneak" -> "always";
-                default -> "off";
+        if (!cbOn && !s.isOp) return;
+
+        // Careful break: interruptor on/off y, encendido, el modo (sneak / always).
+        String mode = cbOn && s.carefulBreakMode != null ? s.carefulBreakMode : "off";
+        boolean on = cbOn && !"off".equals(mode);
+        if (on) lastCarefulMode = mode;
+        String text = "Careful break";
+        int tw = textRenderer.getWidth(text);
+        int modeW = on ? textRenderer.getWidth("always") + 12 : 0;
+        int total = tw + 6 + 20 + (on ? 4 + modeW : 0);
+        if (qx + total > x + w) return;
+        int swX = qx + tw + 6;
+        boolean hover = over(qx, py, tw + 26, 16, mx, my);
+        c.drawText(textRenderer, text, qx, py + 4, hover || on ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+        Theme428.drawCard(c, swX, py + 3, 20, 10, on ? Theme428.CARD_SELECTED : Theme428.INPUT_BG,
+            on ? Theme428.TEXT_PRIMARY : hover ? Theme428.BORDER_BRIGHT : Theme428.INPUT_BORDER);
+        int knobX = on ? swX + 11 : swX + 2;
+        c.fill(knobX, py + 5, knobX + 7, py + 11, on ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
+        Runnable toggle;
+        if (!cbOn) {
+            toggle = () -> {
+                command("carpet carefulBreak true", false);
+                command("carefulbreak sneak", false);
+                s.carefulBreak = true;
+                s.carefulBreakMode = "sneak";
+                requestState();
             };
-            String text = "Careful break: " + mode;
-            int bw = textRenderer.getWidth(text) + 12;
-            if (qx + bw <= x + w) {
-                button(c, qx, py, bw, 16, text, !"off".equals(mode), mx, my, () -> {
-                    s.carefulBreakMode = next;
-                    command("carefulbreak " + next, false);
-                });
-                if (over(qx, py, bw, 16, mx, my)) hoverDesc = "Los bloques rotos van directos al inventario  ·  clic: pasar a " + next;
+            if (hover) hoverDesc = "Activa Careful break en el servidor y lo pone en modo sneak";
+        } else if (on) {
+            toggle = () -> {
+                s.carefulBreakMode = "off";
+                command("carefulbreak off", false);
+            };
+            if (hover) hoverDesc = "Los bloques rotos van directos al inventario  ·  clic: apagar";
+        } else {
+            String back = lastCarefulMode;
+            toggle = () -> {
+                s.carefulBreakMode = back;
+                command("carefulbreak " + back, false);
+            };
+            if (hover) hoverDesc = "Los bloques rotos van directos al inventario  ·  clic: encender en modo " + back;
+        }
+        hits.add(new Hit(qx, py, tw + 26, 16, toggle));
+        if (on) {
+            int mxX = swX + 24;
+            String next = "sneak".equals(mode) ? "always" : "sneak";
+            button(c, mxX, py, modeW, 16, mode + " ▾", false, mx, my, () -> {
+                s.carefulBreakMode = next;
+                command("carefulbreak " + next, false);
+            });
+            if (over(mxX, py, modeW, 16, mx, my)) {
+                hoverDesc = ("sneak".equals(mode) ? "Solo agachado" : "Siempre") + "  ·  clic: pasar a " + next;
             }
         }
     }
 
+    private record Resume(ItemStack icon, String title, String detail, Runnable action, String desc) {}
+
     private void renderSide(DrawContext c, DockState s, int x, int y, int w, int h, int mx, int my) {
         int bottom = y + h;
-        int py = y;
-
-        // Jugadores
-        Collection<PlayerListEntry> entries = client.getNetworkHandler() != null ? client.getNetworkHandler().getPlayerList() : List.of();
-        List<PlayerListEntry> players = new ArrayList<>(entries);
-        players.sort(Comparator.comparing(e -> e.getProfile().getName().toLowerCase()));
-        label(c, "JUGADORES", x, py);
-        String count = String.valueOf(players.size());
-        c.drawText(textRenderer, count, x + w - textRenderer.getWidth(count), py, Theme428.TEXT_MUTED, false);
-        py += 13;
-        int maxRows = 8;
-        int shown = players.size() > maxRows ? maxRows - 1 : players.size();
-        for (int i = 0; i < shown; i++) {
-            PlayerListEntry e = players.get(i);
-            PlayerSkinDrawer.draw(c, e.getSkinTextures(), x, py, 8);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, e.getProfile().getName(), w - 12), x + 12, py, Theme428.TEXT_PRIMARY, false);
-            py += 11;
-        }
-        if (players.size() > shown) {
-            c.drawText(textRenderer, "+" + (players.size() - shown) + " más", x + 12, py, Theme428.TEXT_MUTED, false);
-            py += 11;
-        }
-        py += 6;
+        int py = renderContinue(c, x, y, w, mx, my);
 
         // Tareas del servidor
         List<String> tasks = s.tasks != null ? s.tasks : List.of();
@@ -473,12 +569,8 @@ public final class Menu428Screen extends UiScreen {
             py += 7;
             label(c, "TAREAS", x, py);
             if (s.isOp) {
-                String edit = "Editar";
-                int ew = textRenderer.getWidth(edit);
-                boolean hover = over(x + w - ew - 2, py - 2, ew + 4, 12, mx, my);
-                c.drawText(textRenderer, edit, x + w - ew, py, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
-                hits.add(new Hit(x + w - ew - 2, py - 2, ew + 4, 12,
-                    () -> client.setScreen(new MotdTasksScreen(this, DockOverlay428.cachedTasks(), true))));
+                link(c, "Editar", x + w, py, mx, my,
+                    () -> client.setScreen(new MotdTasksScreen(this, DockOverlay428.cachedTasks(), true)));
             }
             py += 13;
             if (tasks.isEmpty()) {
@@ -502,18 +594,10 @@ public final class Menu428Screen extends UiScreen {
         c.fill(x, py, x + w, py + 1, Theme428.BORDER_SUBTLE);
         py += 7;
         label(c, "MIS NOTAS", x, py);
-        String add = "+ Nota";
-        int aw = textRenderer.getWidth(add);
-        boolean addHover = over(x + w - aw - 2, py - 2, aw + 4, 12, mx, my);
-        c.drawText(textRenderer, add, x + w - aw, py, addHover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
-        hits.add(new Hit(x + w - aw - 2, py - 2, aw + 4, 12, () -> {
-            if (!s.todoList) {
-                command("carpet todoList true", false);
-                s.todoList = true;
-                requestState();
-            }
-            client.setScreen(new TodoQuickInputScreen());
-        }));
+        link(c, "+ Nota", x + w, py, mx, my, () -> openNoteInput(s));
+        if (over(x + w - textRenderer.getWidth("+ Nota") - 2, py - 2, textRenderer.getWidth("+ Nota") + 4, 12, mx, my)) {
+            hoverDesc = "Añadir una nota personal  ·  atajo N";
+        }
         py += 13;
         List<String> todos = s.todos != null ? s.todos : List.of();
         if (todos.isEmpty()) {
@@ -522,11 +606,15 @@ public final class Menu428Screen extends UiScreen {
         }
         for (int i = 0; i < todos.size(); i++) {
             List<OrderedText> wrapped = textRenderer.wrapLines(Text.literal(todos.get(i)), w - 12);
-            if (py + wrapped.size() * 10 > bottom) break;
+            if (py + wrapped.size() * 10 > bottom) {
+                c.drawText(textRenderer, "+" + (todos.size() - i) + " más", x, Math.min(py, bottom - 9), Theme428.TEXT_MUTED, false);
+                break;
+            }
             int idx = i;
             int dx = x + w - 8;
             boolean hover = over(dx - 1, py - 1, 10, 10, mx, my);
             c.drawText(textRenderer, "×", dx, py, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+            if (hover) hoverDesc = "Borrar esta nota";
             hits.add(new Hit(dx - 1, py - 1, 10, 10, () -> {
                 if (ClientPlayNetworking.canSend(TodoActionPayload.ID)) {
                     ClientPlayNetworking.send(new TodoActionPayload("delete", idx, ""));
@@ -540,6 +628,91 @@ public final class Menu428Screen extends UiScreen {
         }
     }
 
+    /** Bloque "Continuar": último apartado abierto y lo que el jugador tiene en marcha. Devuelve la y siguiente. */
+    private int renderContinue(DrawContext c, int x, int y, int w, int mx, int my) {
+        label(c, "CONTINUAR", x, y);
+        int cy = y + 12;
+        List<Resume> items = new ArrayList<>();
+        Section last = lastSectionId != null ? section(lastSectionId) : null;
+        if (last != null) {
+            items.add(new Resume(last.icon, last.title, "Último apartado abierto", () -> openSection(last),
+                "Volver a " + last.title));
+        }
+        Section projects = section("projects");
+        if (projects != null && MaterialsHudOverlay.claimedCount() > 0) {
+            int n = MaterialsHudOverlay.claimedCount();
+            items.add(new Resume(new ItemStack(Items.CHEST), "Mis materiales",
+                n + (n == 1 ? " ítem" : " ítems") + " · faltan " + MaterialsHudOverlay.claimedMissing(),
+                () -> openSection(projects), "Materiales que has reclamado en Proyectos"));
+        }
+        Section perims = section("perimeters");
+        HudSnapshot hud = PerimeterHudOverlay.current();
+        if (perims != null && hud != null && hud.name != null) {
+            String detail = hud.scanning && hud.totalChunks > 0
+                ? "Escaneando " + (hud.scannedChunks * 100 / hud.totalChunks) + "%"
+                : hud.totalClusters + " grupos · " + hud.totalMatchedBlocks + " bloques";
+            items.add(new Resume(new ItemStack(Items.TNT), hud.name, detail, () -> openSection(perims),
+                "Perímetro activo en el HUD"));
+        }
+        if (items.isEmpty()) {
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Nada en marcha todavía", w), x, cy, Theme428.TEXT_MUTED, false);
+            return cy + 16;
+        }
+        int ch = 26;
+        for (Resume r : items) {
+            boolean hover = over(x, cy, w, ch, mx, my);
+            Theme428.drawCard(c, x, cy, w, ch, hover ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG,
+                hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+            c.drawItem(r.icon, x + 5, cy + 5);
+            int tw = w - 30;
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, r.title, tw), x + 25, cy + 4, Theme428.TEXT_PRIMARY, false);
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, r.detail, tw), x + 25, cy + 14, Theme428.TEXT_SECONDARY, false);
+            if (hover) hoverDesc = r.desc;
+            hits.add(new Hit(x, cy, w, ch, r.action));
+            cy += ch + 4;
+        }
+        return cy + 4;
+    }
+
+    /** Pie: descripción de lo que señala el ratón o, en reposo, quién está en línea y los atajos. */
+    private void renderFooter(DrawContext c, int bodyBottom) {
+        Theme428.drawFooter(c, panelX, bodyBottom, panelW, panelY + panelH);
+        int ty = bodyBottom + 7;
+        int left = panelX + 12;
+        if (hoverDesc != null) {
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, hoverDesc, panelW - 24), left, ty, Theme428.TEXT_SECONDARY, false);
+            return;
+        }
+        if (selected >= 0 && selected < visible.size()) {
+            Section sec = visible.get(selected);
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, sec.title + ": " + sec.desc + "  ·  Enter abrir", panelW - 24),
+                left, ty, Theme428.TEXT_SECONDARY, false);
+            return;
+        }
+        String hint = menuKeyName() + " cierra · 1-9 abre · / busca · N nota";
+        int hintX = panelX + panelW - 12 - textRenderer.getWidth(hint);
+        c.drawText(textRenderer, hint, hintX, ty, Theme428.TEXT_MUTED, false);
+
+        // Jugadores en línea en una sola línea: cabeza + nombre mientras quepan.
+        int limit = hintX - 12;
+        List<PlayerListEntry> players = onlinePlayers();
+        int px = left;
+        for (int i = 0; i < players.size(); i++) {
+            PlayerListEntry e = players.get(i);
+            String name = e.getProfile().getName();
+            int need = 12 + textRenderer.getWidth(name) + 8;
+            String more = "+" + (players.size() - i) + " más";
+            boolean lastOne = i == players.size() - 1;
+            if (px + need > limit - (lastOne ? 0 : textRenderer.getWidth(more) + 4)) {
+                if (px + textRenderer.getWidth(more) <= limit) c.drawText(textRenderer, more, px, ty, Theme428.TEXT_MUTED, false);
+                break;
+            }
+            PlayerSkinDrawer.draw(c, e.getSkinTextures(), px, ty - 1, 8);
+            c.drawText(textRenderer, name, px + 11, ty, Theme428.TEXT_SECONDARY, false);
+            px += need;
+        }
+    }
+
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         if (button == 0) {
@@ -550,49 +723,100 @@ public final class Menu428Screen extends UiScreen {
                 }
             }
         }
+        if (!(mx >= searchX && mx < searchX + searchW && my >= searchY && my < searchY + SEARCH_H)) setFocused(null);
         return super.mouseClicked(mx, my, button);
     }
 
-    private void moveSelection(int delta) {
-        if (sections.isEmpty()) return;
+    /** Flechas: izquierda/derecha recorren en orden; arriba/abajo saltan al apartado más cercano de otra fila. */
+    private void moveSelection(int dx, int dy) {
+        if (visible.isEmpty()) return;
         if (selected < 0) {
             selected = 0;
             return;
         }
-        int next = selected + delta;
-        if (delta == 1 || delta == -1) {
-            selected = Math.floorMod(next, sections.size());
-        } else if (next >= 0 && next < sections.size()) {
-            selected = next;
-        } else if (delta > 0 && selected / cols < (sections.size() - 1) / cols) {
-            selected = sections.size() - 1; // fila de abajo incompleta
+        if (dx != 0) {
+            selected = Math.floorMod(selected + dx, visible.size());
+            return;
         }
+        Tile cur = null;
+        for (Tile t : tiles) if (t.index == selected) cur = t;
+        if (cur == null) {
+            selected = Math.floorMod(selected + dy, visible.size());
+            return;
+        }
+        Tile best = null;
+        long bestScore = Long.MAX_VALUE;
+        for (Tile t : tiles) {
+            int vy = t.cy() - cur.cy();
+            if (dy > 0 ? vy <= 0 : vy >= 0) continue;
+            long score = (long) Math.abs(vy) * 1000 + Math.abs(t.cx() - cur.cx());
+            if (score < bestScore) {
+                bestScore = score;
+                best = t;
+            }
+        }
+        if (best != null) selected = best.index;
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (ScreenKeybinds.menuKey != null && ScreenKeybinds.menuKey.matchesKey(keyCode, scanCode)) {
+        boolean typing = searchFocused();
+        if (ScreenKeybinds.menuKey != null && ScreenKeybinds.menuKey.matchesKey(keyCode, scanCode)
+            && (!typing || keyCode == GLFW.GLFW_KEY_TAB)) {
             close();
             return true;
         }
+        if (typing) {
+            switch (keyCode) {
+                case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+                    if (!visible.isEmpty()) openSection(visible.get(Math.max(0, selected)));
+                    return true;
+                }
+                case GLFW.GLFW_KEY_ESCAPE -> {
+                    if (!search.getText().isEmpty()) search.setText("");
+                    else setFocused(null);
+                    return true;
+                }
+                case GLFW.GLFW_KEY_DOWN -> { moveSelection(1, 0); return true; }
+                case GLFW.GLFW_KEY_UP -> { moveSelection(-1, 0); return true; }
+                default -> { return super.keyPressed(keyCode, scanCode, modifiers); }
+            }
+        }
         switch (keyCode) {
-            case GLFW.GLFW_KEY_RIGHT -> { moveSelection(1); return true; }
-            case GLFW.GLFW_KEY_LEFT -> { moveSelection(-1); return true; }
-            case GLFW.GLFW_KEY_DOWN -> { moveSelection(cols); return true; }
-            case GLFW.GLFW_KEY_UP -> { moveSelection(-cols); return true; }
+            case GLFW.GLFW_KEY_RIGHT -> { moveSelection(1, 0); return true; }
+            case GLFW.GLFW_KEY_LEFT -> { moveSelection(-1, 0); return true; }
+            case GLFW.GLFW_KEY_DOWN -> { moveSelection(0, 1); return true; }
+            case GLFW.GLFW_KEY_UP -> { moveSelection(0, -1); return true; }
             case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER, GLFW.GLFW_KEY_SPACE -> {
-                if (selected >= 0 && selected < sections.size()) openSection(sections.get(selected));
-                else moveSelection(0);
+                if (selected >= 0 && selected < visible.size()) openSection(visible.get(selected));
+                else moveSelection(0, 0);
                 return true;
             }
             default -> { }
         }
-        int idx = keyCode - GLFW.GLFW_KEY_1;
-        if (idx >= 0 && idx < 9 && idx < sections.size()) {
+        // Atajos 1-9 y 0 (décimo). Con Shift no: en teclados españoles "/" es Shift+7.
+        boolean plain = (modifiers & (GLFW.GLFW_MOD_SHIFT | GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_ALT)) == 0;
+        int idx = keyCode == GLFW.GLFW_KEY_0 ? 9 : keyCode - GLFW.GLFW_KEY_1;
+        if (plain && idx >= 0 && idx < 10 && idx < visible.size()) {
             selected = idx;
-            openSection(sections.get(idx));
+            openSection(visible.get(idx));
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean charTyped(char chr, int modifiers) {
+        if (!searchFocused()) {
+            if (chr == '/') {
+                setFocused(search);
+                return true;
+            }
+            if (chr == 'n' || chr == 'N') {
+                openNoteInput(DockOverlay428.state());
+                return true;
+            }
+        }
+        return super.charTyped(chr, modifiers);
     }
 }
