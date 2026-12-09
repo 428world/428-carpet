@@ -83,7 +83,9 @@ public final class Menu428Screen extends UiScreen {
             } else if (next instanceof Menu428Screen) {
                 menuChild = null;
             } else if (returnTo != null && (current instanceof Menu428Screen
-                || (current != null && current == menuChild && next.getClass() == current.getClass()))) {
+                || (current != null && current == menuChild && (next.getClass() == current.getClass()
+                    || (current instanceof StatsScreen && next instanceof RegistryScreen)
+                    || (current instanceof RegistryScreen && next instanceof StatsScreen))))) {
                 // Recién abierta desde el menú, o la misma pantalla reconstruida al llegarle datos nuevos.
                 menuChild = next;
             }
@@ -162,7 +164,8 @@ public final class Menu428Screen extends UiScreen {
         add(out, s, s.perimeters, "commandPerimeters", "Perímetros", "Zonas, paleta de bloques y guías 3D", "perimeters", Items.TNT, 1);
         add(out, s, s.actions, "commandActions", "Acciones", "Automatizar comandos del servidor", "actions", Items.COMPARATOR, 1);
         if (s.isOp) add(out, s, s.viewInv, "commandViewInventory", "Inventarios", "Ver y editar inventarios de jugadores y bots", "inventories", Items.ENDER_CHEST, 2);
-        if (s.isOp) add(out, s, s.stats, "commandStats", "Stats", "Jugadores, bots y estadísticas", "stats", Items.WRITABLE_BOOK, 2);
+        if (s.isOp) add(out, s, s.stats, "commandStats", "Stats", "Scoreboards y objetivos", "stats", Items.WRITABLE_BOOK, 2);
+        if (s.isOp) add(out, s, s.stats, "commandStats", "Registro", "Jugadores, bots y archivos", "registry", Items.NAME_TAG, 2);
         if (s.isOp) out.add(new Section("Rules", "Reglas de Carpet, 428 y Aeternum", "rules", new ItemStack(Items.COMMAND_BLOCK), null, 2));
         return out;
     }
@@ -206,7 +209,10 @@ public final class Menu428Screen extends UiScreen {
         lastSectionId = section.id;
         returnTo = this;
         if (local != null) client.setScreen(local);
-        else ClientPlayNetworking.send(new ScreenOpenRequestPayload(section.id));
+        else {
+            RegistryScreen.openNext = "registry".equals(section.id);
+            ClientPlayNetworking.send(new ScreenOpenRequestPayload(section.id));
+        }
     }
 
     /** Abre el cuadro de nueva nota; si la regla está apagada y eres OP, la activa antes. */

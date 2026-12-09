@@ -35,7 +35,7 @@ public final class ScreenOpenNetworking {
                 case "exploration" -> { if (Carpet428Settings.explorationManager) ExplorationMapNetworking.open(player); }
                 case "actions" -> { if (Carpet428Settings.commandActions) CommandPacksNetworking.sendSnapshot(player, true); }
                 case "rules" -> { if (player.hasPermissionLevel(2)) CarpetRulesNetworking.sendSnapshot(player, true); }
-                case "stats" -> { if (Carpet428Settings.commandStats && player.hasPermissionLevel(2)) StatsNetworking.sendSnapshot(player, true); }
+                case "stats", "registry" -> { if (Carpet428Settings.commandStats && player.hasPermissionLevel(2)) StatsNetworking.sendSnapshot(player, true); }
             }
         }));
         ServerPlayNetworking.registerGlobalReceiver(MotdTasksSavePayload.ID, (payload, context) -> context.server().execute(() -> {

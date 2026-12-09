@@ -128,8 +128,8 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | Acciones · editor | P3 | Pendiente |
 | Inventarios (OP) | P3 | Pendiente |
 | Inventario de bot / jugador | P3 | Pendiente |
-| Stats · Registro (OP) | P1 | Pendiente |
-| Stats · Scoreboards (OP) | P2 | Pendiente |
+| Registro (OP) | P1 | Hecho, falta probar en juego |
+| Stats · Scoreboards (OP) | P2 | Hecho, falta probar en juego |
 | Rules (OP) | P1 | Hecho, falta probar en juego |
 | Pantallas menores | P3 | Pendiente |
 | Dock de Tab | — | Se deja para el final |
@@ -307,6 +307,43 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
   - ★ a la izquierda para fijarla en Favoritas. Se guarda por servidor en `config/carpet428/rule_favorites.json`.
   - Clic en la fila: se expande con la descripción completa, «Por defecto · Categorías» y «Copiar /carpet …» (copia el comando con el valor actual).
 - **Pie:** leyenda del punto ámbar y de la ★; los mensajes del servidor salen ahí unos segundos.
+
+### Stats y Registro: dos pantallas
+
+Antes eran una sola («STATS ADMIN» con pestañas). Ahora:
+
+- **Stats** (`StatsScreen`): solo scoreboards. Entrada «Stats · Scoreboards y objetivos» en el menú.
+- **Registro** (`RegistryScreen`): registro de UUIDs, archivos raros, consulta por nick, detalle de jugador, migración y guía. Entrada «Registro · Jugadores, bots y archivos» en el menú y en el dock.
+- Las dos usan el mismo `StatsDataPayload`. El cliente abre Registro si `RegistryScreen.openNext` está activo; si no, Stats. El servidor acepta `stats` y `registry` en `ScreenOpenRequestPayload`.
+- Cada una tiene un botón en la cabecera para saltar a la otra, y se conserva el «← Menú».
+
+### Stats (`StatsScreen`)
+
+- **Cabecera:** «N objetivos · X en sidebar» y botón «Registro».
+- **Barra lateral:** buscador y «+», grupos Fijados / Todos / Resto con el hueco de sidebar como chip y la fila de interruptores ae-*. Clic derecho en un objetivo: Editar, Mostrar/Quitar del sidebar, Borrar… (con confirmación en rojo).
+- **Vista:** nombre y datos del objetivo, Editar y «···» (limpiar ae-*, con confirmación), buscador de entradas, orden, filtros con contador, fila Σ Total y lista con posición, barra y valor abreviado. Clic en el valor para editarlo; × borra con dos clics.
+- **Pie:** estado, «Mostrar en sidebar» (solo si no está) y Refrescar; en el formulario, Crear/Guardar y Cancelar. Esc cierra el menú, la edición o el formulario.
+- **Caras:** las entradas que parecen jugadores (`[A-Za-z0-9_]{1,16}`) llevan su cara. Clic en la cara o el nombre abre su vista de jugador.
+- **Modo Jugadores** (selector «Objetivos | Jugadores» bajo el buscador):
+  - La barra lateral lista los jugadores con alguna puntuación, con cara y en cuántos objetivos salen. El buscador filtra por nick; el «+» se oculta.
+  - El panel muestra cara grande, nombre, tipo (HUMAN/BOT…), nº de objetivos, primeros puestos y si está conectado. Debajo, una fila por objetivo con puesto (#1 oro, #2 plata, #3 bronce), «de N», barra respecto al máximo del objetivo y valor. Clic en una fila abre ese objetivo.
+  - Servidor: acciones `list_score_players` y `select_score_player`; responden con `ScoreboardDetailPayload` usando las claves `StatsNetworking.PLAYERS_KEY` y `PLAYER_KEY_PREFIX + nick`. Los holders que empiezan por `#` no cuentan para el puesto.
+- **De dónde sale la cara** (`PlayerFaces`): si está conectado, la skin de la lista de jugadores; si no, la UUID del registro (o del jugador conectado) se pide una vez a Mojang y se guarda en memoria. Cuentas offline o sin UUID: skin por defecto.
+
+### Registro (`RegistryScreen`)
+
+- **Cabecera:** «N UUIDs · M anomalías» (anomalías en rojo). Botones «?» (guía), «Consulta», «Archivos (n)» (solo si hay archivos raros) y «Stats». El botón de la vista abierta queda resaltado y vuelve al registro; Esc también.
+- **Barra lateral agrupada:** Tipo (Todos, Humanos, Bots, Sin clasificar), Cuenta (Online, Offline) y Revisar (Anomalías en rojo, Sin nombre, Con nombre), cada uno con su número.
+- **Tabla:** buscador «Nombre o UUID…», orden y columnas JUGADOR · TIEMPO · MINADOS · CRAFTEOS · TIPO.
+  - ● verde = cuenta online (v4), ○ gris = offline (v3). La UUID sale al pasar el ratón por el nombre.
+  - Filas con anomalía: borde rojo y chip «falta stats» / «sin archivos»; clic en el chip la subsana.
+  - UUID online sin nombre: chip «Consultar» que pregunta a Mojang.
+  - Tipo como chip «HUMANO ▾»: clic para rotar Sin clasificar → Humano → Bot.
+  - × al pasar el ratón: borra entrada y archivos con dos clics (ya no hace falta Shift).
+  - Clic en la fila: detalle del jugador (Estadísticas, Inventario / Ender, Migrar, TP última pos., Abrir editor inv.).
+- **Pie:** estado o progreso de la consulta masiva, Re-escanear, «Consultar online» (solo si hay UUIDs online sin nombre; «Cancelar» mientras corre) y «Subsanar N…» (solo si hay anomalías), que abre un diálogo con las reglas y la lista de lo que se va a subsanar.
+- **Archivos raros:** igual que antes; «Borrar todo» ya no pide Shift, sino un segundo clic («¿Confirmar?»).
+- Los botones que antes salían en gris (TP sin posición, opciones de migración no disponibles, Asignar/Borrar/Detalle en Consulta) ahora se ocultan.
 
 ### Al terminar el rediseño
 

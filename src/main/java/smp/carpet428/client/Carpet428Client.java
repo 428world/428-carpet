@@ -111,7 +111,10 @@ public final class Carpet428Client implements ClientModInitializer {
         }));
         ClientPlayNetworking.registerGlobalReceiver(StatsDataPayload.ID, (payload, context) -> context.client().execute(() -> {
             if (context.client().currentScreen instanceof StatsScreen screen) screen.replaceData(payload.json(), payload.statusMessage(), payload.statusError());
-            else if (payload.openScreen()) context.client().setScreen(new StatsScreen(payload.json()));
+            else if (context.client().currentScreen instanceof RegistryScreen screen) screen.replaceData(payload.json(), payload.statusMessage(), payload.statusError());
+            else if (payload.openScreen()) {
+                context.client().setScreen(RegistryScreen.consumeOpenNext() ? new RegistryScreen(payload.json()) : new StatsScreen(payload.json()));
+            }
         }));
         ClientPlayNetworking.registerGlobalReceiver(ScoreboardDetailPayload.ID, (payload, context) -> context.client().execute(() -> {
             if (context.client().currentScreen instanceof StatsScreen screen) {
@@ -124,7 +127,7 @@ public final class Carpet428Client implements ClientModInitializer {
             }
         }));
         ClientPlayNetworking.registerGlobalReceiver(PlayerDetailPayload.ID, (payload, context) -> context.client().execute(() -> {
-            if (context.client().currentScreen instanceof StatsScreen screen) {
+            if (context.client().currentScreen instanceof RegistryScreen screen) {
                 screen.acceptPlayerDetail(payload.uuid(), payload.json());
             }
         }));

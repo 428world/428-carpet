@@ -214,6 +214,7 @@ public final class DockOverlay428 {
         if (s.perimeters) out.add(new DockAction("Perímetros", "perimeters", new ItemStack(Items.TNT)));
         if (s.exploration) out.add(new DockAction("Mapa", "exploration", new ItemStack(Items.FILLED_MAP)));
         if (s.stats && s.isOp) out.add(new DockAction("Stats", "stats", new ItemStack(Items.WRITABLE_BOOK)));
+        if (s.stats && s.isOp) out.add(new DockAction("Registro", "registry", new ItemStack(Items.NAME_TAG)));
         if (s.isOp) out.add(new DockAction("Rules", "rules", new ItemStack(Items.COMMAND_BLOCK)));
         return out;
     }
@@ -848,6 +849,7 @@ public final class DockOverlay428 {
             for (int i = 0; i < actions.size(); i++) {
                 int tx = startX + i * (TILE_W + TILE_GAP);
                 if (mx >= tx && mx < tx + TILE_W && my >= tileY && my < tileY + TILE_H) {
+                    RegistryScreen.openNext = "registry".equals(actions.get(i).screenId);
                     ClientPlayNetworking.send(new ScreenOpenRequestPayload(actions.get(i).screenId));
                     closeAfterAction(client, false);
                     return;
