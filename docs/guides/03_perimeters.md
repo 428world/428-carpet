@@ -53,6 +53,6 @@ Herramienta para definir regiones de perímetros, escanear bloques problemático
 ### Integración con AeternumBot (Alertas en Discord)
 Las alertas de vigilancia están pensadas para conectarse con el plugin `Plugins/world-eater.py` de **AeternumBot**:
 
-1. `AeternumCarpet` emite los eventos de progreso/estancamiento/finalización en el log del servidor con el marcador `[AeternumCarpet] [WE] `.
+1. `Carpet428` emite los eventos de progreso/estancamiento/finalización en el log del servidor con el marcador `[Carpet428] [WE] `.
 2. `AeternumBot` captura esos eventos y publica embeds de alerta en el canal configurado en `WorldEater.Channel ID` (desde `/config` en el bot).
 3. Cada embed incluye botones persistentes para que los jugadores se suscriban por **Ping** en el canal o por **DM** (si `WorldEater.Allow DM` está habilitado).

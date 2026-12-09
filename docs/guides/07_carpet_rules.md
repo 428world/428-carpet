@@ -1,6 +1,6 @@
 # Reglas de Carpet (`/rules`)
 
-Interfaz visual para buscar, filtrar y modificar en vivo todas las reglas de **Fabric Carpet**, **Aeternum Carpet** y otras extensiones instaladas, con soporte para guardar valores por defecto en `carpet.conf`.
+Interfaz visual para buscar, filtrar y modificar en vivo todas las reglas de **Fabric Carpet**, **428 Carpet** y otras extensiones instaladas, con soporte para guardar valores por defecto en `carpet.conf`.
 
 ![Reglas de Carpet](../images/07_carpet_rules.png)
 
@@ -21,8 +21,8 @@ Interfaz visual para buscar, filtrar y modificar en vivo todas las reglas de **F
 ### Barra Lateral Izquierda
 - **Todas:** Lista completa de reglas cargadas en el servidor.
 - **Modificadas:** Muestra únicamente las reglas cuyo valor actual difiere del default.
-- **Por Manager / Mod:** Agrupa por `Aeternum`, `Carpet`, `Carpet Extra`, `Carpet Org`, `Chronos`, `TIS Addition`, etc.
-- **Subcarpetas de Aeternum:**
+- **Por Manager / Mod:** Agrupa por `428`, `Carpet`, `Carpet Extra`, `Carpet Org`, `Chronos`, `TIS Addition`, etc.
+- **Subcarpetas de 428:**
   - `Bots` (`reloadFakePlayers`, `editBotInventory`)
   - `Comandos` (`commandStats`, `commandPerimeters`, `commandProjects`, etc.)
   - `Feature`

@@ -30,7 +30,7 @@ Cada tarjeta muestra el nombre del proyecto, cantidad de secciones/subregiones y
 ### Footer y HUD en Pantalla
 - **HUD `ON` / `OFF`:** Activa o desactiva el overlay flotante con tus materiales reclamados pendientes.
 - **Posición (`NW`, `N`, `NE`, `E`, `SE`, `S`, `SW`, `W`):** Rota en qué esquina o borde de la pantalla se muestra el HUD.
-- La configuración del HUD se guarda en el cliente en `config/aeternum-carpet/hud.json`.
+- La configuración del HUD se guarda en el cliente en `config/carpet428/hud.json`.
 
 ### Vista de Detalle: Materiales y Subregiones
 Al entrar en un proyecto puedes alternar entre dos pestañas:

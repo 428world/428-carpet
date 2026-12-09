@@ -60,7 +60,7 @@ Haz clic en cualquier tarjeta para abrir su vista detallada:
 ### Gestión en Caliente
 - **+ Nueva scoreboard:** Crea objetivos usando:
   - Stats vanilla de Minecraft (`mined`, `used`, `crafted`, `broken`, `picked_up`, `dropped`, `killed`, `killed_by`, `custom`).
-  - **Trackers custom:** `aeternum:dig_all` (todo lo picado) y `aeternum:placed_blocks` (bloques colocados).
+  - **Trackers custom:** `carpet428:dig_all` (todo lo picado) y `carpet428:placed_blocks` (bloques colocados).
   - **Scoreboards por área:**
     - `Rectángulo`: delimitado por dos esquinas.
     - `Custom`: delimitado por contorno cerrado (hasta **1,000,000 de bloques**), evaluado por la posición del bloque.

@@ -1,4 +1,4 @@
-# Utilidades de Supervivencia (`/waypoints`, `/cs`, `/carefulbreak`, `/hat`, `/sitbehaviour`)
+# Utilidades de Supervivencia (`/waypoints`, `/cs`, `/carefulbreak`, `/hat`)
 
 Conjunto de herramientas QoL para movilidad, construcción técnica y administración ligera.
 
@@ -17,7 +17,8 @@ Conjunto de herramientas QoL para movilidad, construcción técnica y administra
 ```
 
 - **`add`:** Si omites `[pos]`, guarda tu posición y dimensión actuales.
-- **`list`:** Lista todos los waypoints globales con botones clicables `[TP]` y `[X]`.
+- **`list`:** Lista todos los waypoints globales con botones clicables `[TP]` (solo en creativo) y `[X]`.
+- **`tp`:** Solo disponible en modo creativo.
 
 ---
 
@@ -28,7 +29,6 @@ Conjunto de herramientas QoL para movilidad, construcción técnica y administra
 - **Comportamiento:**
   - `"on"`: Alterna entre tu modo supervivencia y modo espectador guardando tu posición original para devolverte al salir.
   - `"restrictive"`: Impide activar `/cs` si el jugador está en peligro (daño reciente, caída, etc.).
-  - Complementable con `spectatorPortalTravel=true` para cruzar portales en modo espectador.
 
 ---
 
@@ -53,4 +53,3 @@ Conjunto de herramientas QoL para movilidad, construcción técnica y administra
 | --- | --- | --- | --- |
 | **Equipar en cabeza** | `commandHat` | `false` | `/hat` — Equipa el ítem de la mano en la cabeza (bloqueado en espectador o si hay *Maldición de ligamiento*). |
 | **Cambio de dimensión** | `commandDimension` | `false` | `/overworld`, `/nether`, `/end` — Solo en Creativo o Espectador. |
-| **Sentarse y limpieza** | `playerSit` | `false` | Agacharse 3 veces rápidas para sentarse. OPs (nivel 2): `/sitbehaviour clean armor_stands` limpia armor stands residuales. |

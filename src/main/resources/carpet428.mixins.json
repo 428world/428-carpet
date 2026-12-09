@@ -1,0 +1,43 @@
+{
+	"required": true,
+	"package": "smp.carpet428.mixin",
+	"plugin": "smp.carpet428.mixin.MixinPlugin428",
+	"compatibilityLevel": "JAVA_21",
+	"mixins": [
+		"PhantomSpawnerMixin",
+		"SpawnHelperInfoAccessor",
+		"PlayerEntityMixin",
+		"ServerWorldMixin",
+		"ServerPlayNetworkHandlerMixin",
+		"ServerPlayerInteractionManagerMixin",
+		"HopperBlockEntityMixin",
+		"EndermanPickUpBlockGoalMixin",
+		"EndermanPlaceBlockGoalMixin",
+		"BlockMixin",
+		"EntityPlayerActionPackMixin",
+		"ArmorStandEntityAccessor",
+		"NeighborUpdaterMixin",
+		"MinecraftServerMixin",
+		"PlayerManagerMixin",
+		"StatHandlerMixin",
+		"BlockItemMixin",
+		"ScreenHandlerMixin",
+		"ServerScoreboardMixin",
+		"LithiumHopperHelperMixin",
+		"SyncmaticaServerCommMixin"
+	],
+	"client": [
+		"client.ClientPlayNetworkHandlerMixin",
+		"client.InGameHudMixin",
+		"client.MouseMixin",
+		"client.MinecraftClientMixin",
+		"client.HandledScreenAccessor",
+		"client.KeyboardMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

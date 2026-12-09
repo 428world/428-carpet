@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>428 Carpet · Rediseño pestaña por pestaña</title>
+<style>
+  :root{
+    --bg:#0b0c10; --panel:#121318; --card:#1a1b21; --card-h:#23242c; --sel:#2c2d36;
+    --b1:#2a2b33; --b2:#4a4b55; --t1:#f2f2f2; --t2:#b9bac2; --t3:#6f7079;
+    --green:#5fd38a; --amber:#f0b44c; --red:#e0605a; --blue:#6aa7ff; --violet:#b48cff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#07080b;color:var(--t1);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+  .mc{font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;letter-spacing:.2px}
+  header.top{padding:32px 40px 16px;border-bottom:1px solid var(--b1);background:linear-gradient(180deg,#14151b,#07080b)}
+  header.top h1{margin:0 0 6px;font-size:26px}
+  header.top p{margin:0;color:var(--t2);max-width:900px}
+  nav.toc{position:sticky;top:0;z-index:5;background:#07080bee;backdrop-filter:blur(6px);border-bottom:1px solid var(--b1);padding:8px 40px;display:flex;flex-wrap:wrap;gap:6px}
+  nav.toc a{color:var(--t2);text-decoration:none;font-size:12px;padding:3px 9px;border:1px solid var(--b1);border-radius:3px}
+  nav.toc a:hover{color:var(--t1);border-color:var(--b2)}
+  main{padding:8px 40px 80px;max-width:1500px;margin:0 auto}
+  section.tab{margin-top:48px;padding-top:12px;border-top:1px solid var(--b1)}
+  section.tab h2{margin:0 0 4px;font-size:22px}
+  section.tab .file{color:var(--t3);font-size:12px;font-family:Consolas,monospace}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:16px}
+  @media (max-width:1100px){.cols{grid-template-columns:1fr}}
+  .col h3{margin:0 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:1.5px;color:var(--t3)}
+  .col.new h3{color:var(--green)}
+  .shot{width:100%;border:1px solid var(--b1);border-radius:4px;display:block}
+  .notes{margin-top:12px;font-size:13px;color:var(--t2)}
+  .notes ul{margin:4px 0 0;padding-left:18px}
+  .notes li{margin:2px 0}
+  .notes b{color:var(--t1)}
+  .prob li::marker{color:var(--red)}
+  .prop li::marker{color:var(--green)}
+  .prio{display:inline-block;font-size:11px;padding:1px 7px;border-radius:10px;margin-left:8px;vertical-align:middle}
+  .p1{background:#3a1d1d;color:#ff9b95}.p2{background:#3a301b;color:#ffd38a}.p3{background:#1c2b22;color:#9be3b4}
+
+  /* ---- Mockups estilo Theme428 ---- */
+  .win{background:var(--panel);border:1px solid var(--b2);border-radius:2px;overflow:hidden;color:var(--t1)}
+  .win .hd{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--b1);border-left:3px solid var(--t1);min-height:44px}
+  .win .hd .tt{font-weight:600;text-transform:uppercase;font-size:12px}
+  .win .hd .st{color:var(--t2);font-size:11px}
+  .win .hd .sp{flex:1}
+  .win .ft{border-top:1px solid var(--b1);padding:5px 12px;color:var(--t3);font-size:11px;display:flex;gap:10px;align-items:center}
+  .win .bd{padding:10px 12px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;background:var(--card);border:1px solid var(--b1);color:var(--t2);padding:3px 9px;font-size:11px;border-radius:2px;white-space:nowrap}
+  .btn.on{background:var(--sel);border-color:var(--t1);color:var(--t1)}
+  .btn.pri{background:#1f3a2a;border-color:var(--green);color:#c8f5d8}
+  .btn.dng{border-color:#6a2a28;color:#ff9b95}
+  .btn.ghost{background:transparent;border-color:transparent;color:var(--t3)}
+  .card{background:var(--card);border:1px solid var(--b1);border-radius:2px;padding:7px 9px}
+  .card.h{background:var(--card-h);border-color:var(--b2)}
+  .lbl{color:var(--t3);font-size:10px;letter-spacing:1px;text-transform:uppercase;margin:8px 0 4px}
+  .row{display:flex;gap:6px;align-items:center}
+  .grow{flex:1;min-width:0}
+  .muted{color:var(--t3)}.sec{color:var(--t2)}
+  .chip{display:inline-block;font-size:10px;padding:0 5px;border:1px solid var(--b2);color:var(--t2);border-radius:2px}
+  .chip.g{border-color:#2f6b45;color:var(--green)}.chip.a{border-color:#6b5426;color:var(--amber)}.chip.r{border-color:#6a2a28;color:var(--red)}.chip.b{border-color:#2c4a73;color:var(--blue)}.chip.v{border-color:#4b3a73;color:var(--violet)}
+  .input{background:#08090c;border:1px solid var(--b1);color:var(--t3);padding:3px 8px;font-size:11px;border-radius:2px}
+  .bar{height:4px;background:#2a2b33;border-radius:2px;overflow:hidden}
+  .bar>i{display:block;height:100%;background:var(--t1)}
+  .bar.g>i{background:var(--green)}.bar.a>i{background:var(--amber)}
+  .side{width:150px;border-right:1px solid var(--b1);padding:8px 6px;flex-shrink:0}
+  .side .it{padding:3px 6px;font-size:11px;color:var(--t2);display:flex;justify-content:space-between}
+  .side .it.on{background:var(--sel);color:var(--t1);border-left:2px solid var(--t1)}
+  .side .grp{color:var(--t3);font-size:10px;letter-spacing:1px;text-transform:uppercase;padding:8px 6px 2px}
+  .tile{background:var(--card);border:1px solid var(--b1);padding:8px 4px 6px;text-align:center;font-size:11px;color:var(--t2);position:relative}
+  .tile .ic{font-size:18px;display:block;margin-bottom:2px}
+  .tile .k{position:absolute;left:4px;top:2px;color:var(--t3);font-size:9px}
+  .tile .badge{position:absolute;right:4px;top:3px;font-size:9px;color:var(--amber)}
+  .tile.off{opacity:.55}
+  .kbd{font-size:9px;border:1px solid var(--b2);border-radius:2px;padding:0 3px;color:var(--t3)}
+  .sw{display:inline-block;width:26px;height:13px;border-radius:7px;background:#2a2b33;position:relative;vertical-align:middle}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:9px;height:9px;border-radius:50%;background:var(--t3)}
+  .sw.on{background:#1f5134}.sw.on::after{left:15px;background:var(--green)}
+  .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--amber);margin-right:4px;vertical-align:middle}
+  .mono{font-family:Consolas,monospace}
+  .tag-op{font-size:9px;color:var(--violet);border:1px solid #4b3a73;padding:0 3px;border-radius:2px;margin-left:3px}
+  .summary{margin-top:28px;background:#101117;border:1px solid var(--b1);border-radius:4px;padding:16px 20px}
+  .summary h2{margin-top:0}
+  .summary table{border-collapse:collapse;width:100%;font-size:13px}
+  .summary td,.summary th{text-align:left;padding:5px 8px;border-bottom:1px solid var(--b1);vertical-align:top}
+  .summary th{color:var(--t3);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:1px}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>428 Carpet · Rediseño pestaña por pestaña</h1>
+  <p>Para cada pantalla: a la izquierda cómo está ahora (captura real o, si no hay, reconstrucción fiel al código), a la derecha la propuesta como maqueta con el mismo estilo Theme428, y debajo los problemas detectados y los cambios concretos. Las etiquetas <span class="prio p1">P1</span> <span class="prio p2">P2</span> <span class="prio p3">P3</span> indican prioridad sugerida.</p>
+  <p class="mc" style="margin-top:8px;color:var(--t3)">Principios comunes: una sola fila de pestañas arriba · acción principal siempre abajo a la derecha · nada de texto críptico (E:14 I:36, SB 7.68) sin etiqueta · estados vacíos con un botón que resuelve · confirmación en todo lo destructivo · teclas rápidas visibles.</p>
+</header>
+
+<nav class="toc">
+  <a href="#menu">Menú 428</a><a href="#guias">Guías</a><a href="#proyectos">Proyectos</a><a href="#materiales">Materiales</a><a href="#subregiones">Subregiones</a><a href="#perimetros">Perímetros</a><a href="#mapa">Mapa</a><a href="#waypoints">Waypoints</a><a href="#buscar">Buscar</a><a href="#acciones">Acciones</a><a href="#editor">Editor de acciones</a><a href="#inventarios">Inventarios</a><a href="#botinv">Inventario de bot</a><a href="#stats">Stats</a><a href="#scoreboards">Scoreboards</a><a href="#rules">Rules</a><a href="#menores">Pantallas menores</a><a href="#resumen">Resumen</a>
+</nav>
+
+<main>
+
+<!-- ============ MENÚ ============ -->
+<section class="tab" id="menu">
+  <h2>Menú 428 <span class="prio p1">P1</span></h2>
+  <div class="file">Menu428Screen.java · se abre con Tab / logo / tecla K</div>
+  <div class="cols">
+    <div class="col">
+      <h3>Ahora</h3>
+      <div class="win">
+        <div class="hd"><span style="font-size:20px">🟪</span><div><div class="tt">428</div><div class="st">Tiempo activo: 5 años 197 días</div></div><span class="sp"></span><span class="btn">SMP</span><span class="btn">CMP</span><span class="btn">MMP</span><span class="btn ghost">×</span></div>
+        <div class="row" style="align-items:stretch">
+          <div class="bd grow">
+            <div class="lbl">Apartados</div>
+            <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:5px">
+              <div class="tile"><span class="k">1</span><span class="ic">📚</span>Guías</div>
+              <div class="tile"><span class="k">2</span><span class="ic">📦</span>Proyectos</div>
+              <div class="tile"><span class="k">3</span><span class="ic">🧨</span>Perímetros</div>
+              <div class="tile"><span class="k">4</span><span class="ic">🗺️</span>Mapa</div>
+              <div class="tile"><span class="k">5</span><span class="ic">🧭</span>Waypoints</div>
+              <div class="tile"><span class="k">6</span><span class="ic">🔭</span>Buscar</div>
+              <div class="tile"><span class="k">7</span><span class="ic">⚙️</span>Acciones</div>
+              <div class="tile"><span class="k">8</span><span class="ic">🟫</span>Inventarios</div>
+              <div class="tile"><span class="k">9</span><span class="ic">📖</span>Stats</div>
+              <div class="tile"><span class="ic">⬛</span>Rules</div>
+            </div>
+            <div class="lbl">Continuar</div>
+            <div class="row"><div class="card grow sec" style="font-size:11px">Proyectos<br><span class="muted">Volver a Proyectos</span></div><div class="card grow sec" style="font-size:11px">Mis materiales<br><span class="muted">3 reclamados</span></div></div>
+            <div class="lbl">Rápido</div>
+            <div class="row"><span class="btn on">Overworld</span><span class="btn">Nether</span><span class="btn">End</span><span class="btn">Cámara</span><span class="btn">Careful break: sneak</span></div>
+          </div>
+          <div class="bd" style="width:180px;border-left:1px solid var(--b1)">
+            <div class="lbl">Jugadores <span style="float:right">4</span></div>
+            <div class="sec" style="font-size:11px">Duartyh<br>SheronMan<br>XMasi<br><span class="muted">+1 más</span></div>
+            <div class="lbl">Tareas <span style="float:right">Editar</span></div>
+            <div style="font-size:11px">[1] Comandos: !!mdhelp<br>[2] Picar en el peri…</div>
+            <div class="lbl">Mis notas <span style="float:right">+ Nota</span></div>
+            <div style="font-size:11px">Terminar raid farm ×<br>Traer 3 SB de stone ×</div>
+          </div>
+        </div>
+        <div class="ft">Clic en un apartado · 1-9 para abrir · Esc cierra</div>
+      </div>
+      <img class="shot" style="margin-top:10px" src="../docs/images/13_dock_and_motd.png" alt="Dock y MOTD anteriores">
+      <div class="notes muted">Captura antigua (dock + MOTD, aún con PMP y marca Aeternum) como referencia de dónde venimos.</div>
+    </div>
+    <div class="col new">
+      <h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><span style="font-size:20px">🟪</span><div><div class="tt">428 · SMP</div><div class="st">5 años 197 días · 14.8 mspt · 4 conectados</div></div><span class="sp"></span>
+          <span class="btn on">SMP</span><span class="btn">CMP</span><span class="btn">MMP</span><span class="btn ghost">×</span></div>
+        <div class="row" style="align-items:stretch">
+          <div class="bd grow">
+            <div class="row"><div class="input grow">🔍 Escribe para saltar a un apartado, waypoint o guía…</div><span class="kbd">/</span></div>
+            <div class="lbl">Juego</div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px">
+              <div class="tile"><span class="k">1</span><span class="ic">📚</span>Guías</div>
+              <div class="tile"><span class="k">2</span><span class="ic">🗺️</span>Mapa</div>
+              <div class="tile"><span class="k">3</span><span class="ic">🧭</span>Waypoints<span class="badge">12</span></div>
+              <div class="tile"><span class="k">4</span><span class="ic">🔭</span>Buscar</div>
+            </div>
+            <div class="lbl">Construcción</div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px">
+              <div class="tile"><span class="k">5</span><span class="ic">📦</span>Proyectos<span class="badge">5</span></div>
+              <div class="tile"><span class="k">6</span><span class="ic">🧨</span>Perímetros<span class="badge" style="color:var(--green)">●</span></div>
+              <div class="tile"><span class="k">7</span><span class="ic">⚙️</span>Acciones</div>
+              <div></div>
+            </div>
+            <div class="lbl">Admin <span class="tag-op">OP</span></div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:5px">
+              <div class="tile"><span class="k">8</span><span class="ic">🟫</span>Inventarios</div>
+              <div class="tile"><span class="k">9</span><span class="ic">📖</span>Stats<span class="badge" style="color:var(--red)">22</span></div>
+              <div class="tile"><span class="k">0</span><span class="ic">⬛</span>Rules</div>
+              <div class="tile off" title="regla apagada: se activa al abrir"><span class="ic">🧭</span>…<br><span class="muted" style="font-size:9px">apagado</span></div>
+            </div>
+            <div class="lbl">Rápido</div>
+            <div class="row" style="flex-wrap:wrap">
+              <span class="btn on">🌍 Overworld</span><span class="btn">🔥 Nether</span><span class="btn">🌌 End</span>
+              <span class="btn">🎥 Cámara <span class="kbd">C</span></span>
+              <span class="btn">⛏ Careful <span class="sw on"></span> sneak ▾</span>
+            </div>
+          </div>
+          <div class="bd" style="width:200px;border-left:1px solid var(--b1)">
+            <div class="lbl">Continuar</div>
+            <div class="card h" style="font-size:11px">📦 RaidFarm_Deco<br><div class="bar g" style="margin:3px 0"><i style="width:82%"></i></div><span class="muted">Obra 82% · 3 claims tuyos</span></div>
+            <div class="card" style="font-size:11px;margin-top:4px">🧨 over6 <span class="muted">· escaneando 34%</span></div>
+            <div class="lbl">Tareas del servidor</div>
+            <div style="font-size:11px">☐ Picar en el peri de Spawn<br>☐ Litemática granja de Raids</div>
+            <div class="lbl">Mis notas <span style="float:right" class="sec">+ <span class="kbd">N</span></span></div>
+            <div style="font-size:11px">☐ Terminar raid farm<br>☑ <s class="muted">Traer 3 SB stone</s></div>
+          </div>
+        </div>
+        <div class="ft"><span>Tab cierra · 0-9 abre · / busca · N nota</span><span class="sp" style="flex:1"></span><span>Duartyh, SheronMan, XMasi +1</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b>
+      <li>10 apartados en una rejilla plana sin agrupar: lo de jugador y lo de admin se mezclan; a un OP le cuesta encontrar Rules (sin número de tecla).</li>
+      <li>"Continuar" y "Rápido" compiten con la rejilla en la misma columna; la columna derecha (jugadores) ocupa espacio para una lista que ya da el Tab vanilla.</li>
+      <li>Las tiles no dicen nada del estado (proyectos pendientes, anomalías de stats, perímetro escaneando).</li>
+      <li>Las notas se borran con × pero no se pueden marcar como hechas.</li>
+    </ul>
+    <ul class="prop"><b>Propuesta</b>
+      <li>Agrupar en <b>Juego / Construcción / Admin (OP)</b>; teclas 1-9 y <b>0 para Rules</b>.</li>
+      <li><b>Badges</b> en las tiles: nº de proyectos, waypoints, anomalías (rojo), punto verde si hay escaneo activo.</li>
+      <li>Barra de <b>búsqueda universal</b> (tecla /) que salta a apartado, waypoint, guía o regla.</li>
+      <li>Columna derecha = <b>Continuar + Tareas + Notas</b> con checkbox; jugadores pasan al pie en una línea.</li>
+      <li>Careful break como <b>interruptor + desplegable de modo</b> en vez de ciclar off→sneak→always con clics.</li>
+      <li>Cabecera con mspt y servidor actual marcado.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============ GUÍAS ============ -->
+<section class="tab" id="guias">
+  <h2>Guías <span class="prio p2">P2</span></h2>
+  <div class="file">GuideScreen.java</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3><img class="shot" src="../docs/images/11_guide_reader.png" alt="Guías ahora"></div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Guías</div><div class="st">Guides › Para todos › /guide</div></div><span class="sp"></span><span class="btn on">ES</span><span class="btn">EN</span><span class="btn ghost">×</span></div>
+        <div class="row" style="align-items:stretch;min-height:300px">
+          <div class="side">
+            <div class="input" style="margin-bottom:6px">🔍 Buscar en guías…</div>
+            <div class="grp">Empezar</div><div class="it on">Guides</div><div class="it">Comandos</div><div class="it">Servidores</div>
+            <div class="grp">Construir</div><div class="it">Materiales</div><div class="it">Perímetros</div><div class="it">Organización</div>
+            <div class="grp">Admin <span class="tag-op">OP</span></div><div class="it">Backups</div><div class="it">Reglas</div><div class="it">Limpieza</div>
+          </div>
+          <div class="bd grow" style="font-size:12px">
+            <div style="color:var(--amber);font-weight:700">GUÍAS DEL SERVIDOR</div>
+            <div class="sec" style="margin:6px 0">Las guías son la biblioteca de ayuda visible dentro de Minecraft…</div>
+            <div class="card" style="margin:8px 0"><span class="mono" style="color:#ffe66b">/guide</span> <span class="muted">— abre tu biblioteca</span><span style="float:right" class="btn">Copiar</span></div>
+            <div style="color:var(--green);font-weight:700;margin-top:8px">Para todos: leer guías</div>
+            <div class="sec">La columna izquierda contiene los títulos…</div>
+          </div>
+          <div style="width:120px;border-left:1px solid var(--b1);padding:8px;font-size:11px">
+            <div class="lbl" style="margin-top:0">En esta guía</div>
+            <div class="sec">• Guías del servidor</div><div style="color:var(--t1)">• Para todos</div><div class="sec">• Editar (OP)</div><div class="sec">• Archivos</div>
+          </div>
+        </div>
+        <div class="ft"><span>Actualizada hace 3 días</span><span style="flex:1"></span><span class="btn">Refrescar</span><span class="btn on">Editar</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>Lista lateral plana y alfabética: 15 guías sin agrupar (Backups, Errores, Finder…).</li><li>Muros de texto sin índice; separadores hechos con guiones.</li><li>Los comandos son texto amarillo: no se pueden copiar ni ejecutar.</li><li>La búsqueda solo filtra títulos, no contenido.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li>Categorías en la barra lateral (Empezar / Construir / Admin OP).</li><li>Índice "En esta guía" a la derecha generado de los títulos, con salto al hacer clic.</li><li>Bloques de comando con botón <b>Copiar</b> (y "Ejecutar" para los seguros).</li><li>Búsqueda en el contenido con resultados resaltados; migas de pan en la cabecera.</li><li>Fecha de última edición en el pie.</li></ul>
+  </div>
+</section>
+
+<!-- ============ PROYECTOS ============ -->
+<section class="tab" id="proyectos">
+  <h2>Proyectos <span class="prio p1">P1</span></h2>
+  <div class="file">MaterialsScreen.java</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3><img class="shot" src="../docs/images/04_projects.png" alt="Proyectos ahora"></div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Proyectos</div><div class="st">5 proyectos · 2 en obra · 1 casi listo</div></div><span class="sp"></span><span class="btn ghost">×</span></div>
+        <div class="bd">
+          <div class="row"><div class="input grow">🔍 Filtrar proyectos…</div><span class="btn on">Todos</span><span class="btn">En obra</span><span class="btn">Míos</span><span class="btn">Orden: progreso ▾</span></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px">
+            <div class="card h"><div class="row"><b class="grow" style="font-size:12px">RaidFarm_Deco_Externa</b><span class="chip a">CASI</span></div>
+              <div class="muted" style="font-size:10px">1 sección · Overworld · 148.884 bloques</div>
+              <div class="row" style="font-size:10px;margin-top:5px"><span class="muted" style="width:44px">Material</span><div class="bar g grow"><i style="width:98%"></i></div><span>98%</span></div>
+              <div class="row" style="font-size:10px"><span class="muted" style="width:44px">Obra</span><div class="bar grow"><i style="width:82%"></i></div><span>82%</span></div>
+              <div class="row" style="margin-top:6px"><span class="btn pri grow">Abrir</span><span class="btn">HUD</span><span class="btn">⋯</span></div></div>
+            <div class="card"><div class="row"><b class="grow" style="font-size:12px">Presidente_Najakele</b><span class="chip b">EN OBRA</span></div>
+              <div class="muted" style="font-size:10px">1 sección · Overworld</div>
+              <div class="row" style="font-size:10px;margin-top:5px"><span class="muted" style="width:44px">Material</span><div class="bar g grow"><i style="width:37%"></i></div><span>37%</span></div>
+              <div class="row" style="font-size:10px"><span class="muted" style="width:44px">Obra</span><div class="bar grow"><i style="width:37%"></i></div><span>37%</span></div>
+              <div class="row" style="margin-top:6px"><span class="btn pri grow">Abrir</span><span class="btn">HUD</span><span class="btn">⋯</span></div></div>
+            <div class="card"><div class="row"><b class="grow" style="font-size:12px">Mapart_de_Luisito</b><span class="chip">207 SECC.</span></div>
+              <div class="muted" style="font-size:10px">3 de 207 subregiones reclamadas</div>
+              <div class="row" style="font-size:10px;margin-top:5px"><span class="muted" style="width:44px">Material</span><div class="bar g grow"><i style="width:1%"></i></div><span>1%</span></div>
+              <div class="row" style="font-size:10px"><span class="muted" style="width:44px">Obra</span><div class="bar grow"><i style="width:1%"></i></div><span>1%</span></div>
+              <div class="row" style="margin-top:6px"><span class="btn pri grow">Abrir</span><span class="btn">HUD</span><span class="btn">⋯</span></div></div>
+            <div class="card" style="display:flex;align-items:center;justify-content:center;color:var(--t3);border-style:dashed">+ Subir proyecto (.litematic)</div>
+          </div>
+        </div>
+        <div class="ft"><span>HUD del proyecto: <span class="btn on">Todo</span><span class="btn">Solo lo que falta</span><span class="btn">Off</span></span><span style="flex:1"></span><span class="btn">Refrescar</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>"Cargar" no dice qué hace (¿abrir?, ¿cargar en Litematica?, ¿mostrar en HUD?).</li><li>Las dos barras (Mat/Obra) son iguales y de color blanco: no se distinguen de un vistazo.</li><li>Sin estado ni filtro; con 20 proyectos la lista no escala.</li><li>"HUD ON / NW" críptico; × de borrar al lado de la acción principal.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li>Tarjetas en 2 columnas con <b>chip de estado</b> (En obra / Casi / Completo) y metadatos (dimensión, bloques, secciones).</li><li>Material en verde, Obra en blanco, con etiqueta completa.</li><li>Botón principal <b>Abrir</b>; HUD por proyecto; borrar dentro del menú ⋯ con confirmación.</li><li>Filtros Todos / En obra / Míos y orden por progreso.</li><li>HUD global como selector con palabras: Todo / Solo lo que falta / Off.</li></ul>
+  </div>
+</section>
+
+<!-- ============ MATERIALES ============ -->
+<section class="tab" id="materiales">
+  <h2>Detalle de proyecto · Materiales <span class="prio p1">P1</span></h2>
+  <div class="file">MaterialsDetailScreen.java</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3><img class="shot" src="../docs/images/05_materials_detail.png" alt="Materiales ahora"></div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><span class="btn ghost">← Proyectos</span><div><div class="tt">RaidFarm_Deco_Externa</div><div class="st">98% material · faltan 2 de 41 ítems</div></div><span class="sp"></span><span class="btn">Subregiones</span><span class="btn on">Materiales</span><span class="btn ghost">×</span></div>
+        <div class="bd">
+          <div class="row"><div class="input grow">🔍 Buscar ítem…</div><span class="btn on">Todos 41</span><span class="btn">Faltan 2</span><span class="btn">Míos 3</span><span class="btn">Listos 36</span><span class="btn">SB ⇄ stacks</span></div>
+          <div class="row muted" style="font-size:10px;margin:8px 4px 2px;letter-spacing:1px"><span style="width:26px"></span><span class="grow">ÍTEM</span><span style="width:110px">PROGRESO</span><span style="width:70px">FALTA</span><span style="width:90px">QUIÉN</span><span style="width:60px"></span></div>
+          <div class="card h row" style="font-size:11px"><span style="width:26px">🟧</span><span class="grow">Shroomlight</span><span style="width:110px"><div class="bar a"><i style="width:82%"></i></div></span><span style="width:70px;color:var(--amber)">1 SB 22 st</span><span style="width:90px" class="muted">—</span><span style="width:60px"><span class="btn pri">Lo traigo</span></span></div>
+          <div class="card row" style="font-size:11px;margin-top:3px"><span style="width:26px">🟫</span><span class="grow">Dark Oak Fence</span><span style="width:110px"><div class="bar a"><i style="width:60%"></i></div></span><span style="width:70px;color:var(--amber)">2 SB</span><span style="width:90px">🙂 Duartyh</span><span style="width:60px"><span class="btn">Soltar</span></span></div>
+          <div class="card row" style="font-size:11px;margin-top:3px;opacity:.7"><span style="width:26px">⬜</span><span class="grow">Stone</span><span style="width:110px"><div class="bar g"><i style="width:100%"></i></div></span><span style="width:70px;color:var(--green)">✓ Listo</span><span style="width:90px" class="muted">—</span><span style="width:60px"></span></div>
+          <div class="card row" style="font-size:11px;margin-top:3px;opacity:.7"><span style="width:26px">🟫</span><span class="grow">Dark Oak Planks</span><span style="width:110px"><div class="bar g"><i style="width:100%"></i></div></span><span style="width:70px;color:var(--green)">✓ Listo</span><span style="width:90px" class="muted">—</span><span style="width:60px"></span></div>
+        </div>
+        <div class="ft"><span>Total 17.02 SB · Shift+clic marca varios</span><span style="flex:1"></span><span class="btn">Exportar lista</span><span class="btn pri">Reclamar 0 seleccionados</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>Los ítems ya completos siguen mostrando "Claim", ocupan espacio y compiten con lo que falta.</li><li>La columna CLAIM es casi siempre "—": se desperdicia y no muestra cara/nombre.</li><li>"SB 7.68" cuesta leerlo; no se puede cambiar a stacks.</li><li>La barra va pegada al nombre y es blanca en todos los estados.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li>Orden por defecto: <b>lo que falta primero</b>; los listos atenuados y sin botón.</li><li>Columnas Progreso / Falta / Quién con colores (ámbar falta, verde listo) y cabeza del jugador.</li><li>Unidad conmutable <b>SB ⇄ stacks</b> y formato "1 SB 22 st".</li><li>Botón con verbo claro: <b>Lo traigo / Soltar</b>; selección múltiple y reclamar en bloque.</li><li>Contadores en los filtros y resumen en la cabecera.</li></ul>
+  </div>
+</section>
+
+<!-- ============ SUBREGIONES ============ -->
+<section class="tab" id="subregiones">
+  <h2>Detalle de proyecto · Subregiones <span class="prio p2">P2</span></h2>
+  <div class="file">MaterialsDetailScreen.java (pestaña Subregiones)</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3><img class="shot" src="../docs/images/06_subregions_detail.png" alt="Subregiones ahora"></div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><span class="btn ghost">← Proyectos</span><div><div class="tt">Mapart_de_Luisito</div><div class="st">207 subregiones · 3 en obra · 0 listas</div></div><span class="sp"></span><span class="btn on">Subregiones</span><span class="btn">Materiales</span><span class="btn ghost">×</span></div>
+        <div class="row" style="align-items:stretch">
+          <div class="bd" style="width:55%">
+            <div class="row"><span class="btn on">Cuadrícula</span><span class="btn">Lista</span><span class="sp" style="flex:1"></span><span class="chip">■ libre</span><span class="chip b">■ obra</span><span class="chip g">■ lista</span></div>
+            <div style="display:grid;grid-template-columns:repeat(15,1fr);gap:2px;margin-top:8px" id="srgrid"></div>
+          </div>
+          <div class="bd grow" style="border-left:1px solid var(--b1)">
+            <div class="lbl" style="margin-top:0">Seleccionada</div>
+            <b>R012_18s</b> <span class="chip">Libre</span>
+            <div class="muted" style="font-size:11px">0 / 768 bloques · fila 1, col 4</div>
+            <div class="bar" style="margin:6px 0"><i style="width:0"></i></div>
+            <div class="row"><span class="btn pri grow">Reclamar</span><span class="btn">Marcar lista</span></div>
+            <div class="row" style="margin-top:4px"><span class="btn grow">Mostrar en HUD</span><span class="btn">Ir</span></div>
+            <div class="lbl">Atajo</div>
+            <span class="btn" style="width:100%">⏭ Reclamar la siguiente libre</span>
+          </div>
+        </div>
+        <div class="ft">Clic en una celda para seleccionarla · arrastra para seleccionar varias</div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>207 filas casi idénticas con barras vacías: hay que hacer scroll eterno para ver qué queda libre.</li><li>No se ve la disposición espacial (en un mapart es una cuadrícula).</li><li>"Claim" y "Listo ✓" tienen el mismo peso en cada fila.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li>Vista <b>cuadrícula/heatmap</b> por defecto cuando hay muchas secciones (coloreadas por estado); lista como alternativa.</li><li>Panel lateral con la subregión seleccionada y sus acciones.</li><li>Botón <b>"Reclamar la siguiente libre"</b> para el caso más común.</li><li>Selección múltiple arrastrando.</li></ul>
+  </div>
+</section>
+
+<!-- ============ PERÍMETROS ============ -->
+<section class="tab" id="perimetros">
+  <h2>Perímetros <span class="prio p1">P1</span></h2>
+  <div class="file">PerimetersScreen.java · BlockPalettePickerScreen.java</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3><img class="shot" src="../docs/images/03_perimeters.png" alt="Perímetros ahora"></div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Perímetros</div><div class="st">1 zona · over6</div></div><span class="sp"></span><span class="btn on">Análisis</span><span class="btn">Vigilancia</span><span class="btn">HUD</span><span class="btn ghost">×</span></div>
+        <div class="row" style="align-items:stretch;min-height:290px">
+          <div class="side">
+            <div class="card h" style="font-size:11px"><b>over6</b> <span class="chip g">WE</span><br><span class="muted">1172×81×703 · Overworld</span><br><span class="muted">3375 chunks</span></div>
+            <div class="card" style="font-size:11px;margin-top:4px;color:var(--t3);border-style:dashed;text-align:center">+ Nueva zona<br><span style="font-size:9px">desde selección WE</span></div>
+          </div>
+          <div class="bd grow">
+            <div class="row"><span class="mono sec" style="font-size:11px">[572,-60,-146] → [1744,21,557]</span><span style="flex:1"></span><span class="btn">Región ▾</span></div>
+            <div class="lbl">Paleta a contar</div>
+            <div class="row" style="flex-wrap:wrap"><span class="chip">⬛ Obsidian ×</span><span class="chip">🟩 Slime ×</span><span class="btn">+ Bloque</span><span class="btn">Preset: World Eater ▾</span><span class="btn ghost">Guardar como preset</span></div>
+            <div class="lbl">Escaneo</div>
+            <div class="row"><div class="bar g grow"><i style="width:3%"></i></div><span class="mono" style="font-size:11px">84 / 3375 chunks · ~2 min</span><span class="btn pri">↻ Update</span></div>
+            <div class="lbl">Resultados</div>
+            <div style="font-size:11px">
+              <div class="row"><span style="width:90px">⬛ Obsidian</span><div class="bar grow"><i style="width:70%"></i></div><span style="width:60px;text-align:right">12.402</span></div>
+              <div class="row"><span style="width:90px">🟩 Slime</span><div class="bar grow"><i style="width:20%"></i></div><span style="width:60px;text-align:right">3.511</span></div>
+              <div class="muted" style="margin-top:4px">Parcial: se completan al terminar el escaneo</div>
+            </div>
+          </div>
+        </div>
+        <div class="ft">Clic en un resultado para resaltarlo en el mundo · Update re-escanea al instante</div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>Dos filas de botones mezclan pestañas (Análisis/Vigilancia/HUD) con acciones (+Bloques, Presets, Update, Región) y chips de presets.</li><li>"Escaneando 84/3375 chunks…" es solo texto, sin barra ni estimación.</li><li>Gran área vacía hasta que hay resultados; la lista de zonas apenas da información.</li><li>Paleta con iconos sin nombre.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li>Pestañas solo en la cabecera; en el cuerpo, secciones <b>Paleta → Escaneo → Resultados</b> de arriba abajo.</li><li>Barra de progreso con tiempo estimado y resultados parciales en vivo (barras horizontales).</li><li>Paleta como chips con nombre; presets en desplegable.</li><li>Lista de zonas con tamaño, dimensión y nº de chunks; "+ Nueva zona" desde la selección de WorldEdit.</li></ul>
+  </div>
+</section>
+
+<!-- ============ MAPA ============ -->
+<section class="tab" id="mapa">
+  <h2>Mapa de exploración <span class="prio p2">P2</span></h2>
+  <div class="file">ExplorationMapScreen.java</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3><img class="shot" src="../docs/images/08_exploration_map.png" alt="Mapa ahora"></div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Mapa · Overworld</div><div class="st">-1927, 2026 · chunk -121,126 · región -4,3</div></div><span class="sp"></span><span class="btn on">Overworld</span><span class="btn">Nether</span><span class="btn">End</span><span class="btn ghost">×</span></div>
+        <div class="row" style="align-items:stretch;height:300px">
+          <div class="grow" style="position:relative;background:radial-gradient(circle at 50% 55%,#3d6b2f 0 18%,#2b4fbf 19% 28%,#0b0c10 29%);">
+            <div style="position:absolute;left:38%;top:34%;width:26%;height:40%;border:1px solid #fff8;background:#6b5a3f88"></div>
+            <div style="position:absolute;left:39%;top:28%;font-size:10px;background:#000a;padding:0 3px">Spawn</div>
+            <div style="position:absolute;left:15%;top:18%;width:8%;height:12%;border:1px solid #ffe08a"></div>
+            <div style="position:absolute;left:16%;top:31%;font-size:10px;color:#ffe08a;background:#000a;padding:0 3px">Old Main Storage</div>
+            <div style="position:absolute;left:70%;top:20%;width:5%;height:8%;border:1px solid #ffe08a"></div>
+            <div style="position:absolute;left:72%;top:60%;width:6%;height:9%;border:1px solid #ffe08a"></div>
+            <div style="position:absolute;left:50%;top:50%;color:var(--red)">▲</div>
+            <div style="position:absolute;right:6px;bottom:6px" class="row"><span class="btn">−</span><span class="btn">0.06×</span><span class="btn">+</span><span class="btn">⌖ Yo</span></div>
+            <div style="position:absolute;left:6px;top:6px" class="row"><span class="btn on">Chunks</span><span class="btn">Regiones</span><span class="btn on">Etiquetas</span></div>
+          </div>
+          <div style="width:170px;border-left:1px solid var(--b1);padding:8px;font-size:11px;overflow:hidden">
+            <div class="input" style="margin-bottom:6px">🔍 Buscar zona…</div>
+            <div class="lbl" style="margin-top:0">Zonas · 16</div>
+            <div class="card h">Old Main Storage <span class="muted">71×71c</span></div>
+            <div class="card" style="margin-top:2px">Creeper Farm <span class="muted">70×37c</span></div>
+            <div class="card" style="margin-top:2px">BatSwitch <span class="muted">45×45c</span></div>
+            <div class="card" style="margin-top:2px">Quad Witch <span class="muted">39×39c</span></div>
+            <div class="lbl">Seleccionada <span class="tag-op">OP</span></div>
+            <div class="row"><span class="btn grow">Ir</span><span class="btn">Editar</span><span class="btn dng">Borrar</span></div>
+          </div>
+        </div>
+        <div class="ft"><span>14.8 mspt · cargando 62</span><span style="flex:1"></span><span>Arrastrar mueve · rueda zoom · clic der. nueva zona (OP)</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>Las etiquetas se pisan (Spawn / Old Xp Farm, Creeper Farm / Mesa Quarry).</li><li>Barra inferior de botones sin agrupar: "Req: 64", "Limpiar vista", "Limpiar todo" no se entienden y "Limpiar todo" es peligroso sin confirmación.</li><li>Las zonas solo existen en el lienzo: no hay lista para buscar una.</li><li>Datos técnicos (mspt, cargando) mezclados con la posición en la cabecera.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li><b>Anti-solape de etiquetas</b>: ocultar las que colisionan y mostrarlas al pasar el ratón o al hacer zoom.</li><li>Panel lateral plegable con búsqueda y lista de zonas; clic centra el mapa.</li><li>Capas como toggles flotantes sobre el mapa; zoom y "⌖ Yo" en la esquina.</li><li>Dimensión en la cabecera como pestañas; acciones destructivas solo en el panel de la zona y con confirmación.</li><li>"Req: 64" pasa a ajustes avanzados (⚙).</li></ul>
+  </div>
+</section>
+
+<!-- ============ WAYPOINTS ============ -->
+<section class="tab" id="waypoints">
+  <h2>Waypoints <span class="prio p2">P2</span></h2>
+  <div class="file">WaypointsScreen.java</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora <span class="muted" style="text-transform:none;letter-spacing:0">(reconstruido del código)</span></h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Waypoints</div><div class="st">4 puntos guardados · compartidos por todo el servidor</div></div><span class="sp"></span><span class="btn ghost">×</span></div>
+        <div class="bd">
+          <div class="row"><div class="input" style="width:200px">Nombre del waypoint</div><span class="btn">Guardar aquí</span><span class="sp" style="flex:1"></span><span class="muted mono" style="font-size:11px">-1927, 64, 2026</span></div>
+          <div class="lbl">Guardados</div>
+          <div class="card row" style="font-size:11px"><span style="width:130px">spawn</span><span class="chip">Overworld</span><span class="sec">0, 70, 0</span><span class="muted">2803 m</span><span class="sp" style="flex:1"></span><span class="btn">Ir</span><span class="btn">×</span></div>
+          <div class="card row" style="font-size:11px;margin-top:3px"><span style="width:130px">blaze_farm</span><span class="chip">Nether</span><span class="sec">120, 64, -300</span><span class="sp" style="flex:1"></span><span class="btn">Ir</span><span class="btn">×</span></div>
+          <div class="card row" style="font-size:11px;margin-top:3px"><span style="width:130px">raid_farm</span><span class="chip">Overworld</span><span class="sec">-1815, 146, -3844</span><span class="muted">5870 m</span><span class="sp" style="flex:1"></span><span class="btn">Ir</span><span class="btn">×</span></div>
+          <div class="card row" style="font-size:11px;margin-top:3px"><span style="width:130px">end_portal</span><span class="chip">Overworld</span><span class="sec">890, 30, 1210</span><span class="muted">2870 m</span><span class="sp" style="flex:1"></span><span class="btn">Ir</span><span class="btn">×</span></div>
+        </div>
+        <div class="ft">Ir solo funciona en creativo · × borra (dos clics)</div>
+      </div>
+    </div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Waypoints</div><div class="st">4 puntos · compartidos</div></div><span class="sp"></span><span class="btn on">Cerca</span><span class="btn">A-Z</span><span class="btn ghost">×</span></div>
+        <div class="bd">
+          <div class="row"><div class="input grow">🔍 Buscar o escribe un nombre para guardar aquí…</div><span class="btn pri">+ Aquí</span></div>
+          <div class="lbl">Overworld · aquí</div>
+          <div class="card h row" style="font-size:11px"><span style="color:var(--blue)">●</span><span style="width:110px">spawn</span><span class="muted mono">0, 70, 0</span><span class="sp" style="flex:1"></span><span style="width:70px;text-align:right">↖ 2.8 km</span><span class="btn">Copiar</span><span class="btn">Ir</span><span class="btn ghost">⋯</span></div>
+          <div class="card row" style="font-size:11px;margin-top:3px"><span style="color:var(--amber)">●</span><span style="width:110px">end_portal</span><span class="muted mono">890, 30, 1210</span><span class="sp" style="flex:1"></span><span style="width:70px;text-align:right">↗ 2.9 km</span><span class="btn">Copiar</span><span class="btn">Ir</span><span class="btn ghost">⋯</span></div>
+          <div class="card row" style="font-size:11px;margin-top:3px"><span style="color:var(--green)">●</span><span style="width:110px">raid_farm</span><span class="muted mono">-1815, 146, -3844</span><span class="sp" style="flex:1"></span><span style="width:70px;text-align:right">↑ 5.9 km</span><span class="btn">Copiar</span><span class="btn">Ir</span><span class="btn ghost">⋯</span></div>
+          <div class="lbl">Nether</div>
+          <div class="card row" style="font-size:11px"><span style="color:var(--red)">●</span><span style="width:110px">blaze_farm</span><span class="muted mono">120, 64, -300</span><span class="muted" style="font-size:10px">≙ OW 960, -2400</span><span class="sp" style="flex:1"></span><span class="btn">Copiar</span><span class="btn">Ir</span><span class="btn ghost">⋯</span></div>
+        </div>
+        <div class="ft">Tus coords: -1927, 64, 2026 · Ir requiere creativo · ⋯ renombrar / color / borrar</div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>Lista plana sin agrupar por dimensión ni ordenar por distancia.</li><li>En survival "Ir" aparece apagado y no hay alternativa útil (copiar coordenadas, poner en HUD).</li><li>× al lado de Ir: el borrado en dos clics funciona pero es fácil de disparar.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li>Agrupar por dimensión, la actual primero; orden <b>Cerca / A-Z</b>.</li><li>Flecha de dirección + distancia en km; equivalencia Nether↔Overworld.</li><li>Campo único: busca y, si no existe, "+ Aquí" lo guarda con ese nombre.</li><li><b>Copiar</b> coords siempre disponible; renombrar/color/borrar en el menú ⋯.</li></ul>
+  </div>
+</section>
+
+<!-- ============ BUSCAR ============ -->
+<section class="tab" id="buscar">
+  <h2>Buscar <span class="prio p2">P2</span></h2>
+  <div class="file">FinderScreen.java</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora <span class="muted" style="text-transform:none;letter-spacing:0">(reconstruido del código)</span></h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Buscar</div><div class="st">Encuentra ítems en los almacenes escaneados (/find y /count)</div></div><span class="sp"></span><span class="btn ghost">×</span></div>
+        <div class="bd">
+          <div class="lbl">Dónde</div>
+          <div class="row"><span class="btn on">Cerca de mí (20)</span><span class="btn">main_storage</span><span class="btn">sorter_2</span></div>
+          <div class="lbl">Qué</div>
+          <div class="row"><div class="input" style="width:220px">Ítem: diamond, oak_log, shulker_box…</div><span class="btn">Buscar</span><span class="btn">Contar</span></div>
+          <div class="muted" style="font-size:11px;margin-top:12px">OP: registra un almacén con /finder scan &lt;pos1&gt; &lt;pos2&gt; &lt;nombre&gt; · /finder list</div>
+          <div style="height:120px"></div>
+        </div>
+        <div class="ft">Buscar marca los cofres con partículas · Contar suma ítems y stacks · el resultado sale en el chat</div>
+      </div>
+    </div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Buscar</div><div class="st">en main_storage · escaneado hace 2 h</div></div><span class="sp"></span><span class="btn ghost">×</span></div>
+        <div class="bd">
+          <div class="row"><div class="input grow" style="color:var(--t1)">💎 diamond_bl▌</div><span class="btn pri">Buscar</span><span class="btn">Contar <span class="kbd">⇧↵</span></span></div>
+          <div class="card" style="font-size:11px;margin-top:2px"><div>💎 diamond_block</div><div class="muted">💎 diamond · 💎 diamond_ore · 💎 deepslate_diamond_ore</div></div>
+          <div class="row" style="margin-top:8px"><span class="muted" style="font-size:10px">EN:</span><span class="btn">📍 Cerca (20)</span><span class="btn on">main_storage</span><span class="btn">sorter_2</span><span class="btn">Todos</span></div>
+          <div class="lbl">Resultado</div>
+          <div class="card row" style="font-size:11px"><span class="grow">💎 diamond_block · <b>3 SB 14 st</b> (6.040)</span><span class="btn">Marcar cofres</span></div>
+          <div class="card row" style="font-size:11px;margin-top:3px"><span class="mono muted grow">cofre -120, 60, 300 · 27 st</span><span class="muted">14 m</span></div>
+          <div class="card row" style="font-size:11px;margin-top:3px"><span class="mono muted grow">cofre -118, 60, 300 · 41 st</span><span class="muted">15 m</span></div>
+          <div class="lbl">Recientes</div>
+          <div class="row"><span class="chip">shulker_box</span><span class="chip">oak_log</span><span class="chip">slime_ball</span></div>
+        </div>
+        <div class="ft">Enter busca · Shift+Enter cuenta · OP: /finder scan para añadir almacenes</div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>Hay que saber el id exacto del ítem; no hay autocompletado ni icono.</li><li>El resultado se va al chat y la pantalla se cierra: no se puede refinar.</li><li>Mitad inferior vacía.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li><b>Autocompletado</b> con icono desde el registro de ítems del cliente.</li><li>Resultado <b>dentro de la pantalla</b> (total en SB/stacks + lista de cofres con distancia); "Marcar cofres" lanza las partículas.</li><li>Opción "Todos" los almacenes; búsquedas recientes como chips.</li><li>Antigüedad del escaneo visible.</li></ul>
+  </div>
+</section>
+
+<!-- ============ ACCIONES ============ -->
+<section class="tab" id="acciones">
+  <h2>Acciones · paquetes <span class="prio p2">P2</span></h2>
+  <div class="file">CommandPacksScreen.java</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3><img class="shot" src="../docs/images/09_actions_packs.png" alt="Acciones ahora"></div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Acciones</div><div class="st">12 paquetes · 3 granjas encendidas</div></div><span class="sp"></span><span class="btn ghost">×</span></div>
+        <div class="bd">
+          <div class="row"><div class="input grow">🔍 Filtrar…</div><span class="btn on">Todos</span><span class="btn">Granjas</span><span class="btn">Bots</span><span class="btn">★</span></div>
+          <div class="lbl">BedBot</div>
+          <div class="card row" style="font-size:11px"><span class="grow"><b>BedBot</b> <span class="muted mono">/player bed … · 5 pasos</span></span><span class="btn pri">▶ On</span><span class="btn">■ Off</span><span class="btn">1×</span><span class="btn ghost">⋯</span></div>
+          <div class="lbl">Granjas</div>
+          <div class="card row" style="font-size:11px"><span class="grow"><b>Blaze Farm</b> <span class="chip g">ON</span> <span class="muted">· hace 2 h por Duartyh</span></span><span class="btn">▶ On</span><span class="btn">■ Off</span><span class="btn ghost">⋯</span></div>
+          <div class="card row" style="font-size:11px;margin-top:3px"><span class="grow"><b>Gold Farm</b> <span class="muted">· nunca ejecutado</span></span><span class="btn">▶ On</span><span class="btn">■ Off</span><span class="btn ghost">⋯</span></div>
+          <div class="card row" style="font-size:11px;margin-top:3px"><span class="grow"><b>Copper Oxidizer</b> <span class="muted mono">/player cu use … · 1 paso</span></span><span class="btn">▶</span><span class="btn ghost">⋯</span></div>
+        </div>
+        <div class="ft"><span>⋯ editar / duplicar / borrar</span><span style="flex:1"></span><span class="btn pri">+ Nuevo paquete</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>Pares On/Off son paquetes sueltos ("Blaze Farm Off", "BlazeFarm ON"): la lista dobla de tamaño.</li><li>"Sin descripción" repetido como ruido.</li><li>▶ y × con el mismo tamaño, uno al lado del otro.</li><li>No se sabe si una granja está encendida ni quién la tocó.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li>Agrupar automáticamente pares <b>X On / X Off</b> en una fila con dos botones y estado ON/OFF.</li><li>Sin descripción → mostrar el primer comando en gris.</li><li>Última ejecución y autor; categorías/etiquetas y favoritos ★.</li><li>Borrar dentro de ⋯ con confirmación.</li></ul>
+  </div>
+</section>
+
+<!-- ============ EDITOR ============ -->
+<section class="tab" id="editor">
+  <h2>Acciones · editor <span class="prio p3">P3</span></h2>
+  <div class="file">CommandPackEditorScreen.java</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3><img class="shot" src="../docs/images/10_actions_editor.png" alt="Editor ahora"></div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><span class="btn ghost">← Acciones</span><div><div class="tt">RaidFarm ON <span class="dot"></span></div><div class="st">Sin guardar · 5 comandos · 4 s en total</div></div><span class="sp"></span><span class="btn ghost">×</span></div>
+        <div class="bd">
+          <div class="row"><div class="input grow" style="color:var(--t1)">RaidFarm ON</div><div class="input grow">Descripción opcional</div><span class="btn">Etiqueta: Granjas ▾</span></div>
+          <div class="lbl">Pasos</div>
+          <div style="font-size:11px" class="mono">
+            <div class="card row"><span class="muted">⠿ 1</span><span class="chip b">CMD</span><span class="grow" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span style="color:var(--violet)">/player</span> raid1 spawn at -1815.30 146.00 -3844.99 …</span><span class="btn">▶</span><span class="btn ghost">⋯</span></div>
+            <div class="row" style="padding:2px 0 2px 34px"><span class="chip a">⏱ 1 s</span></div>
+            <div class="card row"><span class="muted">⠿ 2</span><span class="chip b">CMD</span><span class="grow"><span style="color:var(--violet)">/player</span> Raid1 use continuous</span><span class="btn">▶</span><span class="btn ghost">⋯</span></div>
+            <div class="row" style="padding:2px 0 2px 34px"><span class="chip a">⏱ 1 s</span></div>
+            <div class="card row" style="border-color:#6a2a28"><span class="muted">⠿ 3</span><span class="chip b">CMD</span><span class="grow"><span style="color:var(--violet)">/player</span> raid1 lok down</span><span style="color:var(--red)">⚠ comando desconocido</span></div>
+            <div class="row" style="padding:4px 0 0"><span class="btn">+ Comando</span><span class="btn">+ Espera</span><span class="btn ghost">Pegar varios…</span></div>
+          </div>
+        </div>
+        <div class="ft"><span class="btn dng">Eliminar</span><span style="flex:1"></span><span class="btn">Probar</span><span class="btn pri">Guardar <span class="kbd">Ctrl S</span></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>Las esperas ocupan una fila entera igual que un comando.</li><li>Los comandos largos se cortan por la izquierda ("layer raid1 spawn…").</li><li>No se puede reordenar ni probar un paso suelto; no hay validación.</li><li>"Guardar" desactivado y "Eliminar" con el mismo aspecto: no se sabe si hay cambios.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li>Esperas como <b>chip ⏱ entre pasos</b>; pasos numerados con asa ⠿ para arrastrar.</li><li>Resaltado de sintaxis, recorte por la derecha y validación con el árbol de comandos del cliente.</li><li>▶ por paso para probarlo; "Pegar varios…" para pegar un bloque de comandos.</li><li>Indicador de cambios sin guardar, Ctrl+S, Eliminar en rojo a la izquierda.</li></ul>
+  </div>
+</section>
+
+<!-- ============ INVENTARIOS ============ -->
+<section class="tab" id="inventarios">
+  <h2>Inventarios <span class="tag-op">OP</span> <span class="prio p3">P3</span></h2>
+  <div class="file">InventoriesScreen.java</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora <span class="muted" style="text-transform:none;letter-spacing:0">(reconstruido del código)</span></h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Inventarios</div><div class="st">Inventario, ender chest y modo de juego de jugadores y bots (/viewinv)</div></div><span class="sp"></span><span class="btn ghost">×</span></div>
+        <div class="bd">
+          <div class="row"><div class="input" style="width:200px">Jugador (también offline)</div><span class="btn">Abrir</span></div>
+          <div class="lbl">Conectados 6</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;font-size:11px">
+            <div class="card">🙂 copperattack</div><div class="card">🙂 Duartyh <span class="muted" style="float:right">tú</span></div><div class="card">🙂 raid</div>
+            <div class="card">🙂 raid1</div><div class="card">🙂 SheronMan</div><div class="card">🙂 XMasi</div>
+          </div>
+          <div style="height:110px"></div>
+        </div>
+        <div class="ft">Clic en un jugador para abrir su inventario · escribe un nombre para cuentas offline</div>
+      </div>
+    </div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Inventarios</div><div class="st">4 jugadores · 2 bots conectados</div></div><span class="sp"></span><span class="btn ghost">×</span></div>
+        <div class="bd">
+          <div class="row"><div class="input grow">🔍 Filtrar o escribe un nombre offline…</div><span class="btn pri">Abrir</span></div>
+          <div class="lbl">Jugadores</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;font-size:11px">
+            <div class="card">🙂 Duartyh <span class="chip">S</span> <span class="muted" style="float:right">tú</span></div><div class="card">🙂 SheronMan <span class="chip">S</span></div><div class="card">🙂 XMasi <span class="chip">C</span></div>
+          </div>
+          <div class="lbl">Bots</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px;font-size:11px">
+            <div class="card h">🤖 copperattack <span class="chip v">BOT</span></div><div class="card">🤖 raid <span class="chip v">BOT</span></div><div class="card">🤖 raid1 <span class="chip v">BOT</span></div>
+          </div>
+          <div class="lbl">Recientes offline</div>
+          <div class="row"><span class="chip">LuisitoLapapa</span><span class="chip">NajaHorse</span><span class="chip">_MatiiH_</span></div>
+        </div>
+        <div class="ft">Clic abre /viewinv · S/C/E = modo de juego</div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>Bots y humanos mezclados.</li><li>El campo no filtra la rejilla; los offline hay que escribirlos de memoria.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li>Secciones <b>Jugadores / Bots</b> con modo de juego.</li><li>El campo filtra y, si no hay coincidencia, abre offline.</li><li>Chips de offline recientes.</li></ul>
+  </div>
+</section>
+
+<!-- ============ BOT INV ============ -->
+<section class="tab" id="botinv">
+  <h2>Inventario de bot / jugador <span class="prio p3">P3</span></h2>
+  <div class="file">BotInventoryScreen.java</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3><img class="shot" src="../docs/images/12_bot_inventory.png" alt="Inventario de bot ahora"></div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><span class="btn ghost">← Inventarios</span><div><div class="tt">copperattack <span class="chip v">BOT</span></div><div class="st">Overworld · -1815, 146, -3844 · cambios en vivo</div></div><span class="sp"></span><span class="btn ghost">×</span></div>
+        <div class="bd">
+          <div class="row" style="align-items:flex-start;gap:12px">
+            <div style="width:70px;height:110px;background:var(--card);border:1px solid var(--b1);display:flex;align-items:center;justify-content:center;font-size:30px">🧍</div>
+            <div class="grow">
+              <div class="lbl" style="margin-top:0">Modo</div>
+              <div class="row"><span class="btn on">Survival</span><span class="btn">Creativo</span><span class="btn">Espectador</span></div>
+              <div class="lbl">Mano principal</div>
+              <div class="row">${slots9}</div>
+              <div class="lbl">Armadura · offhand</div>
+              <div class="row"><span class="btn">⛑</span><span class="btn">👕</span><span class="btn">👖</span><span class="btn">👢</span><span class="btn">🛡</span></div>
+            </div>
+          </div>
+          <div class="row" style="align-items:flex-start;margin-top:8px;gap:12px">
+            <div class="grow"><div class="lbl">Inventario</div><div style="display:grid;grid-template-columns:repeat(9,1fr);gap:2px" class="slotgrid" data-n="36"></div></div>
+            <div class="grow"><div class="lbl">Ender chest</div><div style="display:grid;grid-template-columns:repeat(9,1fr);gap:2px" class="slotgrid" data-n="27"></div></div>
+          </div>
+        </div>
+        <div class="ft"><span>Cambios aplicados al instante</span><span style="flex:1"></span><span class="btn">Traer aquí</span><span class="btn dng">Expulsar…</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>Usa el estilo gris vanilla mientras el resto del mod es Theme428 oscuro.</li><li>Modo con iconos (corazón, hierba, ojo) sin texto; mano principal como números sueltos.</li><li>"Expulsar" rojo enorme y sin confirmación; texto explicativo ocupando media columna.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li>Marco Theme428 con cabecera (nombre, chip BOT, posición) y "← Inventarios".</li><li>Modo con palabras; mano principal como 9 slots resaltando el activo.</li><li>Inventario y ender chest lado a lado con etiquetas; "Expulsar…" en el pie con confirmación y "Traer aquí" para bots.</li></ul>
+  </div>
+</section>
+
+<!-- ============ STATS ============ -->
+<section class="tab" id="stats">
+  <h2>Stats · Registro <span class="tag-op">OP</span> <span class="prio p1">P1</span></h2>
+  <div class="file">StatsScreen.java (4142 líneas)</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3><img class="shot" src="../docs/images/01_stats_registry.png" alt="Stats registro ahora"></div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Stats</div><div class="st">1316 UUIDs · <span style="color:var(--red)">22 anomalías</span></div></div><span class="sp"></span><span class="btn on">Registro</span><span class="btn">Scoreboards</span><span class="btn">Archivos</span><span class="btn ghost">?</span><span class="btn ghost">×</span></div>
+        <div class="row" style="align-items:stretch">
+          <div class="side">
+            <div class="it on">Todos <span>1316</span></div><div class="it">Humanos <span>316</span></div><div class="it">Bots <span>1000</span></div><div class="it">Sin clasificar <span>0</span></div>
+            <div class="grp">Estado</div><div class="it">Online <span>1267</span></div><div class="it">Offline <span>49</span></div>
+            <div class="grp">Revisar</div><div class="it" style="color:var(--red)">Anomalías <span>22</span></div><div class="it">Sin nombre <span>34</span></div>
+          </div>
+          <div class="bd grow">
+            <div class="row"><div class="input grow">🔍 Nombre o UUID…</div><span class="btn">Orden: minados ▾</span></div>
+            <div class="row muted" style="font-size:10px;margin:8px 4px 2px;letter-spacing:1px"><span class="grow">JUGADOR</span><span style="width:52px">TIEMPO</span><span style="width:60px">MINADOS</span><span style="width:52px">COLOC.</span><span style="width:46px">LOGROS</span><span style="width:62px">TIPO</span></div>
+            <div class="card h row" style="font-size:11px"><span class="grow">🙂 <b>Duartyh</b> <span style="color:var(--green)">●</span></span><span style="width:52px">63 d</span><span style="width:60px">22.6 M</span><span style="width:52px">1.95 M</span><span style="width:46px">36</span><span style="width:62px"><span class="chip g">HUMANO ▾</span></span></div>
+            <div class="card row" style="font-size:11px;margin-top:3px"><span class="grow">🙂 <b>SheronMan</b> <span style="color:var(--green)">●</span></span><span style="width:52px">50 d</span><span style="width:60px">21.6 M</span><span style="width:52px">105 k</span><span style="width:46px">36</span><span style="width:62px"><span class="chip g">HUMANO ▾</span></span></div>
+            <div class="card row" style="font-size:11px;margin-top:3px"><span class="grow">🙂 <b>LuisitoLapapa</b></span><span style="width:52px">170 d</span><span style="width:60px">19.6 M</span><span style="width:52px">24.9 M</span><span style="width:46px">15</span><span style="width:62px"><span class="chip g">HUMANO ▾</span></span></div>
+            <div class="card row" style="font-size:11px;margin-top:3px;border-color:#6a2a28"><span class="grow">❔ <b class="muted">(sin nombre)</b> <span class="chip r">faltan stats</span></span><span style="width:52px">—</span><span style="width:60px">—</span><span style="width:52px">—</span><span style="width:46px">—</span><span style="width:62px"><span class="chip">? ▾</span></span></div>
+          </div>
+        </div>
+        <div class="ft"><span>Resúmenes actualizados hace 1 min</span><span style="flex:1"></span><span class="btn">Re-escanear</span><span class="btn">Consultar online</span><span class="btn pri">Subsanar 22…</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>"E:14 I:36 · T:63.1d M:22,627,748 C:1,952,689" es ilegible sin saber las siglas.</li><li>El UUID completo en cada fila roba espacio; "Archivos: OK (playerdata, stats, advancements)" se repite en todas.</li><li>El botón HUMAN parece etiqueta pero es un selector; la × de borrar está al lado.</li><li>"Subsanar todo" es irreversible y está al mismo nivel que Re-escanear.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li><b>Tabla con columnas etiquetadas</b> y números abreviados (22.6 M, 63 d); UUID al pasar el ratón o en el detalle.</li><li>Solo mostrar archivos cuando hay problema (chip rojo); fila con borde rojo para anomalías.</li><li>Tipo como desplegable explícito (▾); borrar en el panel de detalle.</li><li>Barra lateral agrupada (Tipo / Estado / Revisar); "Subsanar 22…" con diálogo que lista los cambios.</li><li>Pestaña "Guía" sustituida por un botón ? que abre la guía de Stats.</li></ul>
+  </div>
+</section>
+
+<!-- ============ SCOREBOARDS ============ -->
+<section class="tab" id="scoreboards">
+  <h2>Stats · Scoreboards <span class="tag-op">OP</span> <span class="prio p2">P2</span></h2>
+  <div class="file">StatsScreen.java (pestaña Scoreboards)</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3><img class="shot" src="../docs/images/02_stats_scoreboards.png" alt="Scoreboards ahora"></div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Stats · Scoreboards</div><div class="st">89 objetivos · dig-all en sidebar</div></div><span class="sp"></span><span class="btn">Registro</span><span class="btn on">Scoreboards</span><span class="btn">Archivos</span><span class="btn ghost">×</span></div>
+        <div class="row" style="align-items:stretch">
+          <div class="side" style="width:170px">
+            <div class="row"><div class="input grow">🔍 Objetivo…</div><span class="btn">+</span></div>
+            <div class="grp">Fijados</div>
+            <div class="it on">dig-all <span class="chip b">SIDEBAR</span></div>
+            <div class="grp">Todos</div>
+            <div class="it">Blazes <span>188</span></div><div class="it">cOre <span>222</span></div><div class="it">dig-axe <span>1618</span></div><div class="it">dig-hoe <span>1618</span></div>
+            <div class="it muted">ae-* ocultos (12) <span class="sw"></span></div>
+          </div>
+          <div class="bd grow">
+            <div class="row"><div class="input grow">🔍 Entrada…</div><span class="btn on">Humanos 262</span><span class="btn">Bots 845</span><span class="btn">Sin clasificar 513</span><span class="btn ghost">⋯</span></div>
+            <div style="font-size:11px;margin-top:8px">
+              <div class="card row"><span style="width:20px;color:var(--amber)">1</span><span style="width:110px">Duartyh</span><div class="bar g grow"><i style="width:100%"></i></div><span style="width:70px;text-align:right">22.66 M</span></div>
+              <div class="card row" style="margin-top:3px"><span style="width:20px" class="sec">2</span><span style="width:110px">SheronMan</span><div class="bar g grow"><i style="width:95%"></i></div><span style="width:70px;text-align:right">21.61 M</span></div>
+              <div class="card row" style="margin-top:3px"><span style="width:20px;color:#d08a4a">3</span><span style="width:110px">LuisitoLapapa</span><div class="bar g grow"><i style="width:86%"></i></div><span style="width:70px;text-align:right">19.60 M</span></div>
+              <div class="card row" style="margin-top:3px"><span style="width:20px" class="muted">4</span><span style="width:110px">NajaHorse</span><div class="bar g grow"><i style="width:75%"></i></div><span style="width:70px;text-align:right">17.04 M</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="ft"><span>Total humanos: 182.4 M</span><span style="flex:1"></span><span class="btn">Mostrar en sidebar</span><span class="btn">Refrescar</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>Campo vacío con "+" sin etiqueta arriba de la lista; botones E y × en cada objetivo.</li><li>"ae-*: OFF" y "Limpiar" ambiguos; "Limpiar" junto a "Refrescar" es peligroso.</li><li>Filtro "Todos (262)" contradice "Bots (845)" (Todos debería ser el mayor).</li><li>Solo números, sin comparativa visual.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li>Búsqueda de objetivos con placeholder; acciones por objetivo en menú contextual.</li><li>Objetivo en sidebar fijado arriba; "ae-* ocultos" como interruptor con texto claro.</li><li>Barras proporcionales y top 3 coloreados; total del filtro en el pie.</li><li>Corregir el recuento de filtros; "Limpiar" movido a ⋯ con confirmación.</li></ul>
+  </div>
+</section>
+
+<!-- ============ RULES ============ -->
+<section class="tab" id="rules">
+  <h2>Rules <span class="tag-op">OP</span> <span class="prio p1">P1</span></h2>
+  <div class="file">CarpetRulesScreen.java</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3><img class="shot" src="../docs/images/07_carpet_rules.png" alt="Rules ahora"></div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="win">
+        <div class="hd"><div><div class="tt">Reglas</div><div class="st">401 reglas · 59 modificadas</div></div><span class="sp"></span><span class="btn">Al cambiar: <b style="color:var(--t1)">guardar en carpet.conf</b> ▾</span><span class="btn ghost">×</span></div>
+        <div class="row" style="align-items:stretch">
+          <div class="side">
+            <div class="it on">Todas <span>401</span></div><div class="it">★ Favoritas <span>6</span></div><div class="it"><span><span class="dot"></span>Modificadas</span><span>59</span></div>
+            <div class="grp">428</div><div class="it">Comandos <span>11</span></div><div class="it">HUD y menú <span>5</span></div><div class="it">Bots <span>2</span></div>
+            <div class="grp">Mods</div><div class="it">Carpet <span>85</span></div><div class="it">Carpet Extra <span>46</span></div><div class="it">TIS <span>139</span></div>
+          </div>
+          <div class="bd grow">
+            <div class="row"><div class="input grow">🔍 Regla, descripción o categoría…</div></div>
+            <div style="font-size:11px;margin-top:8px">
+              <div class="card row"><span class="grow"><span class="dot"></span><b>accurateBlockPlacement</b> <span class="muted">Carpet Extra</span><br><span class="sec">Client can provide alternative block placement.</span></span><span class="sw on"></span><span class="btn ghost" title="restaurar">↺ false</span></div>
+              <div class="card h" style="margin-top:3px"><div class="row"><span class="grow"><span class="dot"></span><b>aeStackableShulkersFixes</b> <span class="muted">428</span></span><span class="sw on"></span><span class="btn ghost">↺ false</span></div>
+                <div class="sec" style="margin-top:3px">Companion fixes for Carpet's stackableShulkerBoxes: keeps hoppers transferring shulkers one at a time and…</div>
+                <div class="muted" style="margin-top:3px">Por defecto: false · Categorías: feature, bugfix · <span class="sec">Copiar /carpet</span></div></div>
+              <div class="card row" style="margin-top:3px"><span class="grow"><b>commandStats</b> <span class="muted">428</span><br><span class="sec">Enables /stats for operators.</span></span><span class="btn">ops ▾</span><span class="btn ghost" style="visibility:hidden">↺</span></div>
+              <div class="card row" style="margin-top:3px"><span class="grow"><b>pushLimit</b> <span class="muted">Carpet</span><br><span class="sec">Customizable piston push limit</span></span><span class="input" style="width:50px;color:var(--t1)">12</span><span class="btn ghost" style="visibility:hidden">↺</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="ft">● modificada respecto al default · clic en la fila para ver la descripción completa · ★ para fijar</div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <ul class="prob"><b>Problemas</b><li>Botón "TRUE" grande para un booleano; el ↺ es diminuto y no dice a qué valor vuelve.</li><li>No se ve qué reglas están modificadas dentro de la lista; descripciones cortadas sin forma de leerlas enteras.</li><li>"Guardar Default: SÍ" no explica que escribe en carpet.conf.</li><li>Árbol lateral con "Todas / Modificadas" repetido dentro de cada mod.</li></ul>
+    <ul class="prop"><b>Propuesta</b><li><b>Interruptores</b> para booleanos, desplegable para enums, campo para números.</li><li>Punto ámbar en las modificadas y "↺ valor default" explícito.</li><li>Fila expandible con descripción completa, default, categorías y "Copiar /carpet …".</li><li>Selector en la cabecera "Al cambiar: guardar en carpet.conf / solo esta sesión".</li><li>Barra lateral: Todas / Favoritas / Modificadas arriba y luego categorías 428 + mods, sin repetir.</li></ul>
+  </div>
+</section>
+
+<!-- ============ MENORES ============ -->
+<section class="tab" id="menores">
+  <h2>Pantallas menores <span class="prio p3">P3</span></h2>
+  <div class="file">TodoQuickInputScreen · MotdTasksScreen · LitematicPickerScreen · BlockPalettePickerScreen</div>
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3>
+      <div class="notes" style="margin-top:0">
+        <ul>
+          <li><b>Nota rápida</b> (TodoQuickInputScreen): ventana con un solo campo y Guardar; se abre desde "+ Nota". Sin vista previa de las notas existentes.</li>
+          <li><b>Tareas del MOTD</b> (MotdTasksScreen): lista editable de líneas [1], [2]… con markup de colores escrito a mano (!!texto).</li>
+          <li><b>Selector de litemática</b> (LitematicPickerScreen): lista de archivos .litematic por nombre, sin tamaño, fecha ni dimensiones.</li>
+          <li><b>Selector de paleta</b> (BlockPalettePickerScreen): rejilla de bloques con búsqueda; los bloques solo tienen icono.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="col new"><h3>Propuesta</h3>
+      <div class="notes" style="margin-top:0">
+        <ul class="prop">
+          <li><b>Nota rápida</b>: overlay pequeño anclado al menú (no pantalla completa), Enter guarda, Shift+Enter guarda y abre otra; últimas 3 notas debajo.</li>
+          <li><b>Tareas del MOTD</b>: reordenar con arrastre, botones de formato (color/negrita) en vez de markup, vista previa en vivo del MOTD tal y como lo verán los jugadores.</li>
+          <li><b>Selector de litemática</b>: columnas Nombre · Tamaño (x×y×z) · Bloques · Fecha, orden por fecha, búsqueda; detectar si ya existe un proyecto con ese nombre.</li>
+          <li><b>Selector de paleta</b>: nombre bajo el icono al pasar el ratón, pestañas por categoría (piedra, madera, redstone…), recientes arriba, selección múltiple con contador.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ RESUMEN ============ -->
+<section class="summary" id="resumen">
+  <h2>Resumen y orden sugerido</h2>
+  <table>
+    <tr><th>Prioridad</th><th>Pantalla</th><th>Cambio clave</th><th>Esfuerzo</th></tr>
+    <tr><td><span class="prio p1">P1</span></td><td>Menú 428</td><td>Grupos Juego/Construcción/Admin, badges, búsqueda universal, notas con checkbox</td><td>Medio</td></tr>
+    <tr><td><span class="prio p1">P1</span></td><td>Proyectos + Materiales</td><td>Estado y colores, "lo que falta primero", SB⇄stacks, Lo traigo/Soltar, reclamar en bloque</td><td>Medio</td></tr>
+    <tr><td><span class="prio p1">P1</span></td><td>Perímetros</td><td>Pestañas solo arriba, flujo Paleta→Escaneo→Resultados, barra de progreso</td><td>Medio</td></tr>
+    <tr><td><span class="prio p1">P1</span></td><td>Stats · Registro</td><td>Tabla con columnas etiquetadas, anomalías destacadas, Subsanar con confirmación</td><td>Alto (4142 líneas)</td></tr>
+    <tr><td><span class="prio p1">P1</span></td><td>Rules</td><td>Interruptores, punto de modificada, fila expandible, selector de guardado claro</td><td>Medio</td></tr>
+    <tr><td><span class="prio p2">P2</span></td><td>Subregiones</td><td>Vista cuadrícula/heatmap + "reclamar siguiente libre"</td><td>Medio</td></tr>
+    <tr><td><span class="prio p2">P2</span></td><td>Mapa</td><td>Anti-solape de etiquetas, panel lateral de zonas, capas flotantes</td><td>Alto</td></tr>
+    <tr><td><span class="prio p2">P2</span></td><td>Waypoints · Buscar</td><td>Agrupar por dimensión + dirección; autocompletado y resultados en pantalla</td><td>Bajo–Medio</td></tr>
+    <tr><td><span class="prio p2">P2</span></td><td>Acciones</td><td>Agrupar pares On/Off con estado</td><td>Bajo</td></tr>
+    <tr><td><span class="prio p2">P2</span></td><td>Guías</td><td>Categorías, índice de la guía, bloques de comando copiables</td><td>Medio</td></tr>
+    <tr><td><span class="prio p3">P3</span></td><td>Editor, Inventarios, Inv. de bot, menores</td><td>Pulido: chips de espera, secciones Bots/Jugadores, Theme428 en el inventario</td><td>Bajo</td></tr>
+  </table>
+  <p class="muted" style="font-size:12px;margin-top:12px">Componentes nuevos a crear una vez en <span class="mono">client/ui</span> y reutilizar: interruptor (switch), chip de estado, desplegable, menú ⋯, diálogo de confirmación, barra de progreso con etiqueta, cabecera de tabla.</p>
+</section>
+
+</main>
+<script>
+  // Cuadrícula de subregiones de ejemplo
+  const g=document.getElementById('srgrid');
+  for(let i=0;i<105;i++){const d=document.createElement('div');d.style.cssText='aspect-ratio:1;border:1px solid #2a2b33;background:'+(i===3?'#f2f2f2':[5,6,20].includes(i)?'#2c4a73':i===50?'#2f6b45':'#1a1b21');g.appendChild(d);}
+  // Rejillas de slots
+  document.querySelectorAll('.slotgrid').forEach(el=>{for(let i=0;i<+el.dataset.n;i++){const s=document.createElement('div');s.style.cssText='aspect-ratio:1;background:#1a1b21;border:1px solid #2a2b33;font-size:10px;display:flex;align-items:center;justify-content:center';if(el.dataset.n==='36'&&i<27&&i%3!==2)s.textContent='🎆';el.appendChild(s);}});
+  // Slots de mano principal
+  document.querySelectorAll('.row').forEach(r=>{if(r.innerHTML.trim()==='${slots9}'){r.innerHTML='';for(let i=1;i<=9;i++){const b=document.createElement('span');b.className='btn'+(i===1?' on':'');b.textContent=i===1?'⚔':i;r.appendChild(b);}}});
+</script>
+</body>
+</html>

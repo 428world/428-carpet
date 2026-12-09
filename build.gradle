@@ -29,6 +29,9 @@ dependencies {
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 	modImplementation "maven.modrinth:TQTTVgYE:NXZ9k9lc"
+
+	// Syncmatica: solo para compilar el puente Syncmatica <-> Proyectos (dependencia opcional en runtime)
+	modCompileOnly files("libs/syncmatica-fabric-1.21.8-0.3.15.jar")
 }
 
 processResources {
