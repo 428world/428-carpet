@@ -117,7 +117,7 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | --- | --- | --- |
 | Menú 428 | P1 | Hecho, falta probar en juego |
 | Guías | P2 | Hecho, falta probar en juego |
-| Proyectos | P1 | Pendiente |
+| Proyectos | P1 | Hecho, falta probar en juego |
 | Detalle de proyecto · Materiales | P1 | Pendiente |
 | Detalle de proyecto · Subregiones | P2 | Pendiente |
 | Perímetros | P1 | Pendiente |
@@ -177,6 +177,23 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 - **Fuera:**
   - El botón «Ejecutar», porque habría que decidir qué comandos son seguros.
   - «Actualizada hace X», porque el servidor no envía la fecha de cada guía.
+
+### Proyectos (`MaterialsScreen`)
+
+- **Tarjetas en dos columnas** (una si la ventana es estrecha), con chip de estado: NUEVO, EN OBRA, CASI (≥ 90 %) y COMPLETO. Los proyectos con varias subregiones muestran «N SECC.».
+- **Metadatos:** secciones o subregiones en marcha, dimensión, bloques y quién lo subió.
+- **Barras:** Material en verde y Obra en blanco, con etiqueta y porcentaje. Las listas sin plano solo tienen Material.
+- **Botones:**
+  - «Abrir» lleva al detalle; también se abre al hacer clic en la tarjeta.
+  - «HUD» quita o añade ese proyecto al HUD de materiales. Se guarda en `config/carpet428/hud.json` (`hiddenProjects`).
+  - «⋯» abre Abrir, Cargar en Litematica (el antiguo «Cargar»), HUD y Eliminar…
+- **Eliminar (OP):** pide confirmación en una ventana. Ya no usa Shift.
+- **Filtros y orden:**
+  - Buscador y filtros Todos / En obra / Míos. «Míos» incluye lo que subiste y lo que tienes reclamado.
+  - Orden: lista, progreso o nombre.
+- **Subir proyecto (OP):** tarjeta discontinua al final. Para quien no es OP no aparece.
+- **HUD global** en el pie: «Activo / Apagado», y la posición con palabras («Arriba dcha.»…).
+- **Fuera:** «HUD: Todo / Solo lo que falta». El HUD ya solo muestra lo que falta de lo reclamado, así que esa opción no cambiaría nada.
 
 ### Al terminar el rediseño
 
