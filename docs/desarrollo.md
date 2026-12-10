@@ -75,7 +75,7 @@ Cambios de API que más código tocaron:
 - Para añadir a alguien: hacerlo colaborador con permiso de escritura y añadir su `@usuario` a esa lista, con una PR.
 - GitHub no deja que el autor apruebe su propia PR. El admin fusiona las suyas saltándose la regla: al fusionar, marcar «Merge without waiting for requirements to be met».
 
-Hay que ampliar la protección a las ramas de versión nuevas. Ahora el ruleset «Proteger rama principal» solo cubre la rama por defecto: hay que añadir un patrón que cubra `26.*`.
+El ruleset «Proteger rama principal» cubre la rama por defecto, `1.21.6` y `26.*` (desde el 10/12/2026). Una rama de versión nueva de otra familia (`27.*`…) hay que añadirla al ruleset.
 
 ### Cuando la versión nueva pase a ser la principal
 
@@ -83,7 +83,7 @@ Con `26.3` probada en el juego:
 
 1. ✔ Subir la rama: `git push --force origin 26.3` (sustituye a la vacía). Hecho el 10/12/2026.
 2. ✔ Cambiar la rama por defecto del repo a `26.3`. Hecho el 10/12/2026.
-3. Ampliar el ruleset para que cubra `26.*`.
+3. ✔ Ampliar el ruleset para que cubra `26.*` (y `1.21.6`, que deja de ser la rama por defecto). Hecho el 10/12/2026.
 4. Dejar `1.21.6` solo para arreglos importantes.
 
 Si algún día se mantienen más de 3 versiones a la vez, valorar **Stonecutter**. Es un plugin de Gradle que permite tener una sola rama con condiciones por versión.
