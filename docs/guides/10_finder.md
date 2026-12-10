@@ -2,6 +2,8 @@
 
 Sistema de búsqueda y conteo de ítems en contenedores (cofres, barriles, shulkers, tolvas, etc.) con resaltado 3D mediante partículas y `block_display`, sin caché obsoleta (toma una lectura fresca en cada consulta).
 
+![Buscar](../images/18_finder.png)
+
 ---
 
 ## 1. Requisitos y Reglas Configurables

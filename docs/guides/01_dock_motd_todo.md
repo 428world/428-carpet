@@ -2,7 +2,11 @@
 
 El sistema de **Dock Rápido** centraliza los accesos a las interfaces de 428 Carpet, cambios rápidos de dimensión, modos personales y notas sobre la hotbar, sin escribir comandos.
 
-![Dock Rápido, MOTD y Notas](../images/13_dock_and_motd.png)
+![Dock de Tab con tareas, notas y waypoints fijados](../images/13_dock_and_motd.png)
+
+| Ajustes del dock | Tareas del MOTD |
+| :---: | :---: |
+| ![Ajustes del dock](../images/16_dock_settings.png) | ![Editor de tareas del MOTD](../images/14_motd_tasks.png) |
 
 ---
 

@@ -15,6 +15,16 @@ Extensión de [Fabric Carpet](https://github.com/gnembon/fabric-carpet) para el 
 - **Admin:** `/stats`, `/viewinv`, `/rules` y edición de inventarios de bots.
 - **Utilidades:** `/cs`, `/carefulbreak`, `/hat`, `/nether`, `/overworld`, `/end`, `/actions`, `/exploration`.
 
+![Menú 428](docs/images/15_menu428.png)
+
+| Proyectos | Materiales | Perímetros |
+| :---: | :---: | :---: |
+| ![Proyectos](docs/images/04_projects.png) | ![Materiales](docs/images/05_materials_detail.png) | ![Perímetros](docs/images/03_perimeters.png) |
+| **Mapa** | **Guías** | **Buscar** |
+| ![Mapa](docs/images/08_exploration_map.png) | ![Guías](docs/images/11_guide_reader.png) | ![Buscar](docs/images/18_finder.png) |
+| **Dock de Tab** | **Waypoints** | **Reglas** |
+| ![Dock de Tab](docs/images/13_dock_and_motd.png) | ![Waypoints](docs/images/17_waypoints.png) | ![Reglas](docs/images/07_carpet_rules.png) |
+
 Cada función se activa con su regla de Carpet. Las guías de [`docs/guides`](docs/guides) lo explican con detalle.
 
 ## Requisitos
