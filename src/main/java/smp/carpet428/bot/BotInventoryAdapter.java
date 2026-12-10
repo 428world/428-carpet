@@ -1,25 +1,25 @@
 package smp.carpet428.bot;
 
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.inventory.Inventory;
-import net.minecraft.item.ItemStack;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 
 /** Live 41-slot Inventory wrapper directly backed by a ServerPlayerEntity's PlayerInventory. */
-public final class BotInventoryAdapter implements Inventory {
+public final class BotInventoryAdapter implements Container {
     public static final int SLOT_COUNT = 41;
-    private final ServerPlayerEntity target;
+    private final ServerPlayer target;
 
-    public BotInventoryAdapter(ServerPlayerEntity target) {
+    public BotInventoryAdapter(ServerPlayer target) {
         this.target = target;
     }
 
-    public ServerPlayerEntity target() {
+    public ServerPlayer target() {
         return target;
     }
 
     @Override
-    public int size() {
+    public int getContainerSize() {
         return SLOT_COUNT;
     }
 
@@ -29,37 +29,37 @@ public final class BotInventoryAdapter implements Inventory {
     }
 
     @Override
-    public ItemStack getStack(int slot) {
-        return target.getInventory().getStack(slot);
+    public ItemStack getItem(int slot) {
+        return target.getInventory().getItem(slot);
     }
 
     @Override
-    public ItemStack removeStack(int slot, int amount) {
-        return target.getInventory().removeStack(slot, amount);
+    public ItemStack removeItem(int slot, int amount) {
+        return target.getInventory().removeItem(slot, amount);
     }
 
     @Override
-    public ItemStack removeStack(int slot) {
-        return target.getInventory().removeStack(slot);
+    public ItemStack removeItemNoUpdate(int slot) {
+        return target.getInventory().removeItemNoUpdate(slot);
     }
 
     @Override
-    public void setStack(int slot, ItemStack stack) {
-        target.getInventory().setStack(slot, stack);
+    public void setItem(int slot, ItemStack stack) {
+        target.getInventory().setItem(slot, stack);
     }
 
     @Override
-    public void markDirty() {
-        target.getInventory().markDirty();
+    public void setChanged() {
+        target.getInventory().setChanged();
     }
 
     @Override
-    public boolean canPlayerUse(PlayerEntity player) {
+    public boolean stillValid(Player player) {
         return !target.isRemoved() && target.isAlive();
     }
 
     @Override
-    public void clear() {
-        target.getInventory().clear();
+    public void clearContent() {
+        target.getInventory().clearContent();
     }
 }

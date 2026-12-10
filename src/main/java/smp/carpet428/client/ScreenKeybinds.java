@@ -1,13 +1,12 @@
 package smp.carpet428.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import smp.carpet428.client.ui.UiScreen;
 
 /**
@@ -15,19 +14,19 @@ import smp.carpet428.client.ui.UiScreen;
  * El menú 428 tiene su propia tecla, configurable en Controles (K por defecto).
  */
 public final class ScreenKeybinds {
-    public static KeyBinding menuKey;
+    public static KeyMapping menuKey;
 
     private ScreenKeybinds() {}
 
     public static void register() {
-        menuKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-            "key.carpet428.menu", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_K, "category.carpet428"));
+        menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+            "key.carpet428.menu", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, KeyMapping.Category.register(smp.carpet428.Carpet428.id("main"))));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            DockOverlay428.tick(client, client.options.playerListKey.isPressed());
-            while (menuKey.wasPressed()) {
-                if (client.currentScreen == null && client.player != null) {
-                    client.setScreen(new Menu428Screen(null));
+            DockOverlay428.tick(client, client.options.keyPlayerList.isDown());
+            while (menuKey.consumeClick()) {
+                if (client.gui.screen() == null && client.player != null) {
+                    client.gui.setScreen(new Menu428Screen(null));
                 }
             }
         });
@@ -35,12 +34,12 @@ public final class ScreenKeybinds {
         // Botón "← Menú" de la cabecera en las pantallas abiertas desde el menú.
         ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
             if (!(screen instanceof UiScreen ui)) return;
-            ScreenMouseEvents.allowMouseClick(screen).register((s, mx, my, button) ->
-                !(button == 0 && ui.isMenuBackHit(mx, my) && Menu428Screen.goBack()));
+            ScreenMouseEvents.allowMouseClick(screen).register((s, ev) ->
+                !(MouseButtons428.classic(ev) == MouseButtons428.LEFT && ui.isMenuBackHit(ev.x(), ev.y()) && Menu428Screen.goBack()));
         });
     }
 
     public static String quickDockKeyName() {
-        return MinecraftClient.getInstance().options.playerListKey.getBoundKeyLocalizedText().getString();
+        return Minecraft.getInstance().options.keyPlayerList.getTranslatedKeyMessage().getString();
     }
 }

@@ -1,4 +1,7 @@
 package smp.carpet428.client;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import com.google.gson.Gson;
 import java.util.ArrayList;
@@ -7,10 +10,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.ChatScreen;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.network.chat.Component;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiButton;
 import smp.carpet428.client.ui.UiScreen;
@@ -77,7 +80,7 @@ public final class PerimetersScreen extends UiScreen {
     private int etaStartChunks;
 
     public PerimetersScreen(String json, boolean canDelete) {
-        super(Text.literal("Perímetros"));
+        super(Component.literal("Perímetros"));
         this.canDelete = canDelete;
         this.data = decode(json);
         pickDefaultSelection();
@@ -88,11 +91,11 @@ public final class PerimetersScreen extends UiScreen {
         this.canDelete = canDelete;
         this.data = decode(json);
         pickDefaultSelection();
-        if (this.client != null && this.client.currentScreen instanceof BlockPalettePickerScreen picker) {
+        if (this.minecraft != null && this.minecraft.gui.screen() instanceof BlockPalettePickerScreen picker) {
             Perimeter sel = selectedPerimeter();
             if (sel != null) picker.syncFromParent(sel.palette);
         }
-        if (hadDelete != canDelete && this.client != null && this.client.currentScreen == this) init();
+        if (hadDelete != canDelete && this.minecraft != null && this.minecraft.gui.screen() == this) init();
         syncMonitorFields(false);
     }
 
@@ -154,7 +157,7 @@ public final class PerimetersScreen extends UiScreen {
 
     @Override
     protected void init() {
-        clearChildren();
+        clearWidgets();
         layoutPanel();
         presetMenuOpen = false;
         Perimeter sel = selectedPerimeter();
@@ -169,9 +172,9 @@ public final class PerimetersScreen extends UiScreen {
         tabAnalysisBtn = UiButton.secondary(tabMonitorBtn.getX() - 4 - 70, panelY + 11, 70, 22, "Análisis", b -> switchTab(TAB_ANALYSIS));
         tabAnalysisBtn.setVariant(activeTab == TAB_ANALYSIS ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
         tabMonitorBtn.setVariant(activeTab == TAB_MONITOR ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-        addDrawableChild(tabAnalysisBtn);
-        addDrawableChild(tabMonitorBtn);
-        addDrawableChild(hudBtn);
+        addRenderableWidget(tabAnalysisBtn);
+        addRenderableWidget(tabMonitorBtn);
+        addRenderableWidget(hudBtn);
 
         int cx = contentX();
         int cw = contentW();
@@ -191,7 +194,7 @@ public final class PerimetersScreen extends UiScreen {
         paletteViewBtn = UiButton.secondary(0, 0, 50, 16, "Paleta", b -> setZoneView(false));
         zoneViewBtn = UiButton.secondary(0, 0, 78, 16, "Toda la zona", b -> setZoneView(true));
         for (UiButton b : List.of(regionBtn, addBlockBtn, presetBtn, savePresetBtn, scanBtn, showAllBtn, hideAllBtn, paletteViewBtn, zoneViewBtn)) {
-            addDrawableChild(b);
+            addRenderableWidget(b);
         }
 
         presetNameField = null;
@@ -199,14 +202,14 @@ public final class PerimetersScreen extends UiScreen {
             int y = paletteLabelY();
             int fx = cx + 110;
             int fw = Math.max(80, cw - 110 - 136);
-            presetNameField = new UiTextField(textRenderer, fx, y - 1, fw, 20, "Nombre del preset…");
+            presetNameField = new UiTextField(font, fx, y - 1, fw, 20, "Nombre del preset…");
             presetNameField.setMaxLength(40);
-            if (!lastPresetName.isEmpty()) presetNameField.setText(lastPresetName);
-            addDrawableChild(presetNameField);
+            if (!lastPresetName.isEmpty()) presetNameField.setValue(lastPresetName);
+            addRenderableWidget(presetNameField);
             setFocused(presetNameField);
             presetNameField.setFocused(true);
-            addDrawableChild(UiButton.primary(cx + cw - 132, y - 1, 64, 20, "Guardar", b -> submitSavePreset()));
-            addDrawableChild(UiButton.secondary(cx + cw - 64, y - 1, 64, 20, "Cancelar", b -> {
+            addRenderableWidget(UiButton.primary(cx + cw - 132, y - 1, 64, 20, "Guardar", b -> submitSavePreset()));
+            addRenderableWidget(UiButton.secondary(cx + cw - 64, y - 1, 64, 20, "Cancelar", b -> {
                 savingPreset = false;
                 init();
             }));
@@ -218,17 +221,17 @@ public final class PerimetersScreen extends UiScreen {
             int[] vals = {sel.minX, sel.minY, sel.minZ, sel.maxX, sel.maxY, sel.maxZ};
             String[] ph = {"X1", "Y1", "Z1", "X2", "Y2", "Z2"};
             for (int i = 0; i < 6; i++) {
-                UiTextField tf = new UiTextField(textRenderer, boundFieldX(cx, i), boundFieldY(by, i), 58, 17, ph[i]);
+                UiTextField tf = new UiTextField(font, boundFieldX(cx, i), boundFieldY(by, i), 58, 17, ph[i]);
                 tf.setMaxLength(9);
-                tf.setTextPredicate(s -> s.isEmpty() || s.matches("-?\\d{0,8}"));
-                tf.setText(String.valueOf(vals[i]));
-                addDrawableChild(tf);
+                tf.setFilter(s -> s.isEmpty() || s.matches("-?\\d{0,8}"));
+                tf.setValue(String.valueOf(vals[i]));
+                addRenderableWidget(tf);
                 boundFields[i] = tf;
             }
             int btnX = cx + cw - 142;
-            addDrawableChild(UiButton.primary(btnX, by + 17, 66, 18, "Aplicar", b -> submitBounds()));
-            addDrawableChild(UiButton.secondary(btnX + 70, by + 17, 66, 18, "Restaurar", b -> resetBounds()));
-            addDrawableChild(UiButton.ghost(btnX, by + 39, 136, 18, "Cancelar", b -> {
+            addRenderableWidget(UiButton.primary(btnX, by + 17, 66, 18, "Aplicar", b -> submitBounds()));
+            addRenderableWidget(UiButton.secondary(btnX + 70, by + 17, 66, 18, "Restaurar", b -> resetBounds()));
+            addRenderableWidget(UiButton.ghost(btnX, by + 39, 136, 18, "Cancelar", b -> {
                 editingBounds = false;
                 init();
             }));
@@ -244,20 +247,20 @@ public final class PerimetersScreen extends UiScreen {
         autoYBtn = UiButton.ghost(cx + cw - 58, c3Y + 23, 48, 18, "Auto", b -> applyAutoY());
         applyCfgBtn = UiButton.primary(cx + cw - 58, c3Y + 46, 48, 18, "Aplicar", b -> submitWeConfig());
         for (UiButton b : List.of(weToggleBtn, spawnBotsBtn, killBotsBtn, autoYBtn, applyCfgBtn)) {
-            addDrawableChild(b);
+            addRenderableWidget(b);
         }
 
         if (activeTab == TAB_MONITOR && sel != null) {
             int fieldX = cx + cw - 120;
-            targetYField = new UiTextField(textRenderer, fieldX, c3Y + 23, 56, 18, "-64..320");
+            targetYField = new UiTextField(font, fieldX, c3Y + 23, 56, 18, "-64..320");
             targetYField.setMaxLength(4);
-            targetYField.setTextPredicate(s -> s.isEmpty() || s.matches("-?\\d{0,3}"));
-            addDrawableChild(targetYField);
+            targetYField.setFilter(s -> s.isEmpty() || s.matches("-?\\d{0,3}"));
+            addRenderableWidget(targetYField);
 
-            stallSecField = new UiTextField(textRenderer, fieldX, c3Y + 46, 56, 18, "5..600");
+            stallSecField = new UiTextField(font, fieldX, c3Y + 46, 56, 18, "5..600");
             stallSecField.setMaxLength(3);
-            stallSecField.setTextPredicate(s -> s.isEmpty() || s.matches("\\d{0,3}"));
-            addDrawableChild(stallSecField);
+            stallSecField.setFilter(s -> s.isEmpty() || s.matches("\\d{0,3}"));
+            addRenderableWidget(stallSecField);
 
             syncMonitorFields(true);
         } else {
@@ -303,10 +306,10 @@ public final class PerimetersScreen extends UiScreen {
         addBlockBtn.visible = paletteBar;
         if (!presetBtn.visible) presetMenuOpen = false;
         String presetLabel = (!lastPresetName.isEmpty() && hasPresets && data.presets.containsKey(lastPresetName))
-            ? "Preset: " + Theme428.ellipsize(textRenderer, lastPresetName, 70) + " ▾"
+            ? "Preset: " + Theme428.ellipsize(font, lastPresetName, 70) + " ▾"
             : "Presets ▾";
         presetBtn.setLabel(presetLabel);
-        presetBtn.setWidth(textRenderer.getWidth(presetLabel) + 16);
+        presetBtn.setWidth(font.width(presetLabel) + 16);
         int x = cx + cw;
         for (UiButton b : List.of(savePresetBtn, presetBtn, addBlockBtn)) {
             if (!b.visible) continue;
@@ -321,7 +324,7 @@ public final class PerimetersScreen extends UiScreen {
             scanBtn.setLabel(sel.scanning ? "Cancelar"
                 : (sel.dirtyChunkCount > 0 ? "↻ Update (" + sel.dirtyChunkCount + ")" : "↻ Update"));
             scanBtn.setVariant(sel.scanning ? UiButton.Variant.SECONDARY : UiButton.Variant.PRIMARY);
-            scanBtn.setWidth(Math.max(80, textRenderer.getWidth(scanBtn.getMessage().getString()) + 18));
+            scanBtn.setWidth(Math.max(80, font.width(scanBtn.getMessage().getString()) + 18));
             scanBtn.setX(cx + cw - scanBtn.getWidth());
             scanBtn.setY(scanRowY());
         }
@@ -329,9 +332,9 @@ public final class PerimetersScreen extends UiScreen {
         paletteViewBtn.visible = analysis;
         zoneViewBtn.visible = analysis;
         if (analysis) {
-            int tx = cx + textRenderer.getWidth("RESULTADOS") + 8;
-            paletteViewBtn.setWidth(textRenderer.getWidth("Paleta") + 14);
-            zoneViewBtn.setWidth(textRenderer.getWidth("Toda la zona") + 14);
+            int tx = cx + font.width("RESULTADOS") + 8;
+            paletteViewBtn.setWidth(font.width("Paleta") + 14);
+            zoneViewBtn.setWidth(font.width("Toda la zona") + 14);
             paletteViewBtn.setX(tx);
             zoneViewBtn.setX(tx + paletteViewBtn.getWidth() + 4);
             paletteViewBtn.setY(resultsLabelY() - 4);
@@ -385,8 +388,8 @@ public final class PerimetersScreen extends UiScreen {
 
     private void openPicker() {
         Perimeter sel = selectedPerimeter();
-        if (sel != null && this.client != null) {
-            this.client.setScreen(new BlockPalettePickerScreen(this, sel));
+        if (sel != null && this.minecraft != null) {
+            this.minecraft.gui.setScreen(new BlockPalettePickerScreen(this, sel));
         }
     }
 
@@ -425,8 +428,8 @@ public final class PerimetersScreen extends UiScreen {
     }
 
     private void openNewZoneChat() {
-        if (this.client != null) {
-            this.client.setScreen(new ChatScreen("/perimeter "));
+        if (this.minecraft != null) {
+            this.minecraft.gui.setScreen(new ChatScreen("/perimeter ", false));
         }
     }
 
@@ -436,8 +439,8 @@ public final class PerimetersScreen extends UiScreen {
         if (sel == null) return;
         boolean changedPerimeter = !sel.id.equals(syncedMonitorPerimeterId);
         if (force || changedPerimeter || (!targetYField.isFocused() && !stallSecField.isFocused())) {
-            targetYField.setText(String.valueOf(sel.effectiveTargetLowY()));
-            stallSecField.setText(String.valueOf(sel.weStallSeconds));
+            targetYField.setValue(String.valueOf(sel.effectiveTargetLowY()));
+            stallSecField.setValue(String.valueOf(sel.weStallSeconds));
             syncedMonitorPerimeterId = sel.id;
         }
     }
@@ -445,7 +448,7 @@ public final class PerimetersScreen extends UiScreen {
     private void submitSavePreset() {
         Perimeter p = selectedPerimeter();
         if (p == null || presetNameField == null) return;
-        String name = presetNameField.getText().trim();
+        String name = presetNameField.getValue().trim();
         if (name.isEmpty()) return;
         lastPresetName = name;
         ClientPlayNetworking.send(new PerimeterActionPayload("save_preset", p.id, name, ""));
@@ -455,7 +458,7 @@ public final class PerimetersScreen extends UiScreen {
 
     private int parseIntOr(UiTextField field, int fallback) {
         if (field == null) return fallback;
-        String raw = field.getText().trim();
+        String raw = field.getValue().trim();
         if (raw.isEmpty() || "-".equals(raw)) return fallback;
         try {
             return Integer.parseInt(raw);
@@ -469,8 +472,8 @@ public final class PerimetersScreen extends UiScreen {
         if (sel == null) return;
         int autoY = Perimeter.defaultLowYFor(sel.dimension);
         int stall = Math.max(5, Math.min(600, parseIntOr(stallSecField, sel.weStallSeconds)));
-        if (targetYField != null) targetYField.setText(String.valueOf(autoY));
-        if (stallSecField != null) stallSecField.setText(String.valueOf(stall));
+        if (targetYField != null) targetYField.setValue(String.valueOf(autoY));
+        if (stallSecField != null) stallSecField.setValue(String.valueOf(stall));
         setFocused(null);
         sendWeConfig(sel, autoY, stall);
     }
@@ -480,8 +483,8 @@ public final class PerimetersScreen extends UiScreen {
         if (sel == null) return;
         int y = Math.max(-64, Math.min(320, parseIntOr(targetYField, sel.effectiveTargetLowY())));
         int s = Math.max(5, Math.min(600, parseIntOr(stallSecField, sel.weStallSeconds)));
-        if (targetYField != null) targetYField.setText(String.valueOf(y));
-        if (stallSecField != null) stallSecField.setText(String.valueOf(s));
+        if (targetYField != null) targetYField.setValue(String.valueOf(y));
+        if (stallSecField != null) stallSecField.setValue(String.valueOf(s));
         setFocused(null);
         sendWeConfig(sel, y, s);
     }
@@ -518,7 +521,7 @@ public final class PerimetersScreen extends UiScreen {
 
     private static List<BlockCluster> sortedClusters(Perimeter p) {
         if (p == null || p.clusters == null) return List.of();
-        MinecraftClient mc = MinecraftClient.getInstance();
+        Minecraft mc = Minecraft.getInstance();
         List<BlockCluster> copy = new ArrayList<>(p.clusters);
         if (mc.player != null) {
             copy.sort(Comparator.comparingDouble(cl -> {
@@ -694,7 +697,7 @@ public final class PerimetersScreen extends UiScreen {
     // ---------------------------------------------------------------- render
 
     @Override
-    public void render(DrawContext c, int mx, int my, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
         layoutPanel();
         layoutControls();
         Perimeter sel = selectedPerimeter();
@@ -704,7 +707,7 @@ public final class PerimetersScreen extends UiScreen {
         targetListScroll = Math.max(0, Math.min(targetListScroll, maxListScroll(sel)));
         listScroll += (targetListScroll - listScroll) * Math.min(1.0, delta * 0.45 + 0.25);
 
-        renderBackground(c, mx, my, delta);
+        extractBackground(c, mx, my, delta);
         int n = perimeters().size();
         String subtitle = n + (n == 1 ? " zona" : " zonas") + (sel != null ? " · " + sel.name : "");
         drawWindowFrame(c, "Perímetros", subtitle);
@@ -716,8 +719,8 @@ public final class PerimetersScreen extends UiScreen {
         int cw = contentW();
         if (sel == null) {
             int midY = (bodyTop() + bodyBottom()) / 2;
-            c.drawCenteredTextWithShadow(textRenderer, "Todavía no hay zonas.", cx + cw / 2, midY - 12, Theme428.TEXT_SECONDARY);
-            c.drawCenteredTextWithShadow(textRenderer, "Crea una con «+ Nueva zona» o /perimeter <nombre> <esquina1> <esquina2>.",
+            c.centeredText(font, "Todavía no hay zonas.", cx + cw / 2, midY - 12, Theme428.TEXT_SECONDARY);
+            c.centeredText(font, "Crea una con «+ Nueva zona» o /perimeter <nombre> <esquina1> <esquina2>.",
                 cx + cw / 2, midY + 4, Theme428.TEXT_MUTED);
         } else if (activeTab == TAB_ANALYSIS) {
             String t = renderAnalysis(c, sel, cx, cw, mx, my, delta);
@@ -733,25 +736,25 @@ public final class PerimetersScreen extends UiScreen {
         int footY = panelY + panelH - FOOTER_H + 9;
         String picked = activeTab == TAB_ANALYSIS ? selectionSummary(sel) : null;
         if (picked != null) {
-            int pw = textRenderer.getWidth(picked);
-            c.drawText(textRenderer, picked, panelX + 14, footY, Theme428.TEXT_PRIMARY, false);
+            int pw = font.width(picked);
+            c.text(font, picked, panelX + 14, footY, Theme428.TEXT_PRIMARY, false);
             int room = panelW - 28 - pw - 16;
             if (room > 60) {
-                String hint = Theme428.ellipsize(textRenderer, footer, room);
-                c.drawText(textRenderer, hint, panelX + panelW - 14 - textRenderer.getWidth(hint), footY, Theme428.TEXT_MUTED, false);
+                String hint = Theme428.ellipsize(font, footer, room);
+                c.text(font, hint, panelX + panelW - 14 - font.width(hint), footY, Theme428.TEXT_MUTED, false);
             }
         } else {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, footer, panelW - 28), panelX + 14, footY, Theme428.TEXT_MUTED, false);
+            c.text(font, Theme428.ellipsize(font, footer, panelW - 28), panelX + 14, footY, Theme428.TEXT_MUTED, false);
         }
 
-        super.render(c, mx, my, delta);
+        super.extractRenderState(c, mx, my, delta);
 
         if (presetMenuOpen && sel != null) {
             String t = renderPresetMenu(c, mx, my);
             if (t != null) tooltip = t;
         }
         if (tooltip == null) tooltip = buttonTooltip(mx, my);
-        if (tooltip != null) c.drawTooltip(textRenderer, Text.literal(tooltip), mx, my);
+        if (tooltip != null) c.setTooltipForNextFrame(font, Component.literal(tooltip), mx, my);
     }
 
     private String buttonTooltip(int mx, int my) {
@@ -775,7 +778,7 @@ public final class PerimetersScreen extends UiScreen {
         return null;
     }
 
-    private String renderSidebar(DrawContext c, int mx, int my) {
+    private String renderSidebar(GuiGraphicsExtractor c, int mx, int my) {
         String tooltip = null;
         c.fill(panelX + 1, panelY + 44, panelX + SIDEBAR_W, panelY + panelH - FOOTER_H, Theme428.SIDEBAR_BG);
         c.fill(panelX + SIDEBAR_W, panelY + 44, panelX + SIDEBAR_W + 1, panelY + panelH - FOOTER_H, Theme428.BORDER_SUBTLE);
@@ -798,24 +801,24 @@ public final class PerimetersScreen extends UiScreen {
             if (isSel) c.fill(x, y, x + 2, y + ZONE_H, Theme428.ACCENT_GOLD);
 
             int nameRight = x + w - 8;
-            if (p.weEnabled) nameRight -= textRenderer.getWidth("WE") + 14;
+            if (p.weEnabled) nameRight -= font.width("WE") + 14;
             if (canDelete && hover) nameRight -= 12;
             String prefix = p.id.equals(data.pinnedId) ? "• " : "";
-            c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, prefix + p.name, nameRight - x - 8), x + 7, y + 5,
+            c.text(font, Theme428.ellipsize(font, prefix + p.name, nameRight - x - 8), x + 7, y + 5,
                 isSel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
             int bx = x + w - 6;
             if (canDelete && hover) {
                 bx -= 10;
                 boolean overDel = mx >= bx - 2;
-                c.drawText(textRenderer, "×", bx + 2, y + 5, overDel ? STALLED : Theme428.TEXT_MUTED, false);
+                c.text(font, "×", bx + 2, y + 5, overDel ? STALLED : Theme428.TEXT_MUTED, false);
                 if (overDel) tooltip = "Borrar la zona «" + p.name + "»";
                 bx -= 4;
             }
             if (p.weEnabled) {
-                int bw = textRenderer.getWidth("WE") + 10;
-                Theme428.drawBadge(c, textRenderer, bx - bw, y + 3, "WE", Theme428.CARD_ALT_BG, weStatusColor(p.weStatus));
+                int bw = font.width("WE") + 10;
+                Theme428.drawBadge(c, font, bx - bw, y + 3, "WE", Theme428.CARD_ALT_BG, weStatusColor(p.weStatus));
             }
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, sizeText(p) + " · " + solidText(p), w - 14),
+            c.text(font, Theme428.ellipsize(font, sizeText(p) + " · " + solidText(p), w - 14),
                 x + 7, y + 17, Theme428.TEXT_MUTED, false);
             String third;
             int thirdColor = Theme428.TEXT_MUTED;
@@ -828,15 +831,15 @@ public final class PerimetersScreen extends UiScreen {
             } else {
                 third = prettyDimension(p.dimension) + " · " + fmt(chunkCount(p)) + " chunks";
             }
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, third, w - 14), x + 7, y + 29, thirdColor, false);
+            c.text(font, Theme428.ellipsize(font, third, w - 14), x + 7, y + 29, thirdColor, false);
         }
 
         int ny = top + list.size() * (ZONE_H + ZONE_GAP) - (int) Math.round(sidebarScroll);
         if (ny < bot && ny + NEW_ZONE_H > top) {
             boolean hover = inSide && my >= ny && my < ny + NEW_ZONE_H;
             drawDashedCard(c, x, ny, w, NEW_ZONE_H, hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE, hover ? Theme428.CARD_HOVER : 0);
-            c.drawCenteredTextWithShadow(textRenderer, "+ Nueva zona", x + w / 2, ny + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
-            c.drawCenteredTextWithShadow(textRenderer, "con /perimeter", x + w / 2, ny + 18, Theme428.TEXT_MUTED);
+            c.centeredText(font, "+ Nueva zona", x + w / 2, ny + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
+            c.centeredText(font, "con /perimeter", x + w / 2, ny + 18, Theme428.TEXT_MUTED);
             if (hover) tooltip = "Abre el chat con /perimeter <nombre> <esquina1> <esquina2>";
         }
         c.disableScissor();
@@ -844,7 +847,7 @@ public final class PerimetersScreen extends UiScreen {
         return tooltip;
     }
 
-    private static void drawDashedCard(DrawContext c, int x, int y, int w, int h, int color, int bg) {
+    private static void drawDashedCard(GuiGraphicsExtractor c, int x, int y, int w, int h, int color, int bg) {
         if (bg != 0) c.fill(x, y, x + w, y + h, bg);
         for (int i = x; i < x + w; i += 4) {
             int e = Math.min(i + 2, x + w);
@@ -858,11 +861,11 @@ public final class PerimetersScreen extends UiScreen {
         }
     }
 
-    private void drawLabel(DrawContext c, String text, int x, int y) {
-        c.drawText(textRenderer, text, x, y, Theme428.TEXT_MUTED, false);
+    private void drawLabel(GuiGraphicsExtractor c, String text, int x, int y) {
+        c.text(font, text, x, y, Theme428.TEXT_MUTED, false);
     }
 
-    private String renderAnalysis(DrawContext c, Perimeter sel, int cx, int cw, int mx, int my, float delta) {
+    private String renderAnalysis(GuiGraphicsExtractor c, Perimeter sel, int cx, int cw, int mx, int my, float delta) {
         String tooltip = null;
 
         // Esquinas
@@ -871,9 +874,9 @@ public final class PerimetersScreen extends UiScreen {
         // Volumen destacado a la izquierda; luego esquinas y dimensión.
         long vol = volume(sel);
         String volTxt = solidText(sel);
-        int volW = textRenderer.getWidth(volTxt);
+        int volW = font.width(volTxt);
         int rowY = bodyTop() + 5;
-        c.drawTextWithShadow(textRenderer, volTxt, cx, rowY, Theme428.TEXT_PRIMARY);
+        c.text(font, volTxt, cx, rowY, Theme428.TEXT_PRIMARY);
         if (mx >= cx && mx < cx + volW && my >= rowY - 2 && my < rowY + 10) {
             tooltip = sel.solidCounted
                 ? fmtLong(sel.solidBlocks) + " bloques reales (sin aire, bedrock ni líquidos) de " + fmtLong(vol) + " posibles"
@@ -882,7 +885,7 @@ public final class PerimetersScreen extends UiScreen {
         }
         int restX = cx + volW + 4;
         if (coordsRight - restX > 20) {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "· " + coords + " · " + prettyDimension(sel.dimension), coordsRight - restX),
+            c.text(font, Theme428.ellipsize(font, "· " + coords + " · " + prettyDimension(sel.dimension), coordsRight - restX),
                 restX, rowY, Theme428.TEXT_SECONDARY, false);
         }
 
@@ -896,9 +899,9 @@ public final class PerimetersScreen extends UiScreen {
             int ry2 = sel.hasOrigBounds ? sel.origMaxY : sel.maxY;
             int rz2 = sel.hasOrigBounds ? sel.origMaxZ : sel.maxZ;
             String refTxt = "Al crearla: [" + rx1 + ", " + ry1 + ", " + rz1 + "] → [" + rx2 + ", " + ry2 + ", " + rz2 + "]";
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, refTxt, cw - 16), cx + 8, by + 5, Theme428.TEXT_MUTED, false);
-            c.drawText(textRenderer, "P1", cx + 8, by + 22, Theme428.TEXT_SECONDARY, false);
-            c.drawText(textRenderer, "P2", cx + 8, by + 43, Theme428.TEXT_SECONDARY, false);
+            c.text(font, Theme428.ellipsize(font, refTxt, cw - 16), cx + 8, by + 5, Theme428.TEXT_MUTED, false);
+            c.text(font, "P1", cx + 8, by + 22, Theme428.TEXT_SECONDARY, false);
+            c.text(font, "P2", cx + 8, by + 43, Theme428.TEXT_SECONDARY, false);
             for (int i = 0; i < 6; i++) {
                 if (boundFields[i] != null) {
                     boundFields[i].renderBox(c, boundFieldX(cx, i), boundFieldY(by, i), 58, 17, mx, my, delta);
@@ -935,14 +938,14 @@ public final class PerimetersScreen extends UiScreen {
         }
         int textRight = scanBtn.visible ? scanBtn.getX() - 8 : cx + cw;
         int maxText = Math.max(60, (textRight - cx) * 3 / 5);
-        String shown = Theme428.ellipsize(textRenderer, scanText, maxText);
-        int tw = textRenderer.getWidth(shown);
+        String shown = Theme428.ellipsize(font, scanText, maxText);
+        int tw = font.width(shown);
         int barRight = textRight - tw - 8;
         if (barRight - cx >= 30) {
             Theme428.drawProgressBar(c, cx, ry + 5, barRight - cx, 8, ratio, ratio >= 1f ? LOW_Y : BAR_FILL);
-            c.drawText(textRenderer, shown, textRight - tw, ry + 5, Theme428.TEXT_SECONDARY, false);
+            c.text(font, shown, textRight - tw, ry + 5, Theme428.TEXT_SECONDARY, false);
         } else {
-            c.drawText(textRenderer, shown, cx, ry + 5, Theme428.TEXT_SECONDARY, false);
+            c.text(font, shown, cx, ry + 5, Theme428.TEXT_SECONDARY, false);
         }
 
         // Resultados
@@ -955,7 +958,7 @@ public final class PerimetersScreen extends UiScreen {
             ? (sel.composition == null || sel.composition.isEmpty() ? "" : sel.composition.size() + (sel.composition.size() == 1 ? " tipo de bloque" : " tipos de bloque"))
             : (clusters.isEmpty() ? "" : clusters.size() + (clusters.size() == 1 ? " grupo · " : " grupos · ") + fmt(sel.totalMatchedBlocks) + " bloques");
         if (!resInfo.isEmpty() && resRight - infoX > 30) {
-            drawLabel(c, Theme428.ellipsize(textRenderer, resInfo, resRight - infoX), infoX, rly);
+            drawLabel(c, Theme428.ellipsize(font, resInfo, resRight - infoX), infoX, rly);
         }
         if (zoneView) {
             String compTip = renderComposition(c, sel, cx, cw, mx, my);
@@ -966,7 +969,7 @@ public final class PerimetersScreen extends UiScreen {
         if (clusters.isEmpty()) {
             String msg = sel.palette.isEmpty() ? "Añade bloques a la paleta para ver dónde están."
                 : (sel.scanning ? "Buscando…" : (sel.complete ? "No hay bloques de la paleta en la zona." : "Sin resultados todavía: pulsa Update."));
-            c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, lTop + Math.max(6, (lBot - lTop) / 2 - 4), Theme428.TEXT_MUTED);
+            c.centeredText(font, msg, cx + cw / 2, lTop + Math.max(6, (lBot - lTop) / 2 - 4), Theme428.TEXT_MUTED);
             return tooltip;
         }
 
@@ -977,13 +980,13 @@ public final class PerimetersScreen extends UiScreen {
         c.enableScissor(cx, lTop, cx + cw, lBot);
         int y = lTop - (int) Math.round(listScroll);
         int nameW = Math.min(120, rowW / 3);
-        int numW = textRenderer.getWidth("000.000") + 4;
+        int numW = font.width("000.000") + 4;
         for (Map.Entry<String, Integer> e : totals) {
             if (y + BLOCK_ROW_H >= lTop && y <= lBot) {
                 boolean hover = inList && my >= y && my < y + BLOCK_ROW_H;
                 boolean allOn = clusters.stream().filter(cl -> e.getKey().equals(cl.blockId)).allMatch(PerimeterGuide::isSelected);
                 if (hover) c.fill(cx, y, cx + rowW, y + BLOCK_ROW_H, Theme428.CARD_HOVER);
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, PerimeterHudOverlay.shortName(e.getKey()), nameW - 4), cx + 4, y + 3,
+                c.text(font, Theme428.ellipsize(font, PerimeterHudOverlay.shortName(e.getKey()), nameW - 4), cx + 4, y + 3,
                     allOn ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
                 int barX = cx + nameW;
                 int barW = rowW - nameW - numW - 4;
@@ -991,13 +994,13 @@ public final class PerimetersScreen extends UiScreen {
                     Theme428.drawProgressBar(c, barX, y + 4, barW, 6, (float) e.getValue() / maxTotal, allOn ? Theme428.TEXT_PRIMARY : BAR_FILL);
                 }
                 String num = fmt(e.getValue());
-                c.drawText(textRenderer, num, cx + rowW - 4 - textRenderer.getWidth(num), y + 3, Theme428.TEXT_SECONDARY, false);
+                c.text(font, num, cx + rowW - 4 - font.width(num), y + 3, Theme428.TEXT_SECONDARY, false);
                 if (hover) tooltip = allOn ? "Clic para dejar de resaltar todos los grupos de este bloque" : "Clic para resaltar todos los grupos de este bloque";
             }
             y += BLOCK_ROW_H;
         }
         if (partial(sel)) {
-            c.drawText(textRenderer, "Parcial: se completan al terminar el escaneo", cx + 4, y + 2, AMBER, false);
+            c.text(font, "Parcial: se completan al terminar el escaneo", cx + 4, y + 2, AMBER, false);
             y += 12;
         }
         y += 8;
@@ -1009,16 +1012,16 @@ public final class PerimetersScreen extends UiScreen {
                 Theme428.drawCard(c, cx, y, rowW, CLUSTER_H,
                     on ? Theme428.CARD_SELECTED : (hover ? Theme428.CARD_HOVER : Theme428.CARD_BG),
                     on ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE);
-                c.drawItem(PerimeterHudOverlay.iconForEntry(cl.blockId), cx + 6, y + 7);
+                c.item(PerimeterHudOverlay.iconForEntry(cl.blockId), cx + 6, y + 7);
                 String tag = on ? "Resaltado" : "Resaltar";
-                int tagW = textRenderer.getWidth(tag);
+                int tagW = font.width(tag);
                 int textW = rowW - 30 - tagW - 16;
-                c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, PerimeterHudOverlay.shortName(cl.blockId) + "  ×" + fmt(cl.count), textW),
+                c.text(font, Theme428.ellipsize(font, PerimeterHudOverlay.shortName(cl.blockId) + "  ×" + fmt(cl.count), textW),
                     cx + 28, y + 5, Theme428.TEXT_PRIMARY);
                 String where = "[" + cl.centerX + ", " + cl.centerY + ", " + cl.centerZ + "]  "
                     + (cl.maxX - cl.minX + 1) + "×" + (cl.maxY - cl.minY + 1) + "×" + (cl.maxZ - cl.minZ + 1);
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, where, textW), cx + 28, y + 17, Theme428.TEXT_MUTED, false);
-                c.drawText(textRenderer, tag, cx + rowW - tagW - 8, y + 11, on ? Theme428.TEXT_PRIMARY : (hover ? Theme428.TEXT_SECONDARY : Theme428.TEXT_MUTED), false);
+                c.text(font, Theme428.ellipsize(font, where, textW), cx + 28, y + 17, Theme428.TEXT_MUTED, false);
+                c.text(font, tag, cx + rowW - tagW - 8, y + 11, on ? Theme428.TEXT_PRIMARY : (hover ? Theme428.TEXT_SECONDARY : Theme428.TEXT_MUTED), false);
             }
             y += CLUSTER_H + CLUSTER_GAP;
         }
@@ -1028,20 +1031,20 @@ public final class PerimetersScreen extends UiScreen {
     }
 
     /** «Toda la zona»: cada tipo de bloque real con su cantidad y su parte del total. */
-    private String renderComposition(DrawContext c, Perimeter sel, int cx, int cw, int mx, int my) {
+    private String renderComposition(GuiGraphicsExtractor c, Perimeter sel, int cx, int cw, int mx, int my) {
         int lTop = listTop(), lBot = listBottom();
         List<Map.Entry<String, Long>> rows = composition(sel);
         if (rows.isEmpty()) {
             String msg = sel.scanning ? "Contando…" : "Pulsa Update para ver de qué está hecha la zona.";
-            c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, lTop + Math.max(6, (lBot - lTop) / 2 - 4), Theme428.TEXT_MUTED);
+            c.centeredText(font, msg, cx + cw / 2, lTop + Math.max(6, (lBot - lTop) / 2 - 4), Theme428.TEXT_MUTED);
             return null;
         }
         String tooltip = null;
         long total = Math.max(1, rows.stream().mapToLong(Map.Entry::getValue).sum());
         int rowW = cw - 8;
         boolean inList = my >= lTop && my < lBot && mx >= cx && mx < cx + rowW;
-        int pctW = textRenderer.getWidth("100%");
-        int numW = textRenderer.getWidth("999.9K");
+        int pctW = font.width("100%");
+        int numW = font.width("999.9K");
         c.enableScissor(cx, lTop, cx + cw, lBot);
         int y = lTop - (int) Math.round(listScroll);
         for (Map.Entry<String, Long> e : rows) {
@@ -1050,16 +1053,16 @@ public final class PerimetersScreen extends UiScreen {
                 boolean inPalette = sel.palette.contains(id);
                 boolean hover = inList && my >= y && my < y + COMP_ROW_H;
                 if (hover) c.fill(cx, y, cx + rowW, y + COMP_ROW_H, Theme428.CARD_HOVER);
-                c.drawItem(PerimeterHudOverlay.iconForEntry(id), cx + 4, y + 1);
+                c.item(PerimeterHudOverlay.iconForEntry(id), cx + 4, y + 1);
                 int nameRight = cx + rowW - 8 - pctW - 10 - numW;
                 String name = PerimeterHudOverlay.shortName(id) + (inPalette ? "  · en la paleta" : "");
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, name, nameRight - (cx + 26)), cx + 26, y + 5,
+                c.text(font, Theme428.ellipsize(font, name, nameRight - (cx + 26)), cx + 26, y + 5,
                     inPalette ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
                 String num = compact(e.getValue());
-                c.drawText(textRenderer, num, cx + rowW - 8 - pctW - 10 - textRenderer.getWidth(num), y + 5, Theme428.TEXT_PRIMARY, false);
+                c.text(font, num, cx + rowW - 8 - pctW - 10 - font.width(num), y + 5, Theme428.TEXT_PRIMARY, false);
                 double pct = e.getValue() * 100.0 / total;
                 String pctTxt = pct >= 1 ? Math.round(pct) + "%" : (pct >= 0.1 ? String.format(java.util.Locale.ROOT, "%.1f%%", pct) : "<0.1%");
-                c.drawText(textRenderer, pctTxt, cx + rowW - 4 - textRenderer.getWidth(pctTxt), y + 5, Theme428.TEXT_MUTED, false);
+                c.text(font, pctTxt, cx + rowW - 4 - font.width(pctTxt), y + 5, Theme428.TEXT_MUTED, false);
                 if (hover) {
                     tooltip = fmtLong(e.getValue()) + " bloques · " + (inPalette ? "ya está en la paleta" : "clic para añadirlo a la paleta y ver dónde está");
                 }
@@ -1073,14 +1076,14 @@ public final class PerimetersScreen extends UiScreen {
 
     /** Un chip de paleta: icono + nombre + ×. */
     private int chipWidth(String entry) {
-        return 20 + textRenderer.getWidth(Theme428.ellipsize(textRenderer, PerimeterHudOverlay.shortName(entry), 90)) + 14;
+        return 20 + font.width(Theme428.ellipsize(font, PerimeterHudOverlay.shortName(entry), 90)) + 14;
     }
 
     /** Posiciones de los chips visibles; el último puede ser "+N" (índice -1) si no caben todos. */
     private List<int[]> chipLayout(Perimeter sel, int cx, int cw) {
         List<int[]> out = new ArrayList<>();
         int x = cx, row = 0;
-        int moreW = textRenderer.getWidth("+999 más") + 12;
+        int moreW = font.width("+999 más") + 12;
         for (int i = 0; i < sel.palette.size(); i++) {
             int w = chipWidth(sel.palette.get(i));
             boolean lastRow = row == CHIP_ROWS - 1;
@@ -1100,9 +1103,9 @@ public final class PerimetersScreen extends UiScreen {
         return out;
     }
 
-    private String renderChips(DrawContext c, Perimeter sel, int cx, int cw, int mx, int my) {
+    private String renderChips(GuiGraphicsExtractor c, Perimeter sel, int cx, int cw, int mx, int my) {
         if (sel.palette.isEmpty()) {
-            c.drawText(textRenderer, "Paleta vacía: pulsa «+ Bloque» o elige un preset.", cx, chipsTop() + 5, Theme428.TEXT_SECONDARY, false);
+            c.text(font, "Paleta vacía: pulsa «+ Bloque» o elige un preset.", cx, chipsTop() + 5, Theme428.TEXT_SECONDARY, false);
             return null;
         }
         String tooltip = null;
@@ -1112,15 +1115,15 @@ public final class PerimetersScreen extends UiScreen {
             Theme428.drawCard(c, x, y, w, CHIP_H, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG, hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
             if (ch[0] < 0) {
                 String more = "+" + ch[4] + " más";
-                c.drawText(textRenderer, more, x + 6, y + 5, Theme428.TEXT_SECONDARY, false);
+                c.text(font, more, x + 6, y + 5, Theme428.TEXT_SECONDARY, false);
                 if (hover) tooltip = "Ver toda la paleta";
                 continue;
             }
             String entry = sel.palette.get(ch[0]);
-            c.drawItem(PerimeterHudOverlay.iconForEntry(entry), x + 2, y + 1);
-            String name = Theme428.ellipsize(textRenderer, (entry.startsWith("#") ? "#" : "") + PerimeterHudOverlay.shortName(entry), 90);
-            c.drawText(textRenderer, name, x + 20, y + 5, Theme428.TEXT_PRIMARY, false);
-            c.drawText(textRenderer, "×", x + w - 10, y + 5, hover ? STALLED : Theme428.TEXT_MUTED, false);
+            c.item(PerimeterHudOverlay.iconForEntry(entry), x + 2, y + 1);
+            String name = Theme428.ellipsize(font, (entry.startsWith("#") ? "#" : "") + PerimeterHudOverlay.shortName(entry), 90);
+            c.text(font, name, x + 20, y + 5, Theme428.TEXT_PRIMARY, false);
+            c.text(font, "×", x + w - 10, y + 5, hover ? STALLED : Theme428.TEXT_MUTED, false);
             if (hover) tooltip = entry + " · clic para quitarlo";
         }
         return tooltip;
@@ -1130,19 +1133,19 @@ public final class PerimetersScreen extends UiScreen {
         int w = presetBtn.getWidth();
         if (data.presets != null) {
             for (String name : data.presets.keySet()) {
-                w = Math.max(w, textRenderer.getWidth(Theme428.ellipsize(textRenderer, name, 160)) + 30);
+                w = Math.max(w, font.width(Theme428.ellipsize(font, name, 160)) + 30);
             }
         }
         return w;
     }
 
-    private String renderPresetMenu(DrawContext c, int mx, int my) {
+    private String renderPresetMenu(GuiGraphicsExtractor c, int mx, int my) {
         if (data.presets == null || data.presets.isEmpty()) return null;
         int w = presetMenuW();
         int x = Math.min(presetBtn.getX(), contentX() + contentW() - w);
         int y = presetBtn.getY() + presetBtn.getHeight() + 2;
         int h = data.presets.size() * PRESET_ROW_H + 4;
-        c.createNewRootLayer();
+        c.nextStratum();
         Theme428.drawCard(c, x, y, w, h, Theme428.HEADER_BG, Theme428.BORDER_BRIGHT);
         String tooltip = null;
         int ry = y + 2;
@@ -1152,9 +1155,9 @@ public final class PerimetersScreen extends UiScreen {
             boolean overDel = hover && mx >= x + w - 16;
             boolean active = name.equals(lastPresetName);
             if (hover) c.fill(x + 1, ry, x + w - 1, ry + PRESET_ROW_H, Theme428.CARD_HOVER);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, (active ? "• " : "") + name, w - 26), x + 6, ry + 4,
+            c.text(font, Theme428.ellipsize(font, (active ? "• " : "") + name, w - 26), x + 6, ry + 4,
                 active ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
-            c.drawText(textRenderer, "×", x + w - 11, ry + 4, overDel ? STALLED : Theme428.TEXT_MUTED, false);
+            c.text(font, "×", x + w - 11, ry + 4, overDel ? STALLED : Theme428.TEXT_MUTED, false);
             if (overDel) tooltip = "Borrar el preset «" + name + "»";
             else if (hover) tooltip = e.getValue().size() + " bloque(s) · clic para cargarlo en esta zona";
             ry += PRESET_ROW_H;
@@ -1162,47 +1165,48 @@ public final class PerimetersScreen extends UiScreen {
         return tooltip;
     }
 
-    private void renderMonitor(DrawContext c, Perimeter sel, int cx, int cw, int mx, int my, float delta) {
+    private void renderMonitor(GuiGraphicsExtractor c, Perimeter sel, int cx, int cw, int mx, int my, float delta) {
         int c1Y = bodyTop();
         Theme428.drawCard(c, cx, c1Y, cw, 78, Theme428.CARD_BG, sel.weEnabled ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-        c.drawTextWithShadow(textRenderer, "Monitor de World Eater", cx + 10, c1Y + 8, Theme428.TEXT_PRIMARY);
+        c.text(font, "Monitor de World Eater", cx + 10, c1Y + 8, Theme428.TEXT_PRIMARY);
         int stColor = weStatusColor(sel.weStatus);
-        Theme428.drawBadge(c, textRenderer, cx + 10, c1Y + 22, formatWeStatus(sel.weStatus), Theme428.CARD_ALT_BG, stColor);
+        Theme428.drawBadge(c, font, cx + 10, c1Y + 22, formatWeStatus(sel.weStatus), Theme428.CARD_ALT_BG, stColor);
         String tntY = sel.weCurrentTntY == Integer.MIN_VALUE ? "--" : String.valueOf(sel.weCurrentTntY);
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "TNT en Y " + tntY + " · objetivo Y ≤ " + sel.effectiveTargetLowY()
+        c.text(font, Theme428.ellipsize(font, "TNT en Y " + tntY + " · objetivo Y ≤ " + sel.effectiveTargetLowY()
             + " · " + sel.weLoadedPct + "% cargado", cw - 20), cx + 10, c1Y + 41, Theme428.TEXT_SECONDARY, false);
         if (sel.weHint != null && !sel.weHint.isEmpty()) {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Posible bloqueo: " + sel.weHint, cw - 20), cx + 10, c1Y + 58, AMBER, false);
+            c.text(font, Theme428.ellipsize(font, "Posible bloqueo: " + sel.weHint, cw - 20), cx + 10, c1Y + 58, AMBER, false);
         } else {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "La detección de atascos se pausa sola si la zona se descarga.", cw - 20),
+            c.text(font, Theme428.ellipsize(font, "La detección de atascos se pausa sola si la zona se descarga.", cw - 20),
                 cx + 10, c1Y + 58, Theme428.TEXT_MUTED, false);
         }
 
         int c2Y = c1Y + 86;
         Theme428.drawCard(c, cx, c2Y, cw, 56, Theme428.CARD_BG, Theme428.BORDER_SUBTLE);
-        c.drawTextWithShadow(textRenderer, "Bots (cuadrícula con el mínimo solape)", cx + 10, c2Y + 8, Theme428.TEXT_PRIMARY);
+        c.text(font, "Bots (cuadrícula con el mínimo solape)", cx + 10, c2Y + 8, Theme428.TEXT_PRIMARY);
         int textW = spawnBotsBtn.getX() - cx - 18;
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Hacen falta " + sel.wePreviewBots + " · conectados " + sel.weActiveBots, textW),
+        c.text(font, Theme428.ellipsize(font, "Hacen falta " + sel.wePreviewBots + " · conectados " + sel.weActiveBots, textW),
             cx + 10, c2Y + 23, Theme428.TEXT_SECONDARY, false);
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Al reiniciar vuelven con reloadFakePlayers.", textW),
+        c.text(font, Theme428.ellipsize(font, "Al reiniciar vuelven con reloadFakePlayers.", textW),
             cx + 10, c2Y + 37, Theme428.TEXT_MUTED, false);
 
         int c3Y = c2Y + 64;
         Theme428.drawCard(c, cx, c3Y, cw, 72, Theme428.CARD_BG, Theme428.BORDER_SUBTLE);
-        c.drawTextWithShadow(textRenderer, "Avisos", cx + 10, c3Y + 8, Theme428.TEXT_PRIMARY);
+        c.text(font, "Avisos", cx + 10, c3Y + 8, Theme428.TEXT_PRIMARY);
         int fieldX = cx + cw - 120;
-        c.drawText(textRenderer, "Capa baja (Y objetivo)", cx + 10, c3Y + 28, Theme428.TEXT_SECONDARY, false);
+        c.text(font, "Capa baja (Y objetivo)", cx + 10, c3Y + 28, Theme428.TEXT_SECONDARY, false);
         if (targetYField != null) targetYField.renderBox(c, fieldX, c3Y + 23, 56, 18, mx, my, delta);
-        c.drawText(textRenderer, "Atasco tras (s) sin explosiones", cx + 10, c3Y + 51, Theme428.TEXT_SECONDARY, false);
+        c.text(font, "Atasco tras (s) sin explosiones", cx + 10, c3Y + 51, Theme428.TEXT_SECONDARY, false);
         if (stallSecField != null) stallSecField.renderBox(c, fieldX, c3Y + 46, 56, 18, mx, my, delta);
     }
 
     // ---------------------------------------------------------------- ratón y teclado
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (button == 0 && isCloseButtonHit(mx, my)) {
-            close();
+            onClose();
             return true;
         }
         if (presetMenuOpen) {
@@ -1212,7 +1216,7 @@ public final class PerimetersScreen extends UiScreen {
                 return true;
             }
         }
-        if (super.mouseClicked(mx, my, button)) return true;
+        if (super.mouseClicked(event428, doubleClick428)) return true;
         if (button != 0) return false;
 
         if (clickSidebar(mx, my)) return true;
@@ -1323,36 +1327,37 @@ public final class PerimetersScreen extends UiScreen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (presetMenuOpen && keyCode == 256) {
+    public boolean keyPressed(KeyEvent event428) {
+        int keyCode = event428.key(), scanCode = event428.keycode(), modifiers = event428.modifiers();
+        if (presetMenuOpen && keyCode == InputConstants.KEY_ESCAPE) {
             presetMenuOpen = false;
             return true;
         }
-        if (savingPreset && (keyCode == 257 || keyCode == 335)) {
+        if (savingPreset && (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER)) {
             submitSavePreset();
             return true;
         }
-        if (savingPreset && keyCode == 256) {
+        if (savingPreset && keyCode == InputConstants.KEY_ESCAPE) {
             savingPreset = false;
             init();
             return true;
         }
-        if (editingBounds && keyCode == 256) {
+        if (editingBounds && keyCode == InputConstants.KEY_ESCAPE) {
             editingBounds = false;
             init();
             return true;
         }
-        if (editingBounds && (keyCode == 257 || keyCode == 335)) {
+        if (editingBounds && (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER)) {
             submitBounds();
             return true;
         }
-        if (activeTab == TAB_MONITOR && (keyCode == 257 || keyCode == 335)
+        if (activeTab == TAB_MONITOR && (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER)
                 && ((targetYField != null && targetYField.isFocused())
                     || (stallSecField != null && stallSecField.isFocused()))) {
             submitWeConfig();
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event428);
     }
 
     @Override
@@ -1372,21 +1377,23 @@ public final class PerimetersScreen extends UiScreen {
     }
 
     @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+    public boolean mouseDragged(MouseButtonEvent event428, double dx, double dy) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (draggingScrollbar && button == 0) {
             updateListScroll(my);
             return true;
         }
-        return super.mouseDragged(mx, my, button, dx, dy);
+        return super.mouseDragged(event428, dx, dy);
     }
 
     @Override
-    public boolean mouseReleased(double mx, double my, int button) {
+    public boolean mouseReleased(MouseButtonEvent event428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (button == 0 && draggingScrollbar) {
             draggingScrollbar = false;
             return true;
         }
-        return super.mouseReleased(mx, my, button);
+        return super.mouseReleased(event428);
     }
 
     private void updateListScroll(double my) {

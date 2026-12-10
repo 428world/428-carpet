@@ -3,7 +3,7 @@ package smp.carpet428.todo;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.level.storage.LevelResource;
 import smp.carpet428.Carpet428;
 
 import java.io.IOException;
@@ -27,7 +27,7 @@ public final class TodoListStore {
     }
 
     public static void load(MinecraftServer server) {
-        filePath = server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve(Carpet428.MOD_ID).resolve("todo-list.json");
+        filePath = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(Carpet428.MOD_ID).resolve("todo-list.json");
         players = new LinkedHashMap<>();
 
         if (Files.notExists(filePath)) {

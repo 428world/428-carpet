@@ -10,8 +10,8 @@ Permite inspeccionar y editar en tiempo real el inventario, armadura, offhand, E
 
 | Regla | Default | Qué habilita | Permisos |
 | --- | --- | --- | --- |
-| `editBotInventory` | `false` | Abrir y editar el inventario de un fake player haciendo **clic derecho** sobre el bot. | Jugadores en el mundo. |
-| `commandViewInventory` | `false` | Habilita `/viewinv <jugador>` para abrir la interfaz sobre bots, jugadores online u offline. | Requiere **OP nivel 2**. |
+| `editBotInventory` | `true` | Abrir y editar el inventario de un fake player haciendo **clic derecho** sobre el bot. | Jugadores en el mundo. |
+| `commandViewInventory` | `true` | Habilita `/viewinv <jugador>` para abrir la interfaz sobre bots, jugadores online u offline. | Requiere **OP nivel 2**. |
 
 ---
 

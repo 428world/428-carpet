@@ -1,10 +1,10 @@
 package smp.carpet428.mixin;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.WorldView;
-import net.minecraft.world.biome.Biome;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -14,22 +14,22 @@ import smp.carpet428.Carpet428Settings;
 import smp.carpet428.materials.MaterialsStore;
 import smp.carpet428.perimeters.PerimeterScanner;
 
-@Mixin(net.minecraft.server.world.ServerWorld.class)
+@Mixin(net.minecraft.server.level.ServerLevel.class)
 public class ServerWorldMixin {
     @Redirect(
-        method = "tickIceAndSnow",
+        method = "tickPrecipitation",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/world/biome/Biome;canSetIce(Lnet/minecraft/world/WorldView;Lnet/minecraft/util/math/BlockPos;)Z"
+            target = "Lnet/minecraft/world/level/biome/Biome;shouldFreeze(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;)Z"
         )
     )
-    private boolean carpet428$applyNaturalIceFormationRule(Biome biome, WorldView world, BlockPos pos) {
-        return Carpet428Settings.naturalIceFormation && biome.canSetIce(world, pos);
+    private boolean carpet428$applyNaturalIceFormationRule(Biome biome, LevelReader world, BlockPos pos) {
+        return Carpet428Settings.naturalIceFormation && biome.shouldFreeze(world, pos);
     }
 
-    @Inject(method = "onBlockStateChanged", at = @At("HEAD"))
+    @Inject(method = "updatePOIOnBlockStateChange", at = @At("HEAD"))
     private void carpet428$trackPerimeterDirtyChunk(BlockPos pos, BlockState oldBlock, BlockState newBlock, CallbackInfo ci) {
-        ServerWorld self = (ServerWorld) (Object) this;
+        ServerLevel self = (ServerLevel) (Object) this;
         PerimeterScanner.onBlockStateChange(self, pos, oldBlock, newBlock);
         MaterialsStore.onWorldBlockChanged(self, pos, oldBlock, newBlock);
     }

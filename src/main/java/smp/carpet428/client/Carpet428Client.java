@@ -1,7 +1,7 @@
 package smp.carpet428.client;
 
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientWorldEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import com.google.gson.Gson;
@@ -52,6 +52,7 @@ public final class Carpet428Client implements ClientModInitializer {
         );
         MaterialsHudOverlay.load();
         PerimeterGuide.register();
+        ChestGuide.register();
         GuiScale428.load();
         LogoButton428.register();
         ScreenKeybinds.register();
@@ -63,18 +64,18 @@ public final class Carpet428Client implements ClientModInitializer {
             }
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> clearClientSession(client, false));
-        ClientWorldEvents.AFTER_CLIENT_WORLD_CHANGE.register((client, world) -> clearClientSession(client, true));
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, world) -> clearClientSession(client, true));
         final Gson perimeterGson = new Gson();
         ClientPlayNetworking.registerGlobalReceiver(PerimeterDataPayload.ID, (payload, context) ->
             context.client().execute(() -> {
                 DataSnapshot snap = perimeterGson.fromJson(payload.json(), DataSnapshot.class);
                 if (snap != null) PerimeterGuide.reconcile(snap.perimeters);
-                if (context.client().currentScreen instanceof PerimetersScreen screen) {
+                if (context.client().gui.screen() instanceof PerimetersScreen screen) {
                     screen.replaceData(payload.json(), payload.canDelete());
-                } else if (context.client().currentScreen instanceof BlockPalettePickerScreen picker) {
+                } else if (context.client().gui.screen() instanceof BlockPalettePickerScreen picker) {
                     picker.onServerSnapshot(payload.json(), payload.canDelete());
                 } else if (payload.openScreen()) {
-                    context.client().setScreen(new PerimetersScreen(payload.json(), payload.canDelete()));
+                    context.client().gui.setScreen(new PerimetersScreen(payload.json(), payload.canDelete()));
                 }
             })
         );
@@ -83,59 +84,62 @@ public final class Carpet428Client implements ClientModInitializer {
         );
         ClientPlayNetworking.registerGlobalReceiver(CommandPacksDataPayload.ID, (payload, context) ->
             context.client().execute(() -> {
-                if (context.client().currentScreen instanceof CommandPacksScreen screen) screen.replaceData(payload.json(), payload.canEdit());
-                else if (payload.openScreen()) context.client().setScreen(new CommandPacksScreen(payload.json(), payload.canEdit()));
+                if (context.client().gui.screen() instanceof CommandPacksScreen screen) screen.replaceData(payload.json(), payload.canEdit());
+                else if (payload.openScreen()) context.client().gui.setScreen(new CommandPacksScreen(payload.json(), payload.canEdit()));
             })
         );
         ClientPlayNetworking.registerGlobalReceiver(GuideDataPayload.ID, (payload, context) -> context.client().execute(() -> {
-            if (context.client().currentScreen instanceof GuideScreen screen) screen.replaceData(payload.json(), payload.canEdit(), payload.lang());
-            else if (payload.open()) context.client().setScreen(new GuideScreen(payload.json(), payload.canEdit(), payload.lang()));
+            if (context.client().gui.screen() instanceof GuideScreen screen) screen.replaceData(payload.json(), payload.canEdit(), payload.lang());
+            else if (payload.open()) context.client().gui.setScreen(new GuideScreen(payload.json(), payload.canEdit(), payload.lang()));
         }));
         ClientPlayNetworking.registerGlobalReceiver(ExplorationMapOpenPayload.ID, (payload, context) -> context.client().execute(() -> {
-            if (context.client().currentScreen instanceof ExplorationMapScreen screen) screen.replaceData(payload);
-            else context.client().setScreen(new ExplorationMapScreen(payload));
+            if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.replaceData(payload);
+            else context.client().gui.setScreen(new ExplorationMapScreen(payload));
         }));
-        ClientPlayNetworking.registerGlobalReceiver(ExplorationMapTilePayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().currentScreen instanceof ExplorationMapScreen screen) screen.accept(payload); }));
-        ClientPlayNetworking.registerGlobalReceiver(ExplorationMapStatusPayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().currentScreen instanceof ExplorationMapScreen screen) screen.acceptMspt(payload.mspt()); }));
+        ClientPlayNetworking.registerGlobalReceiver(ExplorationMapTilePayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.accept(payload); }));
+        ClientPlayNetworking.registerGlobalReceiver(ExplorationMapStatusPayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.acceptMspt(payload.mspt()); }));
         ClientPlayNetworking.registerGlobalReceiver(MaterialsDataPayload.ID, (payload, context) -> context.client().execute(() -> {
-            if (context.client().currentScreen instanceof MaterialsDetailScreen screen) screen.replaceFromJson(payload.json());
-            else if (context.client().currentScreen instanceof MaterialsScreen screen) screen.replaceData(payload.json());
-            else if (payload.open()) context.client().setScreen(new MaterialsScreen(payload.json()));
+            if (context.client().gui.screen() instanceof MaterialsDetailScreen screen) screen.replaceFromJson(payload.json());
+            else if (context.client().gui.screen() instanceof MaterialsScreen screen) screen.replaceData(payload.json());
+            else if (payload.open()) context.client().gui.setScreen(new MaterialsScreen(payload.json()));
         }));
         ClientPlayNetworking.registerGlobalReceiver(MaterialsOverlayPayload.ID, (payload, context) -> context.client().execute(() ->
             MaterialsHudOverlay.update(context.client().player != null ? context.client().player.getName().getString() : "", payload.json())
         ));
         ClientPlayNetworking.registerGlobalReceiver(CarpetRulesDataPayload.ID, (payload, context) -> context.client().execute(() -> {
-            if (context.client().currentScreen instanceof CarpetRulesScreen screen) screen.replaceData(payload.json(), payload.statusMessage(), payload.statusError());
-            else if (payload.openScreen()) context.client().setScreen(new CarpetRulesScreen(payload.json()));
+            if (context.client().gui.screen() instanceof CarpetRulesScreen screen) screen.replaceData(payload.json(), payload.statusMessage(), payload.statusError());
+            else if (payload.openScreen()) context.client().gui.setScreen(new CarpetRulesScreen(payload.json()));
         }));
         ClientPlayNetworking.registerGlobalReceiver(StatsDataPayload.ID, (payload, context) -> context.client().execute(() -> {
-            if (context.client().currentScreen instanceof StatsScreen screen) screen.replaceData(payload.json(), payload.statusMessage(), payload.statusError());
-            else if (context.client().currentScreen instanceof RegistryScreen screen) screen.replaceData(payload.json(), payload.statusMessage(), payload.statusError());
-            else if (context.client().currentScreen instanceof InventoriesScreen screen && !payload.openScreen()) screen.acceptRegistry(payload.json());
+            if (context.client().gui.screen() instanceof StatsScreen screen) screen.replaceData(payload.json(), payload.statusMessage(), payload.statusError());
+            else if (context.client().gui.screen() instanceof RegistryScreen screen) screen.replaceData(payload.json(), payload.statusMessage(), payload.statusError());
+            else if (context.client().gui.screen() instanceof InventoriesScreen screen && !payload.openScreen()) screen.acceptRegistry(payload.json());
             else if (payload.openScreen()) {
-                context.client().setScreen(RegistryScreen.consumeOpenNext() ? new RegistryScreen(payload.json()) : new StatsScreen(payload.json()));
+                context.client().gui.setScreen(RegistryScreen.consumeOpenNext() ? new RegistryScreen(payload.json()) : new StatsScreen(payload.json()));
             }
         }));
         ClientPlayNetworking.registerGlobalReceiver(ScoreboardDetailPayload.ID, (payload, context) -> context.client().execute(() -> {
-            if (context.client().currentScreen instanceof StatsScreen screen) {
+            if (context.client().gui.screen() instanceof StatsScreen screen) {
                 screen.replaceScoreboardDetail(payload.objectiveName(), payload.json());
             }
         }));
         ClientPlayNetworking.registerGlobalReceiver(AreaContourPreviewPayload.ID, (payload, context) -> context.client().execute(() -> {
-            if (context.client().currentScreen instanceof StatsScreen screen) {
+            if (context.client().gui.screen() instanceof StatsScreen screen) {
                 screen.acceptAreaContourPreview(payload);
             }
         }));
         ClientPlayNetworking.registerGlobalReceiver(PlayerDetailPayload.ID, (payload, context) -> context.client().execute(() -> {
-            if (context.client().currentScreen instanceof RegistryScreen screen) {
+            if (context.client().gui.screen() instanceof RegistryScreen screen) {
                 screen.acceptPlayerDetail(payload.uuid(), payload.json());
-            } else if (context.client().currentScreen instanceof StatsScreen screen) {
+            } else if (context.client().gui.screen() instanceof StatsScreen screen) {
                 screen.acceptPlayerDetail(payload.uuid(), payload.json());
             }
         }));
+        ClientPlayNetworking.registerGlobalReceiver(smp.carpet428.network.FinderMarksPayload.ID, (payload, context) -> context.client().execute(() ->
+            ChestGuide.mark(payload.positions(), payload.ticks())
+        ));
         ClientPlayNetworking.registerGlobalReceiver(smp.carpet428.network.FinderResultPayload.ID, (payload, context) -> context.client().execute(() -> {
-            if (context.client().currentScreen instanceof FinderScreen screen) {
+            if (context.client().gui.screen() instanceof FinderScreen screen) {
                 screen.acceptResult(payload.json());
             }
         }));
@@ -144,13 +148,13 @@ public final class Carpet428Client implements ClientModInitializer {
         ));
         ClientPlayNetworking.registerGlobalReceiver(DockStatePayload.ID, (payload, context) -> context.client().execute(() -> {
             DockOverlay428.updateState(payload.json());
-            if (context.client().currentScreen instanceof MotdTasksScreen screen) {
+            if (context.client().gui.screen() instanceof MotdTasksScreen screen) {
                 screen.syncFromServer(DockOverlay428.cachedTasks());
             }
         }));
     }
 
-    private static void clearClientSession(net.minecraft.client.MinecraftClient client, boolean refreshDock) {
+    private static void clearClientSession(net.minecraft.client.Minecraft client, boolean refreshDock) {
         PerimeterGuide.clear();
         PerimeterHudOverlay.clear();
         MaterialsHudOverlay.clear();

@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.level.storage.LevelResource;
 import smp.carpet428.Carpet428;
 
 /** World-persistent store for defined perimeters and per-player pinned HUD selection. */
@@ -32,7 +32,7 @@ public final class PerimeterStore {
     public static void load(MinecraftServer server) {
         PERIMETERS.clear();
         PINNED_HUD.clear();
-        Path dataDir = server.getSavePath(WorldSavePath.ROOT).resolve("data");
+        Path dataDir = server.getWorldPath(LevelResource.ROOT).resolve("data");
         file = dataDir.resolve("carpet428_perimeters.json");
         if (Files.exists(file)) {
             try {

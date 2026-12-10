@@ -1,17 +1,19 @@
 package smp.carpet428.client;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
+import com.mojang.blaze3d.platform.NativeImage;
 import java.util.*;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.Element;
-import net.minecraft.client.gui.tooltip.Tooltip;
-import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.client.texture.NativeImage;
-import net.minecraft.client.texture.NativeImageBackedTexture;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import com.mojang.blaze3d.platform.InputConstants;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiButton;
 import smp.carpet428.client.ui.UiScreen;
@@ -67,7 +69,7 @@ final class ExplorationMapScreen extends UiScreen {
     private ExplorationMapOpenPayload.Area editingArea;
 
     ExplorationMapScreen(ExplorationMapOpenPayload data) {
-        super(Text.literal("Mapa de exploración"));
+        super(Component.literal("Mapa de exploración"));
         dimension = data.dimension();
         centerX = data.centerChunkX() * 16.0;
         centerZ = data.centerChunkZ() * 16.0;
@@ -114,52 +116,52 @@ final class ExplorationMapScreen extends UiScreen {
     @Override
     protected void init() {
         // Al cambiar el tamaño de la ventana se recrean los controles: se conserva lo escrito.
-        String oldSearch = searchField != null ? searchField.getText() : "";
-        String oldName = nameField != null ? nameField.getText() : "";
-        clearChildren();
+        String oldSearch = searchField != null ? searchField.getValue() : "";
+        String oldName = nameField != null ? nameField.getValue() : "";
+        clearWidgets();
         computeLayout();
 
         for (int i = 0; i < 3; i++) {
             String dim = DIMS[i];
             dimTabs[i] = UiButton.secondary(0, 0, 64, 20, DIM_NAMES[i], b -> dimension(dim));
-            addDrawableChild(dimTabs[i]);
+            addRenderableWidget(dimTabs[i]);
         }
 
         chunkGridButton = UiButton.secondary(0, 0, 50, 16, "Chunks", b -> showChunkGrid = !showChunkGrid);
-        chunkGridButton.setTooltip(Tooltip.of(Text.literal("Cuadrícula de chunks (16×16)")));
+        chunkGridButton.setTooltip(Tooltip.create(Component.literal("Cuadrícula de chunks (16×16)")));
         regionGridButton = UiButton.secondary(0, 0, 60, 16, "Regiones", b -> showRegionGrid = !showRegionGrid);
-        regionGridButton.setTooltip(Tooltip.of(Text.literal("Cuadrícula de regiones (.mca, 512×512)")));
+        regionGridButton.setTooltip(Tooltip.create(Component.literal("Cuadrícula de regiones (.mca, 512×512)")));
         labelsButton = UiButton.secondary(0, 0, 60, 16, "Etiquetas", b -> showLabels = !showLabels);
-        labelsButton.setTooltip(Tooltip.of(Text.literal("Nombres de las zonas. Las que se pisan se ocultan; pasa el ratón o acerca el zoom para verlas")));
+        labelsButton.setTooltip(Tooltip.create(Component.literal("Nombres de las zonas. Las que se pisan se ocultan; pasa el ratón o acerca el zoom para verlas")));
         waypointsButton = UiButton.secondary(0, 0, 64, 16, "Waypoints", b -> showWaypoints = !showWaypoints);
-        waypointsButton.setTooltip(Tooltip.of(Text.literal("Waypoints de esta dimensión. Clic en uno para ir (creativo o espectador)")));
+        waypointsButton.setTooltip(Tooltip.create(Component.literal("Waypoints de esta dimensión. Clic en uno para ir (creativo o espectador)")));
         sideToggle = UiButton.secondary(0, 0, 58, 16, "", b -> sideOpen = !sideOpen);
-        addDrawableChild(chunkGridButton);
-        addDrawableChild(regionGridButton);
-        addDrawableChild(labelsButton);
-        addDrawableChild(waypointsButton);
+        addRenderableWidget(chunkGridButton);
+        addRenderableWidget(regionGridButton);
+        addRenderableWidget(labelsButton);
+        addRenderableWidget(waypointsButton);
         if (!stateRequested) {
             stateRequested = true;
             Menu428Screen.requestState();
         }
-        addDrawableChild(sideToggle);
+        addRenderableWidget(sideToggle);
 
         zoomOutButton = UiButton.secondary(0, 0, 16, 16, "−", b -> zoomBy(-2));
         zoomLabelButton = UiButton.secondary(0, 0, 44, 16, "", b -> zoomTo(1));
-        zoomLabelButton.setTooltip(Tooltip.of(Text.literal("Volver a 1×")));
+        zoomLabelButton.setTooltip(Tooltip.create(Component.literal("Volver a 1×")));
         zoomInButton = UiButton.secondary(0, 0, 16, 16, "+", b -> zoomBy(2));
         meButton = UiButton.secondary(0, 0, 42, 16, "⌖ Yo", b -> centerOnPlayer());
-        meButton.setTooltip(Tooltip.of(Text.literal("Centrar en tu posición (Espacio)")));
+        meButton.setTooltip(Tooltip.create(Component.literal("Centrar en tu posición (Espacio)")));
         settingsButton = UiButton.secondary(0, 0, 18, 16, "⚙", b -> {
             settingsOpen = !settingsOpen;
             clearArmed = false;
         });
-        settingsButton.setTooltip(Tooltip.of(Text.literal("Ajustes avanzados")));
-        addDrawableChild(zoomOutButton);
-        addDrawableChild(zoomLabelButton);
-        addDrawableChild(zoomInButton);
-        addDrawableChild(meButton);
-        addDrawableChild(settingsButton);
+        settingsButton.setTooltip(Tooltip.create(Component.literal("Ajustes avanzados")));
+        addRenderableWidget(zoomOutButton);
+        addRenderableWidget(zoomLabelButton);
+        addRenderableWidget(zoomInButton);
+        addRenderableWidget(meButton);
+        addRenderableWidget(settingsButton);
 
         maxReqButton = UiButton.secondary(0, 0, POP_W - 16, 18, "Peticiones: " + maxRequests, b -> {
             int[] vals = {4, 8, 16, 32, 48, 64};
@@ -174,9 +176,9 @@ final class ExplorationMapScreen extends UiScreen {
             b.setLabel("Peticiones: " + maxRequests);
             ClientPlayNetworking.send(new ExplorationMapMaxRequestsPayload(maxRequests));
         });
-        maxReqButton.setTooltip(Tooltip.of(Text.literal("Trozos del mapa que se piden a la vez al servidor. Más es más rápido pero carga más el servidor")));
+        maxReqButton.setTooltip(Tooltip.create(Component.literal("Trozos del mapa que se piden a la vez al servidor. Más es más rápido pero carga más el servidor")));
         reloadButton = UiButton.secondary(0, 0, POP_W - 16, 18, "Recargar lo cargado", b -> reloadLoaded());
-        reloadButton.setTooltip(Tooltip.of(Text.literal("Vuelve a pedir al servidor los trozos ya cargados")));
+        reloadButton.setTooltip(Tooltip.create(Component.literal("Vuelve a pedir al servidor los trozos ya cargados")));
         clearAllButton = UiButton.danger(0, 0, POP_W - 16, 18, "Vaciar caché del mapa", b -> {
             if (!clearArmed) {
                 clearArmed = true;
@@ -186,22 +188,22 @@ final class ExplorationMapScreen extends UiScreen {
             settingsOpen = false;
             clearCache();
         });
-        clearAllButton.setTooltip(Tooltip.of(Text.literal("Borra toda la caché del mapa de esta dimensión en el servidor; se regenerará al verla")));
-        addDrawableChild(maxReqButton);
-        addDrawableChild(reloadButton);
-        addDrawableChild(clearAllButton);
+        clearAllButton.setTooltip(Tooltip.create(Component.literal("Borra toda la caché del mapa de esta dimensión en el servidor; se regenerará al verla")));
+        addRenderableWidget(maxReqButton);
+        addRenderableWidget(reloadButton);
+        addRenderableWidget(clearAllButton);
 
-        searchField = new UiTextField(textRenderer, sideX + 6, sideY + 6, SIDE_W - 12, 18, "Buscar zona…");
+        searchField = new UiTextField(font, sideX + 6, sideY + 6, SIDE_W - 12, 18, "Buscar zona…");
         searchField.setMaxLength(64);
-        searchField.setText(oldSearch);
-        searchField.setChangedListener(s -> listScroll = 0);
-        addSelectableChild(searchField);
+        searchField.setValue(oldSearch);
+        searchField.setResponder(s -> listScroll = 0);
+        addWidget(searchField);
 
         goButton = UiButton.secondary(0, 0, 40, 18, "Ir", b -> {
             var a = selected();
             if (a != null) focusArea(a, true);
         });
-        goButton.setTooltip(Tooltip.of(Text.literal("Centrar y ajustar el zoom a la zona")));
+        goButton.setTooltip(Tooltip.create(Component.literal("Centrar y ajustar el zoom a la zona")));
         editButton = UiButton.secondary(0, 0, 40, 18, "Editar", b -> {
             var a = selected();
             if (a != null) openEdit(a);
@@ -213,18 +215,18 @@ final class ExplorationMapScreen extends UiScreen {
             }
             deleteSelected();
         });
-        addDrawableChild(goButton);
-        addDrawableChild(editButton);
-        addDrawableChild(deleteButton);
+        addRenderableWidget(goButton);
+        addRenderableWidget(editButton);
+        addRenderableWidget(deleteButton);
 
-        nameField = new UiTextField(textRenderer, formX + 12, formY + 40, formW - 24, 19, "Nombre de la zona");
+        nameField = new UiTextField(font, formX + 12, formY + 40, formW - 24, 19, "Nombre de la zona");
         nameField.setMaxLength(64);
-        nameField.setText(oldName);
+        nameField.setValue(oldName);
         submitButton = UiButton.primary(formX + formW - 116, formY + formH - 28, 104, 19, editingArea == null ? "Crear zona" : "Guardar", b -> submit());
         cancelButton = UiButton.ghost(formX + formW - 28, formY + 6, 20, 18, "×", b -> formOpen = false);
-        addSelectableChild(nameField);
-        addDrawableChild(submitButton);
-        addDrawableChild(cancelButton);
+        addWidget(nameField);
+        addRenderableWidget(submitButton);
+        addRenderableWidget(cancelButton);
 
         layoutWidgets();
     }
@@ -315,7 +317,7 @@ final class ExplorationMapScreen extends UiScreen {
         editButton.visible = showSel && op;
         deleteButton.visible = showSel && op;
         deleteButton.setLabel(deleteArmed ? "¿Seguro?" : "Borrar");
-        deleteButton.setTooltip(Tooltip.of(Text.literal(deleteArmed ? "Pulsa otra vez para borrar la zona" : "Borrar la zona")));
+        deleteButton.setTooltip(Tooltip.create(Component.literal(deleteArmed ? "Pulsa otra vez para borrar la zona" : "Borrar la zona")));
 
         nameField.setBoxBounds(formX + 12, formY + 40, formW - 24, 19);
         nameField.visible = formOpen;
@@ -330,12 +332,12 @@ final class ExplorationMapScreen extends UiScreen {
     // ---------------------------------------------------------------- state helpers
 
     private boolean isOp() {
-        return client != null && client.player != null && client.player.hasPermissionLevel(2);
+        return minecraft != null && minecraft.player != null && minecraft.player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
     }
 
     private boolean playerInDimension() {
-        return client != null && client.player != null
-            && client.player.getWorld().getRegistryKey().getValue().toString().equals(dimension);
+        return minecraft != null && minecraft.player != null
+            && minecraft.player.level().dimension().identifier().toString().equals(dimension);
     }
 
     private ExplorationMapOpenPayload.Area selected() {
@@ -353,7 +355,7 @@ final class ExplorationMapScreen extends UiScreen {
     }
 
     private List<ExplorationMapOpenPayload.Area> zoneList() {
-        String q = searchField == null ? "" : searchField.getText().trim().toLowerCase(Locale.ROOT);
+        String q = searchField == null ? "" : searchField.getValue().trim().toLowerCase(Locale.ROOT);
         List<ExplorationMapOpenPayload.Area> out = new ArrayList<>();
         for (var a : areas) {
             if (!a.dimension().equals(dimension)) continue;
@@ -390,9 +392,9 @@ final class ExplorationMapScreen extends UiScreen {
     }
 
     private void centerOnPlayer() {
-        if (client == null || client.player == null || !playerInDimension()) return;
-        centerX = client.player.getX();
-        centerZ = client.player.getZ();
+        if (minecraft == null || minecraft.player == null || !playerInDimension()) return;
+        centerX = minecraft.player.getX();
+        centerZ = minecraft.player.getZ();
     }
 
     private void zoomBy(double steps) {
@@ -405,10 +407,10 @@ final class ExplorationMapScreen extends UiScreen {
 
     private void reloadLoaded() {
         List<ExplorationMapClearCachePayload.TileCoord> coords = new ArrayList<>();
-        if (client != null) {
+        if (minecraft != null) {
             for (var e : tiles.entrySet()) {
                 coords.add(new ExplorationMapClearCachePayload.TileCoord(e.getKey().x, e.getKey().z));
-                client.getTextureManager().destroyTexture(e.getValue());
+                minecraft.getTextureManager().release(e.getValue());
             }
         }
         tiles.clear();
@@ -416,8 +418,8 @@ final class ExplorationMapScreen extends UiScreen {
     }
 
     private void clearCache() {
-        if (client != null) {
-            for (Identifier id : tiles.values()) client.getTextureManager().destroyTexture(id);
+        if (minecraft != null) {
+            for (Identifier id : tiles.values()) minecraft.getTextureManager().release(id);
         }
         tiles.clear();
         requested.clear();
@@ -426,14 +428,14 @@ final class ExplorationMapScreen extends UiScreen {
 
     private void openCreate() {
         editingArea = null;
-        nameField.setText("");
+        nameField.setValue("");
         submitButton.setLabel("Crear zona");
         openForm();
     }
 
     private void openEdit(ExplorationMapOpenPayload.Area area) {
         editingArea = area;
-        nameField.setText(area.name());
+        nameField.setValue(area.name());
         selStartChunkX = area.minChunkX();
         selStartChunkZ = area.minChunkZ();
         selEndChunkX = area.maxChunkX();
@@ -451,7 +453,7 @@ final class ExplorationMapScreen extends UiScreen {
     }
 
     private void submit() {
-        String name = nameField.getText().trim();
+        String name = nameField.getValue().trim();
         if (name.isBlank()) return;
         int minCX = Math.min(selStartChunkX, selEndChunkX);
         int maxCX = Math.max(selStartChunkX, selEndChunkX);
@@ -496,20 +498,18 @@ final class ExplorationMapScreen extends UiScreen {
         if (!p.dimension().equals(dimension) || p.colors().length != TILE * TILE) return;
         Key key = new Key(p.dimension(), p.regionX(), p.regionZ());
         Identifier old = tiles.remove(key);
-        if (old != null) client.getTextureManager().destroyTexture(old);
+        if (old != null) minecraft.getTextureManager().release(old);
         NativeImage image = new NativeImage(TILE, TILE, false);
         for (int z = 0; z < TILE; z++) {
             for (int x = 0; x < TILE; x++) {
-                image.setColorArgb(x, z, p.colors()[z * TILE + x]);
+                image.setPixel(x, z, p.colors()[z * TILE + x]);
             }
         }
-        NativeImageBackedTexture texture = new NativeImageBackedTexture(() -> "carpet428-map", image);
-        texture.setFilter(false, false);
-        texture.setClamp(true);
+        DynamicTexture texture = new DynamicTexture(() -> "carpet428-map", image);
         // El hash de un record no sirve de identificador (coordenadas desplazadas 31 pueden chocar):
         // se usa la dirección real del trozo para que uno nunca sustituya la textura de otro.
-        Identifier id = Identifier.of("carpet428", "map/" + key.dimension.replace(':', '_') + "/" + key.x + "_" + key.z);
-        client.getTextureManager().registerTexture(id, texture);
+        Identifier id = Identifier.fromNamespaceAndPath("carpet428", "map/" + key.dimension.replace(':', '_') + "/" + key.x + "_" + key.z);
+        minecraft.getTextureManager().register(id, texture);
         tiles.put(key, id);
         requested.remove(key);
     }
@@ -517,7 +517,7 @@ final class ExplorationMapScreen extends UiScreen {
     // ---------------------------------------------------------------- render
 
     @Override
-    public void render(DrawContext c, int mx, int my, float d) {
+    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float d) {
         computeLayout();
         layoutWidgets();
         long now = System.currentTimeMillis();
@@ -531,7 +531,7 @@ final class ExplorationMapScreen extends UiScreen {
         int cy = (t + b) / 2;
         boolean inMap = !formOpen && mx >= l && mx < r && my >= t && my < b && !overWidget(mx, my) && !inPopover(mx, my);
 
-        renderBackground(c, mx, my, d);
+        extractBackground(c, mx, my, d);
         int px = inMap ? mx : cx;
         int pz = inMap ? my : cy;
         int wx = (int) Math.floor(centerX + (px - cx) / zoom);
@@ -541,7 +541,7 @@ final class ExplorationMapScreen extends UiScreen {
         String subtitle = wx + ", " + wz + "  ·  chunk " + chunkX + ", " + chunkZ
             + "  ·  región " + Math.floorDiv(chunkX, 32) + ", " + Math.floorDiv(chunkZ, 32);
         int subMax = dimTabs[0].getX() - panelX - 30 - (Menu428Screen.isMenuChild(this) ? 70 : 0);
-        drawWindowFrame(c, "Mapa · " + shortDim(), Theme428.ellipsize(textRenderer, subtitle, Math.max(40, subMax)));
+        drawWindowFrame(c, "Mapa · " + shortDim(), Theme428.ellipsize(font, subtitle, Math.max(40, subMax)));
         if (!formOpen) drawCloseButton(c, mx, my);
 
         // Mapa
@@ -556,7 +556,7 @@ final class ExplorationMapScreen extends UiScreen {
             int x2 = (int) Math.ceil(x + TILE * zoom);
             int y2 = (int) Math.ceil(y + TILE * zoom);
             if (x2 > l && x < r && y2 > t && y < b) {
-                c.drawTexture(RenderPipelines.GUI_TEXTURED, entry.getValue(), x, y, 0, 0, x2 - x, y2 - y, TILE, TILE, TILE, TILE);
+                c.blit(RenderPipelines.GUI_TEXTURED, entry.getValue(), x, y, 0, 0, x2 - x, y2 - y, TILE, TILE, TILE, TILE);
             }
         }
         grid(c, l, t, r, b, cx, cy);
@@ -566,7 +566,7 @@ final class ExplorationMapScreen extends UiScreen {
         drawWaypoints(c, l, t, r, b, cx, cy, hoveredWp);
         playerCursor(c, cx, cy);
         c.disableScissor();
-        c.drawBorder(l, t, r - l, b - t, Theme428.BORDER_SUBTLE);
+        c.outline(l, t, r - l, b - t, Theme428.BORDER_SUBTLE);
 
         if (sideOpen && !formOpen) drawSidePanel(c, mx, my, d);
         if (settingsOpen && !formOpen) drawPopover(c);
@@ -575,48 +575,48 @@ final class ExplorationMapScreen extends UiScreen {
         int fy = panelY + panelH - FOOTER_H + 1;
         int msptColor = mspt <= 35f ? Theme428.TEXT_SECONDARY : (mspt <= 48f ? 0xFFE0C060 : 0xFFE05A5A);
         String status = String.format(Locale.ROOT, "%.1f mspt", mspt);
-        c.drawText(textRenderer, status, panelX + 12, fy + 4, msptColor, false);
-        int sx = panelX + 12 + textRenderer.getWidth(status);
+        c.text(font, status, panelX + 12, fy + 4, msptColor, false);
+        int sx = panelX + 12 + font.width(status);
         if (!requested.isEmpty()) {
             String loading = "  ·  cargando " + requested.size();
-            c.drawText(textRenderer, loading, sx, fy + 4, Theme428.TEXT_MUTED, false);
-            sx += textRenderer.getWidth(loading);
+            c.text(font, loading, sx, fy + 4, Theme428.TEXT_MUTED, false);
+            sx += font.width(loading);
         }
         String hint = "Arrastrar mueve · rueda zoom · clic selecciona" + (isOp() ? " · clic der. nueva zona" : "") + " · Espacio tu pos · F 0,0";
-        hint = Theme428.ellipsize(textRenderer, hint, Math.max(0, panelX + panelW - 12 - sx - 16));
-        c.drawText(textRenderer, hint, panelX + panelW - 12 - textRenderer.getWidth(hint), fy + 4, Theme428.TEXT_MUTED, false);
+        hint = Theme428.ellipsize(font, hint, Math.max(0, panelX + panelW - 12 - sx - 16));
+        c.text(font, hint, panelX + panelW - 12 - font.width(hint), fy + 4, Theme428.TEXT_MUTED, false);
 
         if (formOpen) {
             c.fill(0, 0, width, height, 0x80000000);
             drawFormPanel(c, mx, my, d);
         }
 
-        super.render(c, mx, my, d);
+        super.extractRenderState(c, mx, my, d);
 
         if (!formOpen && isCloseButtonHit(mx, my)) {
-            c.drawTooltip(textRenderer, Text.literal("Cerrar"), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal("Cerrar"), mx, my);
         } else if (hoveredWp != null) {
-            List<Text> lines = new ArrayList<>();
-            lines.add(Text.literal(hoveredWp.name));
-            lines.add(Text.literal("§7" + hoveredWp.x + ", " + hoveredWp.y + ", " + hoveredWp.z));
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.literal(hoveredWp.name));
+            lines.add(Component.literal("§7" + hoveredWp.x + ", " + hoveredWp.y + ", " + hoveredWp.z));
             if (playerInDimension()) {
-                double dx = hoveredWp.x + 0.5 - client.player.getX();
-                double dz = hoveredWp.z + 0.5 - client.player.getZ();
-                lines.add(Text.literal("§7a " + Math.round(Math.sqrt(dx * dx + dz * dz)) + " bloques"));
+                double dx = hoveredWp.x + 0.5 - minecraft.player.getX();
+                double dz = hoveredWp.z + 0.5 - minecraft.player.getZ();
+                lines.add(Component.literal("§7a " + Math.round(Math.sqrt(dx * dx + dz * dz)) + " bloques"));
             }
-            if (canTeleport()) lines.add(Text.literal("§bClic: ir"));
-            c.drawTooltip(textRenderer, lines, mx, my);
+            if (canTeleport()) lines.add(Component.literal("§bClic: ir"));
+            c.setComponentTooltipForNextFrame(font, lines, mx, my);
         } else if (hovered != null) {
-            c.drawTooltip(textRenderer, List.of(
-                Text.literal(hovered.name()),
-                Text.literal(size(hovered) + "  ·  chunks " + hovered.minChunkX() + "," + hovered.minChunkZ()
+            c.setComponentTooltipForNextFrame(font, List.of(
+                Component.literal(hovered.name()),
+                Component.literal(size(hovered) + "  ·  chunks " + hovered.minChunkX() + "," + hovered.minChunkZ()
                     + " → " + hovered.maxChunkX() + "," + hovered.maxChunkZ())), mx, my);
         }
     }
 
     private boolean overWidget(double mx, double my) {
-        for (Element e : children()) {
-            if (e instanceof ClickableWidget w && w.visible && w.isMouseOver(mx, my)) return true;
+        for (GuiEventListener e : children()) {
+            if (e instanceof AbstractWidget w && w.visible && w.isMouseOver(mx, my)) return true;
         }
         return false;
     }
@@ -629,9 +629,9 @@ final class ExplorationMapScreen extends UiScreen {
         return sideOpen && mx >= sideX && mx < sideX + SIDE_W && my >= sideY && my < sideB;
     }
 
-    private void drawPopover(DrawContext c) {
+    private void drawPopover(GuiGraphicsExtractor c) {
         Theme428.drawCard(c, popX, popY, POP_W, POP_H, Theme428.PANEL_BG, Theme428.BORDER_BRIGHT);
-        c.drawText(textRenderer, "AJUSTES AVANZADOS", popX + 8, popY + 7, Theme428.TEXT_MUTED, false);
+        c.text(font, "AJUSTES AVANZADOS", popX + 8, popY + 7, Theme428.TEXT_MUTED, false);
     }
 
     private int listTop() {
@@ -642,14 +642,14 @@ final class ExplorationMapScreen extends UiScreen {
         return selected() != null ? sideB - SEL_H - 4 : sideB - 4;
     }
 
-    private void drawSidePanel(DrawContext c, int mx, int my, float d) {
+    private void drawSidePanel(GuiGraphicsExtractor c, int mx, int my, float d) {
         Theme428.drawCard(c, sideX, sideY, SIDE_W, sideB - sideY, Theme428.SIDEBAR_BG, Theme428.BORDER_SUBTLE);
         searchField.renderBox(c, sideX + 6, sideY + 6, SIDE_W - 12, 18, mx, my, d);
 
         List<ExplorationMapOpenPayload.Area> list = zoneList();
-        String q = searchField.getText().trim();
+        String q = searchField.getValue().trim();
         String label = q.isEmpty() ? "ZONAS · " + zoneCount() : "ZONAS · " + list.size() + " DE " + zoneCount();
-        c.drawText(textRenderer, label, sideX + 7, sideY + 30, Theme428.TEXT_MUTED, false);
+        c.text(font, label, sideX + 7, sideY + 30, Theme428.TEXT_MUTED, false);
 
         int top = listTop();
         int bottom = listBottom();
@@ -661,7 +661,7 @@ final class ExplorationMapScreen extends UiScreen {
 
         if (list.isEmpty()) {
             String empty = q.isEmpty() ? "Sin zonas en esta dimensión" : "Sin resultados";
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, empty, SIDE_W - 14), sideX + 7, top + 4, Theme428.TEXT_MUTED, false);
+            c.text(font, Theme428.ellipsize(font, empty, SIDE_W - 14), sideX + 7, top + 4, Theme428.TEXT_MUTED, false);
         }
         c.enableScissor(sideX + 1, top, sideX + SIDE_W - 1, bottom);
         for (int i = 0; i < list.size(); i++) {
@@ -673,10 +673,10 @@ final class ExplorationMapScreen extends UiScreen {
             int bg = isSel ? Theme428.CARD_SELECTED : (hover ? Theme428.CARD_HOVER : Theme428.CARD_BG);
             Theme428.drawCard(c, sideX + 6, y, rowW, ROW_H - 2, bg, isSel ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
             String sz = size(a);
-            int szW = textRenderer.getWidth(sz);
-            c.drawText(textRenderer, sz, sideX + 6 + rowW - 5 - szW, y + 5, Theme428.TEXT_MUTED, false);
-            String name = Theme428.ellipsize(textRenderer, a.name(), rowW - szW - 16);
-            c.drawText(textRenderer, name, sideX + 11, y + 5, isSel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            int szW = font.width(sz);
+            c.text(font, sz, sideX + 6 + rowW - 5 - szW, y + 5, Theme428.TEXT_MUTED, false);
+            String name = Theme428.ellipsize(font, a.name(), rowW - szW - 16);
+            c.text(font, name, sideX + 11, y + 5, isSel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
         }
         c.disableScissor();
         if (scrolls) {
@@ -686,25 +686,25 @@ final class ExplorationMapScreen extends UiScreen {
         if (sel != null) {
             int y = sideB - SEL_H;
             c.fill(sideX + 1, y - 2, sideX + SIDE_W - 1, y - 1, Theme428.BORDER_SUBTLE);
-            c.drawText(textRenderer, "SELECCIONADA", sideX + 7, y + 4, Theme428.TEXT_MUTED, false);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, sel.name(), SIDE_W - 14), sideX + 7, y + 16, Theme428.TEXT_PRIMARY, false);
+            c.text(font, "SELECCIONADA", sideX + 7, y + 4, Theme428.TEXT_MUTED, false);
+            c.text(font, Theme428.ellipsize(font, sel.name(), SIDE_W - 14), sideX + 7, y + 16, Theme428.TEXT_PRIMARY, false);
             String info = size(sel) + " · " + sel.minChunkX() + "," + sel.minChunkZ() + " → " + sel.maxChunkX() + "," + sel.maxChunkZ();
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, info, SIDE_W - 14), sideX + 7, y + 28, Theme428.TEXT_SECONDARY, false);
+            c.text(font, Theme428.ellipsize(font, info, SIDE_W - 14), sideX + 7, y + 28, Theme428.TEXT_SECONDARY, false);
         }
     }
 
-    private void drawFormPanel(DrawContext c, int mx, int my, float d) {
+    private void drawFormPanel(GuiGraphicsExtractor c, int mx, int my, float d) {
         Theme428.drawPanel(c, formX, formY, formW, formH);
         Theme428.drawHeader(c, formX, formY, formW, 32);
         c.fill(formX + 1, formY + 1, formX + 4, formY + 31, Theme428.ACCENT_GOLD);
         String title = editingArea == null ? "Nueva zona" : ("Editar · " + editingArea.name());
-        c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, title, formW - 44), formX + 12, formY + 6, Theme428.TEXT_PRIMARY);
+        c.text(font, Theme428.ellipsize(font, title, formW - 44), formX + 12, formY + 6, Theme428.TEXT_PRIMARY);
         int minCX = Math.min(selStartChunkX, selEndChunkX);
         int maxCX = Math.max(selStartChunkX, selEndChunkX);
         int minCZ = Math.min(selStartChunkZ, selEndChunkZ);
         int maxCZ = Math.max(selStartChunkZ, selEndChunkZ);
         String bounds = minCX + "," + minCZ + " → " + maxCX + "," + maxCZ + " (" + (maxCX - minCX + 1) + "×" + (maxCZ - minCZ + 1) + " chunks)";
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, bounds, formW - 24), formX + 12, formY + 19, Theme428.TEXT_SECONDARY, false);
+        c.text(font, Theme428.ellipsize(font, bounds, formW - 24), formX + 12, formY + 19, Theme428.TEXT_SECONDARY, false);
         nameField.renderBox(c, formX + 12, formY + 40, formW - 24, 19, mx, my, d);
         Theme428.drawFooter(c, formX, formY + formH - 36, formW, formY + formH);
     }
@@ -747,7 +747,7 @@ final class ExplorationMapScreen extends UiScreen {
         return best;
     }
 
-    private void drawAreas(DrawContext c, int l, int t, int r, int b, int cx, int cy, ExplorationMapOpenPayload.Area hovered) {
+    private void drawAreas(GuiGraphicsExtractor c, int l, int t, int r, int b, int cx, int cy, ExplorationMapOpenPayload.Area hovered) {
         if (formOpen || selecting) highlight(c, l, t, r, b, cx, cy);
         var sel = selected();
         List<ExplorationMapOpenPayload.Area> visible = new ArrayList<>();
@@ -764,8 +764,8 @@ final class ExplorationMapScreen extends UiScreen {
             boolean isHover = area == hovered;
             c.fill(clX, clY, clX2, clY2, isSel ? 0x50FFE08A : (isHover ? 0x48E0A95B : 0x30E0A95B));
             int border = isSel || isHover ? 0xFFFFFFFF : 0xC0FFD584;
-            c.drawBorder(clX, clY, clX2 - clX, clY2 - clY, border);
-            if (isSel && clX2 - clX > 4 && clY2 - clY > 4) c.drawBorder(clX + 1, clY + 1, clX2 - clX - 2, clY2 - clY - 2, border);
+            c.outline(clX, clY, clX2 - clX, clY2 - clY, border);
+            if (isSel && clX2 - clX > 4 && clY2 - clY > 4) c.outline(clX + 1, clY + 1, clX2 - clX - 2, clY2 - clY - 2, border);
             visible.add(area);
             boxes.put(area, new int[]{clX, clY, clX2, clY2});
         }
@@ -784,7 +784,7 @@ final class ExplorationMapScreen extends UiScreen {
             boolean priority = area == sel || area == hovered;
             int[] box = boxes.get(area);
             String label = priority ? area.name() + " · " + size(area) : area.name();
-            int lw = textRenderer.getWidth(label);
+            int lw = font.width(label);
             int lx = box[2] + 4;
             if (lx + lw > r) lx = Math.max(l + 2, box[0] - lw - 4);
             int ly = Math.max(t + 2, Math.min(b - 12, box[1] + 2));
@@ -792,7 +792,7 @@ final class ExplorationMapScreen extends UiScreen {
             if (!priority && collides(rect, placed)) continue;
             placed.add(rect);
             c.fill(rect[0], rect[1], rect[2], rect[3], priority ? 0xE00E1015 : 0xB00E1015);
-            c.drawTextWithShadow(textRenderer, label, lx, ly, priority ? 0xFFFFFFFF : 0xFFFFD584);
+            c.text(font, label, lx, ly, priority ? 0xFFFFFFFF : 0xFFFFD584);
         }
     }
 
@@ -803,7 +803,7 @@ final class ExplorationMapScreen extends UiScreen {
         return false;
     }
 
-    private void highlight(DrawContext c, int l, int t, int r, int b, int cx, int cy) {
+    private void highlight(GuiGraphicsExtractor c, int l, int t, int r, int b, int cx, int cy) {
         int minCX = Math.min(selStartChunkX, selEndChunkX);
         int maxCX = Math.max(selStartChunkX, selEndChunkX);
         int minCZ = Math.min(selStartChunkZ, selEndChunkZ);
@@ -817,10 +817,10 @@ final class ExplorationMapScreen extends UiScreen {
         int clippedX2 = Math.min(r, x2);
         int clippedY2 = Math.min(b, y2);
         c.fill(clippedX, clippedY, clippedX2, clippedY2, 0x55E55353);
-        c.drawBorder(clippedX, clippedY, Math.max(0, clippedX2 - clippedX), Math.max(0, clippedY2 - clippedY), 0xFFE55353);
+        c.outline(clippedX, clippedY, Math.max(0, clippedX2 - clippedX), Math.max(0, clippedY2 - clippedY), 0xFFE55353);
     }
 
-    private void grid(DrawContext c, int l, int t, int r, int b, int cx, int cy) {
+    private void grid(GuiGraphicsExtractor c, int l, int t, int r, int b, int cx, int cy) {
         if (showChunkGrid && 16 * zoom >= 4) gridLines(c, l, t, r, b, cx, cy, 16, 0x30FFFFFF);
         if (showRegionGrid && 512 * zoom >= 4) gridLines(c, l, t, r, b, cx, cy, 512, 0x90E0E0E0);
     }
@@ -839,8 +839,8 @@ final class ExplorationMapScreen extends UiScreen {
     }
 
     private boolean canTeleport() {
-        return client.player != null && client.player.networkHandler != null
-            && (client.player.isCreative() || client.player.isSpectator());
+        return minecraft.player != null && minecraft.player.connection != null
+            && (minecraft.player.isCreative() || minecraft.player.isSpectator());
     }
 
     private int wpScreenX(ScreenOpenNetworking.WaypointInfo wp, int cx) {
@@ -867,7 +867,7 @@ final class ExplorationMapScreen extends UiScreen {
         return null;
     }
 
-    private void drawWaypoints(DrawContext c, int l, int t, int r, int b, int cx, int cy, ScreenOpenNetworking.WaypointInfo hovered) {
+    private void drawWaypoints(GuiGraphicsExtractor c, int l, int t, int r, int b, int cx, int cy, ScreenOpenNetworking.WaypointInfo hovered) {
         if (!showWaypoints) return;
         int h = WP_SIZE / 2;
         for (var wp : mapWaypoints()) {
@@ -879,32 +879,32 @@ final class ExplorationMapScreen extends UiScreen {
             c.fill(bx - 1, by + 1, bx + WP_SIZE + 1, by + WP_SIZE + 2, 0x60000000);
             Theme428.drawCard(c, bx, by, WP_SIZE, WP_SIZE, over ? 0xF0282834 : 0xE6121216,
                 over ? Theme428.TEXT_PRIMARY : WaypointsScreen.colorOf(wp));
-            c.getMatrices().pushMatrix();
-            c.getMatrices().translate(bx + 2f, by + 2f);
-            c.getMatrices().scale(0.625f, 0.625f);
-            c.drawItem(WaypointDock.icon(wp), 0, 0);
-            c.getMatrices().popMatrix();
+            c.pose().pushMatrix();
+            c.pose().translate(bx + 2f, by + 2f);
+            c.pose().scale(0.625f, 0.625f);
+            c.item(WaypointDock.icon(wp), 0, 0);
+            c.pose().popMatrix();
             if (showLabels || over) {
-                String name = Theme428.ellipsize(textRenderer, wp.name, 90);
-                int tw = textRenderer.getWidth(name);
+                String name = Theme428.ellipsize(font, wp.name, 90);
+                int tw = font.width(name);
                 int tx = sx - tw / 2, ty = by + WP_SIZE + 2;
                 c.fill(tx - 2, ty - 1, tx + tw + 2, ty + 9, 0xB0000000);
-                c.drawText(textRenderer, name, tx, ty, over ? Theme428.TEXT_PRIMARY : 0xFFE6E6E6, false);
+                c.text(font, name, tx, ty, over ? Theme428.TEXT_PRIMARY : 0xFFE6E6E6, false);
             }
         }
     }
 
-    private void playerCursor(DrawContext c, int cx, int cy) {
+    private void playerCursor(GuiGraphicsExtractor c, int cx, int cy) {
         if (!playerInDimension()) return;
-        double px = cx + (client.player.getX() - centerX) * zoom;
-        double py = cy + (client.player.getZ() - centerZ) * zoom;
+        double px = cx + (minecraft.player.getX() - centerX) * zoom;
+        double py = cy + (minecraft.player.getZ() - centerZ) * zoom;
         int ix = (int) Math.floor(px);
         int iy = (int) Math.floor(py);
         c.fill(ix - 4, iy - 4, ix + 4, iy + 4, 0xFFE05A5A);
         c.fill(ix - 2, iy - 2, ix + 2, iy + 2, Theme428.TEXT_PRIMARY);
     }
 
-    private void gridLines(DrawContext c, int l, int t, int r, int b, int cx, int cy, int spacing, int color) {
+    private void gridLines(GuiGraphicsExtractor c, int l, int t, int r, int b, int cx, int cy, int spacing, int color) {
         int minX = (int) Math.floor(centerX + (l - cx) / zoom);
         int maxX = (int) Math.ceil(centerX + (r - cx) / zoom);
         int minZ = (int) Math.floor(centerZ + (t - cy) / zoom);
@@ -922,16 +922,17 @@ final class ExplorationMapScreen extends UiScreen {
     // ---------------------------------------------------------------- input
 
     @Override
-    public boolean mouseClicked(double x, double y, int button) {
+    public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
+        double x = event428.x(), y = event428.y(); int button = MouseButtons428.classic(event428);
         if (formOpen) {
-            super.mouseClicked(x, y, button);
+            super.mouseClicked(event428, doubleClick428);
             return true;
         }
         if (button == 0 && isCloseButtonHit(x, y)) {
-            close();
+            onClose();
             return true;
         }
-        if (super.mouseClicked(x, y, button)) return true;
+        if (super.mouseClicked(event428, doubleClick428)) return true;
         if (searchField.isFocused()) {
             searchField.setFocused(false);
             setFocused(null);
@@ -975,9 +976,10 @@ final class ExplorationMapScreen extends UiScreen {
     }
 
     @Override
-    public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+    public boolean mouseDragged(MouseButtonEvent event428, double dx, double dy) {
+        double x = event428.x(), y = event428.y(); int button = MouseButtons428.classic(event428);
         if (formOpen) {
-            super.mouseDragged(x, y, button, dx, dy);
+            super.mouseDragged(event428, dx, dy);
             return true;
         }
         int cx = (mapL + mapR) / 2;
@@ -994,13 +996,14 @@ final class ExplorationMapScreen extends UiScreen {
             lastY = y;
             return true;
         }
-        return super.mouseDragged(x, y, button, dx, dy);
+        return super.mouseDragged(event428, dx, dy);
     }
 
     @Override
-    public boolean mouseReleased(double x, double y, int button) {
+    public boolean mouseReleased(MouseButtonEvent event428) {
+        double x = event428.x(), y = event428.y(); int button = MouseButtons428.classic(event428);
         if (formOpen) {
-            super.mouseReleased(x, y, button);
+            super.mouseReleased(event428);
             return true;
         }
         if (selecting && button == 1) {
@@ -1035,8 +1038,8 @@ final class ExplorationMapScreen extends UiScreen {
                 var wp = waypointAt(x, y);
                 if (wp != null) {
                     if (canTeleport()) {
-                        client.player.networkHandler.sendChatCommand("waypoints tp " + wp.name);
-                        client.setScreen(null);
+                        minecraft.player.connection.sendCommand("waypoints tp " + wp.name);
+                        minecraft.gui.setScreen(null);
                     }
                     return true;
                 }
@@ -1046,7 +1049,7 @@ final class ExplorationMapScreen extends UiScreen {
             }
             return true;
         }
-        return super.mouseReleased(x, y, button);
+        return super.mouseReleased(event428);
     }
 
     @Override
@@ -1068,55 +1071,56 @@ final class ExplorationMapScreen extends UiScreen {
     }
 
     @Override
-    public boolean keyPressed(int key, int scan, int modifiers) {
+    public boolean keyPressed(KeyEvent event428) {
+        int key = event428.key(), scan = event428.keycode(), modifiers = event428.modifiers();
         if (formOpen) {
-            if (key == GLFW.GLFW_KEY_ESCAPE) {
+            if (key == InputConstants.KEY_ESCAPE) {
                 formOpen = false;
                 return true;
             }
-            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+            if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
                 submit();
                 return true;
             }
             // El campo se edita y se consumen todas las teclas para que Espacio o F no muevan el mapa detrás.
-            super.keyPressed(key, scan, modifiers);
+            super.keyPressed(event428);
             return true;
         }
         if (searchField.isFocused()) {
-            if (key == GLFW.GLFW_KEY_ESCAPE) {
+            if (key == InputConstants.KEY_ESCAPE) {
                 searchField.setFocused(false);
                 setFocused(null);
                 return true;
             }
-            super.keyPressed(key, scan, modifiers);
+            super.keyPressed(event428);
             return true;
         }
-        if (key == GLFW.GLFW_KEY_ESCAPE && settingsOpen) {
+        if (key == InputConstants.KEY_ESCAPE && settingsOpen) {
             settingsOpen = false;
             clearArmed = false;
             return true;
         }
-        if (key == GLFW.GLFW_KEY_SPACE) {
+        if (key == InputConstants.KEY_SPACE) {
             centerOnPlayer();
             return true;
         }
-        if (key == GLFW.GLFW_KEY_F) {
+        if (key == InputConstants.KEY_F) {
             centerX = centerZ = 0;
             zoom = 1;
             return true;
         }
-        return super.keyPressed(key, scan, modifiers);
+        return super.keyPressed(event428);
     }
 
     @Override
-    public void close() {
+    public void onClose() {
         clear();
-        client.setScreen(null);
+        minecraft.gui.setScreen(null);
     }
 
     private void clear() {
-        if (client != null) {
-            for (Identifier id : tiles.values()) client.getTextureManager().destroyTexture(id);
+        if (minecraft != null) {
+            for (Identifier id : tiles.values()) minecraft.getTextureManager().release(id);
         }
         tiles.clear();
         requested.clear();

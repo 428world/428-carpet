@@ -14,27 +14,26 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.FluidBlock;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.registry.tag.TagKey;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.ClickEvent;
-import net.minecraft.text.HoverEvent;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.world.World;
-import net.minecraft.world.chunk.WorldChunk;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.network.PerimeterNetworking;
@@ -58,7 +57,7 @@ public final class PerimeterScanner {
         if (perimeter.palette == null) perimeter.palette = new ArrayList<>();
         Identifier dimId = Identifier.tryParse(perimeter.dimension);
         if (dimId == null) return false;
-        ServerWorld world = server.getWorld(RegistryKey.of(RegistryKeys.WORLD, dimId));
+        ServerLevel world = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimId));
         if (world == null) return false;
 
         cancel(perimeter.id);
@@ -109,7 +108,7 @@ public final class PerimeterScanner {
         return set == null ? 0 : set.size();
     }
 
-    public static void onBlockStateChange(ServerWorld world, BlockPos pos, BlockState oldState, BlockState newState) {
+    public static void onBlockStateChange(ServerLevel world, BlockPos pos, BlockState oldState, BlockState newState) {
         if (!Carpet428Settings.commandPerimeters) return;
         if (PerimeterStore.all().isEmpty()) return;
         int px = pos.getX(), py = pos.getY(), pz = pos.getZ();
@@ -124,12 +123,12 @@ public final class PerimeterScanner {
                 p.solidBlocks = Math.max(0, p.solidBlocks + solidDelta);
                 if (p.composition == null) p.composition = new HashMap<>();
                 if (outComposition) {
-                    String id = Registries.BLOCK.getId(oldState.getBlock()).toString();
+                    String id = BuiltInRegistries.BLOCK.getKey(oldState.getBlock()).toString();
                     long left = p.composition.getOrDefault(id, 0L) - 1;
                     if (left > 0) p.composition.put(id, left); else p.composition.remove(id);
                 }
                 if (inComposition) {
-                    p.composition.merge(Registries.BLOCK.getId(newState.getBlock()).toString(), 1L, Long::sum);
+                    p.composition.merge(BuiltInRegistries.BLOCK.getKey(newState.getBlock()).toString(), 1L, Long::sum);
                 }
                 solidChanged = true;
             }
@@ -145,8 +144,8 @@ public final class PerimeterScanner {
     /** Un bloque «de verdad»: ni aire, ni bedrock, ni líquido. Los bloques anegados (losas con agua…) sí cuentan. */
     public static boolean isSolid(BlockState state) {
         if (state == null || state.isAir()) return false;
-        if (state.isOf(Blocks.BEDROCK) || state.isOf(Blocks.BUBBLE_COLUMN)) return false;
-        return !(state.getBlock() instanceof FluidBlock);
+        if (state.is(Blocks.BEDROCK) || state.is(Blocks.BUBBLE_COLUMN)) return false;
+        return !(state.getBlock() instanceof LiquidBlock);
     }
 
     public static boolean isScanning(String perimeterId) {
@@ -180,19 +179,19 @@ public final class PerimeterScanner {
                 PerimeterStore.save();
                 PerimeterNetworking.broadcastAll(server);
 
-                Text done = Text.empty()
-                    .append(Text.literal("[Perimeters] ").formatted(Formatting.DARK_GRAY))
-                    .append(Text.literal("Análisis terminado: ").formatted(Formatting.GRAY))
-                    .append(Text.literal(job.perimeter.name).formatted(Formatting.AQUA))
-                    .append(Text.literal(" → ").formatted(Formatting.DARK_GRAY))
-                    .append(Text.literal(job.perimeter.clusters.size() + " zona(s) / " + job.perimeter.totalMatchedBlocks + " bloq.").formatted(Formatting.YELLOW))
-                    .append(Text.literal(". Usa ").formatted(Formatting.GRAY))
-                    .append(Text.literal("/perimeter").setStyle(Style.EMPTY.withColor(Formatting.WHITE)
+                Component done = Component.empty()
+                    .append(Component.literal("[Perimeters] ").withStyle(ChatFormatting.DARK_GRAY))
+                    .append(Component.literal("Análisis terminado: ").withStyle(ChatFormatting.GRAY))
+                    .append(Component.literal(job.perimeter.name).withStyle(ChatFormatting.AQUA))
+                    .append(Component.literal(" → ").withStyle(ChatFormatting.DARK_GRAY))
+                    .append(Component.literal(job.perimeter.clusters.size() + " zona(s) / " + job.perimeter.totalMatchedBlocks + " bloq.").withStyle(ChatFormatting.YELLOW))
+                    .append(Component.literal(". Usa ").withStyle(ChatFormatting.GRAY))
+                    .append(Component.literal("/perimeter").setStyle(Style.EMPTY.withColor(ChatFormatting.WHITE)
                         .withClickEvent(new ClickEvent.RunCommand("/perimeter"))
-                        .withHoverEvent(new HoverEvent.ShowText(Text.literal("Abrir Perimeters")))))
-                    .append(Text.literal(".").formatted(Formatting.GRAY));
-                for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-                    player.sendMessage(done, false);
+                        .withHoverEvent(new HoverEvent.ShowText(Component.literal("Abrir Perimeters")))))
+                    .append(Component.literal(".").withStyle(ChatFormatting.GRAY));
+                for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                    player.sendSystemMessage(done);
                 }
             } else {
                 job.sendProgress(server);
@@ -203,9 +202,9 @@ public final class PerimeterScanner {
         }
     }
 
-    public static void onPlayerBlockBroken(ServerWorld world, BlockPos pos, BlockState state) {
+    public static void onPlayerBlockBroken(ServerLevel world, BlockPos pos, BlockState state) {
         if (state == null || state.isAir()) return;
-        String blockId = Registries.BLOCK.getId(state.getBlock()).toString();
+        String blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
         long packed = pos.asLong();
         boolean changed = false;
         for (Perimeter p : PerimeterStore.all()) {
@@ -267,11 +266,11 @@ public final class PerimeterScanner {
                 String s = raw.trim();
                 if (s.startsWith("#")) {
                     Identifier id = Identifier.tryParse(s.substring(1));
-                    if (id != null) tags.add(TagKey.of(RegistryKeys.BLOCK, id));
+                    if (id != null) tags.add(TagKey.create(Registries.BLOCK, id));
                 } else {
                     Identifier id = Identifier.tryParse(s.contains(":") ? s : "minecraft:" + s);
                     if (id != null) {
-                        Registries.BLOCK.getOptionalValue(id).ifPresent(exactBlocks::add);
+                        BuiltInRegistries.BLOCK.getOptional(id).ifPresent(exactBlocks::add);
                     }
                 }
             }
@@ -281,7 +280,7 @@ public final class PerimeterScanner {
             if (state.isAir()) return false;
             if (exactBlocks.contains(state.getBlock())) return true;
             for (TagKey<Block> tag : tags) {
-                if (state.isIn(tag)) return true;
+                if (state.is(tag)) return true;
             }
             return false;
         }
@@ -290,16 +289,16 @@ public final class PerimeterScanner {
     /** Lo que sale en «Toda la zona»: todo menos el aire y el líquido que fluye (sí las fuentes de agua y lava). */
     public static boolean inComposition(BlockState state) {
         if (state == null || state.isAir()) return false;
-        if (state.getBlock() instanceof FluidBlock) return state.getFluidState().isStill();
+        if (state.getBlock() instanceof LiquidBlock) return state.getFluidState().isSource();
         return true;
     }
 
     private static final class Job {
-        private final ServerWorld world;
+        private final ServerLevel world;
         private final Perimeter perimeter;
         private final PaletteMatcher matcher;
         private final Map<String, LongOpenHashSet> matchedByBlock = new HashMap<>();
-        private final BlockPos.Mutable cursor = new BlockPos.Mutable();
+        private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         /** Bloques reales por tipo de este tick; se pasan a perimeter.composition al acabar el tick. */
         private final java.util.IdentityHashMap<Block, long[]> blockCounts = new java.util.IdentityHashMap<>();
         private final List<ChunkPos> incrementalChunks;
@@ -311,7 +310,7 @@ public final class PerimeterScanner {
         private int lastProgressChunks = -1;
         private long lastProgressAt;
 
-        private Job(ServerWorld world, Perimeter perimeter, List<ChunkPos> incrementalChunks) {
+        private Job(ServerLevel world, Perimeter perimeter, List<ChunkPos> incrementalChunks) {
             this.world = world;
             this.perimeter = perimeter;
             this.incrementalChunks = incrementalChunks;
@@ -319,16 +318,16 @@ public final class PerimeterScanner {
             if (incrementalChunks != null) {
                 Set<Long> dirtyKeys = new HashSet<>(incrementalChunks.size());
                 for (ChunkPos cp : incrementalChunks) {
-                    dirtyKeys.add(ChunkPos.toLong(cp.x, cp.z));
+                    dirtyKeys.add(ChunkPos.pack(cp.x(), cp.z()));
                 }
                 int kept = 0;
                 for (BlockCluster c : perimeter.clusters) {
                     if (c.positions == null) continue;
                     LongOpenHashSet bucket = matchedByBlock.computeIfAbsent(c.blockId, k -> new LongOpenHashSet());
                     for (long packed : c.positions) {
-                        int bx = BlockPos.unpackLongX(packed);
-                        int bz = BlockPos.unpackLongZ(packed);
-                        if (!dirtyKeys.contains(ChunkPos.toLong(bx >> 4, bz >> 4))) {
+                        int bx = BlockPos.getX(packed);
+                        int bz = BlockPos.getZ(packed);
+                        if (!dirtyKeys.contains(ChunkPos.pack(bx >> 4, bz >> 4))) {
                             bucket.add(packed);
                             kept++;
                         }
@@ -342,8 +341,8 @@ public final class PerimeterScanner {
                 this.minChunkZ = 0;
                 this.maxChunkZ = 0;
                 if (!incrementalChunks.isEmpty()) {
-                    this.chunkX = incrementalChunks.get(0).x;
-                    this.chunkZ = incrementalChunks.get(0).z;
+                    this.chunkX = incrementalChunks.get(0).x();
+                    this.chunkZ = incrementalChunks.get(0).z();
                 }
             } else {
                 this.minChunkX = Math.floorDiv(perimeter.minX, 16);
@@ -360,7 +359,7 @@ public final class PerimeterScanner {
             if (!blockCounts.isEmpty()) {
                 if (perimeter.composition == null) perimeter.composition = new HashMap<>();
                 for (Map.Entry<Block, long[]> e : blockCounts.entrySet()) {
-                    perimeter.composition.merge(Registries.BLOCK.getId(e.getKey()).toString(), e.getValue()[0], Long::sum);
+                    perimeter.composition.merge(BuiltInRegistries.BLOCK.getKey(e.getKey()).toString(), e.getValue()[0], Long::sum);
                 }
                 blockCounts.clear();
             }
@@ -385,7 +384,7 @@ public final class PerimeterScanner {
                 if (matcher.matches(state)) {
                     perimeter.totalMatchedBlocks++;
                     if (rawCaptured < MAX_RAW_POSITIONS) {
-                        String id = Registries.BLOCK.getId(state.getBlock()).toString();
+                        String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
                         matchedByBlock.computeIfAbsent(id, k -> new LongOpenHashSet()).add(BlockPos.asLong(x, y, z));
                         rawCaptured++;
                     } else {
@@ -398,7 +397,7 @@ public final class PerimeterScanner {
         }
 
         private void beginChunk() {
-            WorldChunk ignored = world.getChunkManager().getWorldChunk(chunkX, chunkZ, true);
+            LevelChunk ignored = world.getChunkSource().getChunk(chunkX, chunkZ, true);
             x = Math.max(perimeter.minX, chunkX << 4);
             z = Math.max(perimeter.minZ, chunkZ << 4);
             y = perimeter.minY;
@@ -416,8 +415,8 @@ public final class PerimeterScanner {
                 incIdx++;
                 if (incIdx < incrementalChunks.size()) {
                     ChunkPos next = incrementalChunks.get(incIdx);
-                    chunkX = next.x;
-                    chunkZ = next.z;
+                    chunkX = next.x();
+                    chunkZ = next.z();
                 }
                 return;
             }
@@ -450,9 +449,9 @@ public final class PerimeterScanner {
                     while (!queue.isEmpty()) {
                         long packed = queue.dequeueLong();
                         memberBuf.add(packed);
-                        int bx = BlockPos.unpackLongX(packed);
-                        int by = BlockPos.unpackLongY(packed);
-                        int bz = BlockPos.unpackLongZ(packed);
+                        int bx = BlockPos.getX(packed);
+                        int by = BlockPos.getY(packed);
+                        int bz = BlockPos.getZ(packed);
                         if (bx < minX) minX = bx;
                         if (by < minY) minY = by;
                         if (bz < minZ) minZ = bz;
@@ -505,16 +504,16 @@ public final class PerimeterScanner {
             lastProgressAt = now;
             PerimeterNetworking.broadcastHud(server);
             if (perimeter.requestedBy == null) return;
-            ServerPlayerEntity player;
-            try { player = server.getPlayerManager().getPlayer(UUID.fromString(perimeter.requestedBy)); }
+            ServerPlayer player;
+            try { player = server.getPlayerList().getPlayer(UUID.fromString(perimeter.requestedBy)); }
             catch (IllegalArgumentException ignored) { return; }
             if (player == null) return;
             int pct = (int) ((perimeter.scannedChunks * 100L) / perimeter.totalChunks);
-            player.sendMessage(Text.empty()
-                .append(Text.literal("[Perimeters] ").formatted(Formatting.DARK_GRAY))
-                .append(Text.literal(perimeter.name + ": ").formatted(Formatting.AQUA))
-                .append(Text.literal(perimeter.scannedChunks + "/" + perimeter.totalChunks).formatted(Formatting.WHITE))
-                .append(Text.literal(" (" + pct + "%)").formatted(Formatting.DARK_GRAY)), true);
+            player.sendOverlayMessage(Component.empty()
+                .append(Component.literal("[Perimeters] ").withStyle(ChatFormatting.DARK_GRAY))
+                .append(Component.literal(perimeter.name + ": ").withStyle(ChatFormatting.AQUA))
+                .append(Component.literal(perimeter.scannedChunks + "/" + perimeter.totalChunks).withStyle(ChatFormatting.WHITE))
+                .append(Component.literal(" (" + pct + "%)").withStyle(ChatFormatting.DARK_GRAY)));
         }
     }
 }

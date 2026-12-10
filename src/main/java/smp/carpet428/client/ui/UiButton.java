@@ -1,14 +1,14 @@
 package smp.carpet428.client.ui;
 
 import java.util.function.Consumer;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.narration.NarrationMessageBuilder;
-import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.network.chat.Component;
 
-public final class UiButton extends ClickableWidget {
+public final class UiButton extends AbstractWidget {
     public enum Variant {
         PRIMARY,
         SECONDARY,
@@ -23,7 +23,7 @@ public final class UiButton extends ClickableWidget {
     private int customAccent = -1;
 
     public UiButton(int x, int y, int w, int h, String label, Variant variant, Consumer<UiButton> onPress) {
-        super(x, y, w, h, Text.literal(label));
+        super(x, y, w, h, Component.literal(label));
         this.variant = variant;
         this.onPress = onPress;
     }
@@ -59,18 +59,18 @@ public final class UiButton extends ClickableWidget {
     }
 
     public void setLabel(String label) {
-        setMessage(Text.literal(label));
+        setMessage(Component.literal(label));
     }
 
     @Override
-    public void onClick(double mouseX, double mouseY) {
+    public void onClick(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
         if (this.active && this.visible && this.onPress != null) {
             this.onPress.accept(this);
         }
     }
 
     @Override
-    protected void renderWidget(DrawContext c, int mouseX, int mouseY, float delta) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor c, int mouseX, int mouseY, float delta) {
         float target = (this.active && this.isHovered()) ? 1f : 0f;
         hoverAnim += (target - hoverAnim) * Math.min(1f, delta * 0.45f + 0.2f);
 
@@ -126,19 +126,19 @@ public final class UiButton extends ClickableWidget {
             c.fill(x, y, x + w, y + h, finalBg);
         }
         if ((border >>> 24) > 0) {
-            c.drawBorder(x, y, w, h, border);
+            c.outline(x, y, w, h, border);
         }
 
-        TextRenderer tr = MinecraftClient.getInstance().textRenderer;
+        Font tr = Minecraft.getInstance().font;
         String label = getMessage().getString();
-        int tw = tr.getWidth(label);
+        int tw = tr.width(label);
         int tx = x + Math.max(2, (w - tw) / 2);
         int ty = y + (h - 8) / 2;
-        c.drawTextWithShadow(tr, label, tx, ty, textColor);
+        c.text(tr, label, tx, ty, textColor);
     }
 
     @Override
-    protected void appendClickableNarrations(NarrationMessageBuilder builder) {
-        appendDefaultNarrations(builder);
+    protected void updateWidgetNarration(NarrationElementOutput builder) {
+        defaultButtonNarrationText(builder);
     }
 }

@@ -2,7 +2,7 @@ package smp.carpet428.command;
 
 import java.util.Objects;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.level.ServerPlayer;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.network.ScreenOpenNetworking;
 import smp.carpet428.stats.PlayerRegistryStore;
@@ -99,8 +99,8 @@ public final class CommandAvailabilityRefresher {
         if (statsTurnedOn) {
             PlayerRegistryStore.scanFull(server);
         }
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            server.getPlayerManager().sendCommandTree(player);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            server.getPlayerList().sendPlayerPermissionLevel(player);
         }
         ScreenOpenNetworking.broadcastDockState(server);
     }

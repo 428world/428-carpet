@@ -6,24 +6,24 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
-import net.minecraft.entity.EntityEquipment;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.inventory.Inventory;
-import net.minecraft.inventory.SimpleInventory;
-import net.minecraft.inventory.StackWithSlot;
-import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.NbtSizeTracker;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.storage.NbtReadView;
-import net.minecraft.storage.NbtWriteView;
-import net.minecraft.storage.ReadView;
-import net.minecraft.util.ErrorReporter;
-import net.minecraft.util.WorldSavePath;
-import net.minecraft.world.GameMode;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.Container;
+import net.minecraft.world.ItemStackWithSlot;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.EntityEquipment;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
+import net.minecraft.world.level.storage.ValueInput;
 import smp.carpet428.Carpet428;
 
 /** Loads and saves an offline player's inventory, ender chest, hotbar slot, and gamemode from playerdata/<uuid>.dat. */
@@ -31,14 +31,14 @@ public final class OfflinePlayerSession {
     private final MinecraftServer server;
     private final UUID uuid;
     private final Path datPath;
-    private final NbtCompound rootNbt;
-    public final SimpleInventory inventory = new SimpleInventory(41);
-    public final SimpleInventory enderChest = new SimpleInventory(27);
+    private final CompoundTag rootNbt;
+    public final SimpleContainer inventory = new SimpleContainer(41);
+    public final SimpleContainer enderChest = new SimpleContainer(27);
     public int selectedSlot;
-    public GameMode gameMode;
+    public GameType gameMode;
     private boolean savedOnClose;
 
-    private OfflinePlayerSession(MinecraftServer server, UUID uuid, Path datPath, NbtCompound rootNbt) {
+    private OfflinePlayerSession(MinecraftServer server, UUID uuid, Path datPath, CompoundTag rootNbt) {
         this.server = server;
         this.uuid = uuid;
         this.datPath = datPath;
@@ -46,8 +46,8 @@ public final class OfflinePlayerSession {
     }
 
     public static OfflinePlayerSession load(MinecraftServer server, GameProfile profile) {
-        Path datPath = server.getSavePath(WorldSavePath.PLAYERDATA).resolve(profile.getId().toString() + ".dat");
-        return loadFromPath(server, profile.getId(), datPath, profile.getName());
+        Path datPath = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(profile.id().toString() + ".dat");
+        return loadFromPath(server, profile.id(), datPath, profile.name());
     }
 
     /** Loads an offline player session from an arbitrary playerdata .dat file path. */
@@ -56,38 +56,38 @@ public final class OfflinePlayerSession {
             return null;
         }
         try {
-            NbtCompound root = NbtIo.readCompressed(datPath, NbtSizeTracker.ofUnlimitedBytes());
+            CompoundTag root = NbtIo.readCompressed(datPath, NbtAccounter.unlimitedHeap());
             OfflinePlayerSession session = new OfflinePlayerSession(server, uuid, datPath, root);
-            ReadView view = NbtReadView.create(ErrorReporter.EMPTY, server.getRegistryManager(), root);
+            ValueInput view = TagValueInput.create(ProblemReporter.DISCARDING, server.registryAccess(), root);
 
-            view.getOptionalTypedListView("Inventory", StackWithSlot.CODEC).ifPresent(list -> {
-                for (StackWithSlot entry : list) {
+            view.list("Inventory", ItemStackWithSlot.CODEC).ifPresent(list -> {
+                for (ItemStackWithSlot entry : list) {
                     int slot = entry.slot();
                     if (slot >= 0 && slot < 36) {
-                        session.inventory.setStack(slot, entry.stack());
+                        session.inventory.setItem(slot, entry.stack());
                     }
                 }
             });
 
             view.read("equipment", EntityEquipment.CODEC).ifPresent(eq -> {
-                session.inventory.setStack(36, eq.get(EquipmentSlot.FEET).copy());
-                session.inventory.setStack(37, eq.get(EquipmentSlot.LEGS).copy());
-                session.inventory.setStack(38, eq.get(EquipmentSlot.CHEST).copy());
-                session.inventory.setStack(39, eq.get(EquipmentSlot.HEAD).copy());
-                session.inventory.setStack(40, eq.get(EquipmentSlot.OFFHAND).copy());
+                session.inventory.setItem(36, eq.get(EquipmentSlot.FEET).copy());
+                session.inventory.setItem(37, eq.get(EquipmentSlot.LEGS).copy());
+                session.inventory.setItem(38, eq.get(EquipmentSlot.CHEST).copy());
+                session.inventory.setItem(39, eq.get(EquipmentSlot.HEAD).copy());
+                session.inventory.setItem(40, eq.get(EquipmentSlot.OFFHAND).copy());
             });
 
-            view.getOptionalTypedListView("EnderItems", StackWithSlot.CODEC).ifPresent(list -> {
-                for (StackWithSlot entry : list) {
+            view.list("EnderItems", ItemStackWithSlot.CODEC).ifPresent(list -> {
+                for (ItemStackWithSlot entry : list) {
                     int slot = entry.slot();
-                    if (slot >= 0 && slot < session.enderChest.size()) {
-                        session.enderChest.setStack(slot, entry.stack());
+                    if (slot >= 0 && slot < session.enderChest.getContainerSize()) {
+                        session.enderChest.setItem(slot, entry.stack());
                     }
                 }
             });
 
-            session.selectedSlot = Math.max(0, Math.min(8, view.getInt("SelectedItemSlot", 0)));
-            session.gameMode = GameMode.byIndex(view.getInt("playerGameType", GameMode.SURVIVAL.getIndex()));
+            session.selectedSlot = Math.max(0, Math.min(8, view.getIntOr("SelectedItemSlot", 0)));
+            session.gameMode = GameType.byId(view.getIntOr("playerGameType", GameType.SURVIVAL.getId()));
             return session;
         } catch (Exception e) {
             Carpet428.LOGGER.error("Failed to read offline playerdata for {}", label, e);
@@ -95,47 +95,47 @@ public final class OfflinePlayerSession {
         }
     }
 
-    public boolean canUse(PlayerEntity viewer) {
-        return server.getPlayerManager().getPlayer(uuid) == null;
+    public boolean canUse(Player viewer) {
+        return server.getPlayerList().getPlayer(uuid) == null;
     }
 
     public void save() {
-        if (savedOnClose || server.getPlayerManager().getPlayer(uuid) != null) {
+        if (savedOnClose || server.getPlayerList().getPlayer(uuid) != null) {
             return;
         }
         savedOnClose = true;
         try {
-            NbtWriteView writeView = NbtWriteView.create(ErrorReporter.EMPTY, server.getRegistryManager());
-            var invList = writeView.getListAppender("Inventory", StackWithSlot.CODEC);
+            TagValueOutput writeView = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, server.registryAccess());
+            var invList = writeView.list("Inventory", ItemStackWithSlot.CODEC);
             for (int i = 0; i < 36; i++) {
-                ItemStack stack = inventory.getStack(i);
+                ItemStack stack = inventory.getItem(i);
                 if (!stack.isEmpty()) {
-                    invList.add(new StackWithSlot(i, stack));
+                    invList.add(new ItemStackWithSlot(i, stack));
                 }
             }
 
             EntityEquipment eq = new EntityEquipment();
-            eq.put(EquipmentSlot.FEET, inventory.getStack(36));
-            eq.put(EquipmentSlot.LEGS, inventory.getStack(37));
-            eq.put(EquipmentSlot.CHEST, inventory.getStack(38));
-            eq.put(EquipmentSlot.HEAD, inventory.getStack(39));
-            eq.put(EquipmentSlot.OFFHAND, inventory.getStack(40));
-            writeView.put("equipment", EntityEquipment.CODEC, eq);
+            eq.set(EquipmentSlot.FEET, inventory.getItem(36));
+            eq.set(EquipmentSlot.LEGS, inventory.getItem(37));
+            eq.set(EquipmentSlot.CHEST, inventory.getItem(38));
+            eq.set(EquipmentSlot.HEAD, inventory.getItem(39));
+            eq.set(EquipmentSlot.OFFHAND, inventory.getItem(40));
+            writeView.store("equipment", EntityEquipment.CODEC, eq);
 
-            var enderList = writeView.getListAppender("EnderItems", StackWithSlot.CODEC);
-            for (int i = 0; i < enderChest.size(); i++) {
-                ItemStack stack = enderChest.getStack(i);
+            var enderList = writeView.list("EnderItems", ItemStackWithSlot.CODEC);
+            for (int i = 0; i < enderChest.getContainerSize(); i++) {
+                ItemStack stack = enderChest.getItem(i);
                 if (!stack.isEmpty()) {
-                    enderList.add(new StackWithSlot(i, stack));
+                    enderList.add(new ItemStackWithSlot(i, stack));
                 }
             }
 
             writeView.putInt("SelectedItemSlot", selectedSlot);
-            writeView.putInt("playerGameType", gameMode.getIndex());
+            writeView.putInt("playerGameType", gameMode.getId());
 
-            NbtCompound updated = writeView.getNbt();
+            CompoundTag updated = writeView.buildResult();
             for (String key : List.of("Inventory", "EnderItems", "equipment", "SelectedItemSlot", "playerGameType")) {
-                NbtElement el = updated.get(key);
+                Tag el = updated.get(key);
                 if (el != null) {
                     rootNbt.put(key, el);
                 } else {
@@ -148,11 +148,11 @@ public final class OfflinePlayerSession {
         }
     }
 
-    public Inventory getInventory() {
+    public Container getInventory() {
         return inventory;
     }
 
-    public Inventory getEnderChest() {
+    public Container getEnderChest() {
         return enderChest;
     }
 }

@@ -1,11 +1,13 @@
 package smp.carpet428.client;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import java.util.List;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.text.Text;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import com.mojang.blaze3d.platform.InputConstants;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiTextField;
 import smp.carpet428.network.TodoActionPayload;
@@ -26,18 +28,18 @@ public final class TodoQuickInputScreen extends Screen {
     private int added;
 
     public TodoQuickInputScreen() {
-        super(Text.literal("Nueva nota"));
+        super(Component.literal("Nueva nota"));
     }
 
     @Override
     protected void init() {
-        clearChildren();
+        clearWidgets();
         boxX = (width - BOX_W) / 2;
-        String old = input != null ? input.getText() : "";
-        input = new UiTextField(textRenderer, boxX + 8, 0, BOX_W - 76, 19, "Escribe una nota y pulsa Enter…");
+        String old = input != null ? input.getValue() : "";
+        input = new UiTextField(font, boxX + 8, 0, BOX_W - 76, 19, "Escribe una nota y pulsa Enter…");
         input.setMaxLength(140);
-        input.setText(old);
-        addSelectableChild(input);
+        input.setValue(old);
+        addWidget(input);
         setFocused(input);
         input.setFocused(true);
         layoutBox();
@@ -50,20 +52,20 @@ public final class TodoQuickInputScreen extends Screen {
     }
 
     private void submit(boolean another) {
-        String note = input.getText().strip();
+        String note = input.getValue().strip();
         if (!note.isEmpty()) {
             ClientPlayNetworking.send(new TodoActionPayload("add", 0, note));
             added++;
         }
         if (another && !note.isEmpty()) {
-            input.setText("");
+            input.setValue("");
         } else {
-            close();
+            onClose();
         }
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         // Sin oscurecer ni desenfocar: es una entrada rápida sobre el juego.
     }
 
@@ -72,16 +74,16 @@ public final class TodoQuickInputScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext c, int mx, int my, float d) {
+    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float d) {
         layoutBox();
         c.fill(boxX - 2, boxY + 2, boxX + BOX_W + 2, boxY + boxH + 3, 0x55000000);
         c.fill(boxX, boxY, boxX + BOX_W, boxY + boxH, 0xEE0D0D10);
-        c.drawBorder(boxX, boxY, BOX_W, boxH, Theme428.BORDER_BRIGHT);
+        c.outline(boxX, boxY, BOX_W, boxH, Theme428.BORDER_BRIGHT);
 
         String title = added > 0 ? "Nueva nota · " + added + (added == 1 ? " guardada" : " guardadas") : "Nueva nota";
-        c.drawText(textRenderer, title, boxX + 8, boxY + 6, added > 0 ? GREEN_TEXT : Theme428.TEXT_PRIMARY, false);
+        c.text(font, title, boxX + 8, boxY + 6, added > 0 ? GREEN_TEXT : Theme428.TEXT_PRIMARY, false);
         String hint = "Enter guarda · Shift+Enter otra · Esc";
-        c.drawText(textRenderer, hint, boxX + BOX_W - 8 - textRenderer.getWidth(hint), boxY + 6, Theme428.TEXT_MUTED, false);
+        c.text(font, hint, boxX + BOX_W - 8 - font.width(hint), boxY + 6, Theme428.TEXT_MUTED, false);
 
         input.setBoxBounds(boxX + 8, boxY + 18, BOX_W - 76, 19);
         input.renderBox(c, boxX + 8, boxY + 18, BOX_W - 76, 19, mx, my, d);
@@ -89,7 +91,7 @@ public final class TodoQuickInputScreen extends Screen {
         int bx = addX(), by = boxY + 18;
         boolean hb = mx >= bx && mx < bx + 54 && my >= by && my < by + 19;
         Theme428.drawCard(c, bx, by, 54, 19, hb ? 0xFF28503A : GREEN_BG, GREEN);
-        c.drawText(textRenderer, "Añadir", bx + (54 - textRenderer.getWidth("Añadir")) / 2, by + 6, GREEN_TEXT, false);
+        c.text(font, "Añadir", bx + (54 - font.width("Añadir")) / 2, by + 6, GREEN_TEXT, false);
 
         List<String> todos = DockOverlay428.todos();
         int lines = Math.min(SHOWN, todos.size());
@@ -99,29 +101,31 @@ public final class TodoQuickInputScreen extends Screen {
             String more = todos.size() > SHOWN ? "+" + (todos.size() - SHOWN) + " más" : "";
             for (int i = 0; i < lines; i++) {
                 String n = todos.get(todos.size() - 1 - i);
-                int maxW = BOX_W - 28 - (i == 0 && !more.isEmpty() ? textRenderer.getWidth(more) + 8 : 0);
-                c.drawText(textRenderer, "•", boxX + 10, ly + 2 + i * LINE_H, Theme428.TEXT_MUTED, false);
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, n, maxW), boxX + 18, ly + 2 + i * LINE_H, Theme428.TEXT_SECONDARY, false);
+                int maxW = BOX_W - 28 - (i == 0 && !more.isEmpty() ? font.width(more) + 8 : 0);
+                c.text(font, "•", boxX + 10, ly + 2 + i * LINE_H, Theme428.TEXT_MUTED, false);
+                c.text(font, Theme428.ellipsize(font, n, maxW), boxX + 18, ly + 2 + i * LINE_H, Theme428.TEXT_SECONDARY, false);
             }
-            if (!more.isEmpty()) c.drawText(textRenderer, more, boxX + BOX_W - 8 - textRenderer.getWidth(more), ly + 2, Theme428.TEXT_MUTED, false);
+            if (!more.isEmpty()) c.text(font, more, boxX + BOX_W - 8 - font.width(more), ly + 2, Theme428.TEXT_MUTED, false);
         }
-        super.render(c, mx, my, d);
+        super.extractRenderState(c, mx, my, d);
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
-            submit((modifiers & GLFW.GLFW_MOD_SHIFT) != 0);
+    public boolean keyPressed(KeyEvent event428) {
+        int keyCode = event428.key(), scanCode = event428.keycode(), modifiers = event428.modifiers();
+        if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
+            submit((modifiers & InputConstants.MOD_SHIFT) != 0);
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event428);
     }
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (button == 0) {
             if (mx < boxX || mx >= boxX + BOX_W || my < boxY || my >= boxY + boxH) {
-                close();
+                onClose();
                 return true;
             }
             int bx = addX(), by = boxY + 18;
@@ -130,16 +134,16 @@ public final class TodoQuickInputScreen extends Screen {
                 return true;
             }
         }
-        return super.mouseClicked(mx, my, button);
+        return super.mouseClicked(event428, doubleClick428);
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 
     @Override
-    public void close() {
-        client.setScreen(null);
+    public void onClose() {
+        minecraft.gui.setScreen(null);
     }
 }

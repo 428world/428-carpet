@@ -4,52 +4,52 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import net.minecraft.command.CommandSource;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.carefulbreak.CarefulBreakStore;
 import smp.carpet428.network.ScreenOpenNetworking;
 
-import static net.minecraft.server.command.CommandManager.argument;
-import static net.minecraft.server.command.CommandManager.literal;
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
 
 public final class CarefulBreakCommand {
     private CarefulBreakCommand() {}
 
-    public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(literal("carefulbreak")
             .requires(source -> Carpet428Settings.carefulBreak)
             .executes(CarefulBreakCommand::show)
             .then(argument("mode", StringArgumentType.word())
-                .suggests((ctx, builder) -> CommandSource.suggestMatching(new String[]{"off", "sneak", "always"}, builder))
+                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(new String[]{"off", "sneak", "always"}, builder))
                 .executes(CarefulBreakCommand::set)));
     }
 
-    private static int show(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
-        ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
-        String mode = CarefulBreakStore.getMode(player.getUuid());
-        context.getSource().sendFeedback(
-            () -> Text.literal("CarefulBreak actual: " + mode + " (usa /carefulbreak <off|sneak|always>)").formatted(Formatting.GRAY),
+    private static int show(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
+        String mode = CarefulBreakStore.getMode(player.getUUID());
+        context.getSource().sendSuccess(
+            () -> Component.literal("CarefulBreak actual: " + mode + " (usa /carefulbreak <off|sneak|always>)").withStyle(ChatFormatting.GRAY),
             false
         );
         return 1;
     }
 
-    private static int set(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
-        ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+    private static int set(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
         String raw = StringArgumentType.getString(context, "mode");
         String norm = CarefulBreakStore.normalize(raw);
         if (norm == null) {
-            context.getSource().sendError(Text.literal("Modo inválido '" + raw + "'. Usa: off, sneak o always."));
+            context.getSource().sendFailure(Component.literal("Modo inválido '" + raw + "'. Usa: off, sneak o always."));
             return 0;
         }
-        CarefulBreakStore.setMode(player.getUuid(), norm);
+        CarefulBreakStore.setMode(player.getUUID(), norm);
         ScreenOpenNetworking.sendDockState(player);
-        context.getSource().sendFeedback(
-            () -> Text.literal("CarefulBreak configurado en: " + norm).formatted(Formatting.GRAY),
+        context.getSource().sendSuccess(
+            () -> Component.literal("CarefulBreak configurado en: " + norm).withStyle(ChatFormatting.GRAY),
             false
         );
         return 1;

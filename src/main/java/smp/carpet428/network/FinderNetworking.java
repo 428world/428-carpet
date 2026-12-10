@@ -6,12 +6,12 @@ import java.util.Comparator;
 import java.util.List;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.finder.FinderContainer;
@@ -32,8 +32,9 @@ public final class FinderNetworking {
     private FinderNetworking() { }
 
     public static void registerPayloads() {
-        PayloadTypeRegistry.playC2S().register(FinderQueryPayload.ID, FinderQueryPayload.CODEC);
-        PayloadTypeRegistry.playS2C().register(FinderResultPayload.ID, FinderResultPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(FinderQueryPayload.ID, FinderQueryPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(FinderResultPayload.ID, FinderResultPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(FinderMarksPayload.ID, FinderMarksPayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(FinderQueryPayload.ID, (payload, context) ->
             context.server().execute(() -> handle(context.player(), payload)));
     }
@@ -62,7 +63,7 @@ public final class FinderNetworking {
         public int dist = -1;
     }
 
-    private static void handle(ServerPlayerEntity player, FinderQueryPayload payload) {
+    private static void handle(ServerPlayer player, FinderQueryPayload payload) {
         Result r = new Result();
         r.query = payload.item() == null ? "" : payload.item().trim();
         r.place = payload.place() == null || payload.place().isBlank() ? NEAR_ME : payload.place();
@@ -76,7 +77,7 @@ public final class FinderNetworking {
         ServerPlayNetworking.send(player, new FinderResultPayload(GSON.toJson(r)));
     }
 
-    private static void run(ServerPlayerEntity player, FinderQueryPayload payload, Result r) {
+    private static void run(ServerPlayer player, FinderQueryPayload payload, Result r) {
         if (!Carpet428Settings.commandFinder) { r.error = "El buscador está desactivado en este servidor."; return; }
         String item = FinderItemNames.resolve(r.query);
         if (item == null) { r.error = "Ítem no válido: " + r.query; return; }
@@ -84,7 +85,7 @@ public final class FinderNetworking {
 
         List<FinderPlace> places = new ArrayList<>();
         if (NEAR_ME.equalsIgnoreCase(r.place)) {
-            places.add(FinderScanner.scanAround(player.getWorld(), player.getBlockPos(), NEAR_ME_RADIUS));
+            places.add(FinderScanner.scanAround(player.level(), player.blockPosition(), NEAR_ME_RADIUS));
         } else if (ALL.equals(r.place)) {
             for (FinderPlace p : FinderStore.all()) if (refresh(player, p)) places.add(p);
             if (places.isEmpty()) { r.error = "No hay almacenes escaneados."; return; }
@@ -95,8 +96,8 @@ public final class FinderNetworking {
             places.add(p);
         }
 
-        String playerDim = player.getWorld().getRegistryKey().getValue().toString();
-        BlockPos at = player.getBlockPos();
+        String playerDim = player.level().dimension().identifier().toString();
+        BlockPos at = player.blockPosition();
         List<BlockPos> markHere = new ArrayList<>();
         for (FinderPlace p : places) {
             r.scanned += p.containers.size();
@@ -112,7 +113,7 @@ public final class FinderNetworking {
                 h.stacks = f.stacks.getOrDefault(item, 0);
                 BlockPos pos = new BlockPos(f.x, f.y, f.z);
                 if (playerDim.equals(p.dimension)) {
-                    h.dist = (int) Math.round(Math.sqrt(pos.getSquaredDistance(at)));
+                    h.dist = (int) Math.round(Math.sqrt(pos.distSqr(at)));
                     markHere.add(pos);
                 }
                 r.total += amount;
@@ -129,8 +130,8 @@ public final class FinderNetworking {
     }
 
     /** Cada búsqueda toma una foto nueva del inventario, como /find. */
-    private static boolean refresh(ServerPlayerEntity player, FinderPlace place) {
-        ServerWorld world = player.getServer().getWorld(RegistryKey.of(RegistryKeys.WORLD, Identifier.of(place.dimension)));
+    private static boolean refresh(ServerPlayer player, FinderPlace place) {
+        ServerLevel world = player.level().getServer().getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(place.dimension)));
         if (world == null) return false;
         FinderScanner.refreshNow(world, place);
         return true;

@@ -1,11 +1,11 @@
 package smp.carpet428.mixin;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
-import net.minecraft.world.block.NeighborUpdater;
-import net.minecraft.world.block.WireOrientation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.redstone.NeighborUpdater;
+import net.minecraft.world.level.redstone.Orientation;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -17,19 +17,19 @@ import smp.carpet428.util.UpdateSuppressionException;
 @Mixin(NeighborUpdater.class)
 public interface NeighborUpdaterMixin {
     @Inject(
-        method = "tryNeighborUpdate",
+        method = "executeUpdate",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/util/crash/CrashReport;create(Ljava/lang/Throwable;Ljava/lang/String;)Lnet/minecraft/util/crash/CrashReport;"
+            target = "Lnet/minecraft/CrashReport;forThrowable(Ljava/lang/Throwable;Ljava/lang/String;)Lnet/minecraft/CrashReport;"
         ),
         locals = LocalCapture.CAPTURE_FAILHARD
     )
     private static void carpet428$catchUpdateSuppression(
-        World world,
+        Level world,
         BlockState state,
         BlockPos pos,
         Block sourceBlock,
-        WireOrientation wireOrientation,
+        Orientation wireOrientation,
         boolean notify,
         CallbackInfo ci,
         Throwable throwable

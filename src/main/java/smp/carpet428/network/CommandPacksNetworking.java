@@ -2,31 +2,31 @@ package smp.carpet428.network;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
+import net.minecraft.server.level.ServerPlayer;
 import smp.carpet428.actions.CommandPackStore;
 import smp.carpet428.actions.CommandRunner;
 
 public final class CommandPacksNetworking {
     private CommandPacksNetworking() { }
     public static void registerPayloads() {
-        PayloadTypeRegistry.playS2C().register(CommandPacksDataPayload.ID, CommandPacksDataPayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(CommandPacksUpdatePayload.ID, CommandPacksUpdatePayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(CommandActionRunPayload.ID, CommandActionRunPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(CommandPacksDataPayload.ID, CommandPacksDataPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(CommandPacksUpdatePayload.ID, CommandPacksUpdatePayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(CommandActionRunPayload.ID, CommandActionRunPayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(CommandPacksUpdatePayload.ID, (payload, context) -> {
-            if (!context.player().hasPermissionLevel(2)) return;
-            if (!CommandPackStore.replace(payload.json())) context.player().sendMessage(Text.literal("[Actions] Datos rechazados: revisa nombres, comandos y esperas."), false);
+            if (!context.player().permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
+            if (!CommandPackStore.replace(payload.json())) context.player().sendSystemMessage(Component.literal("[Actions] Datos rechazados: revisa nombres, comandos y esperas."));
             broadcast(context.server());
         });
         ServerPlayNetworking.registerGlobalReceiver(CommandActionRunPayload.ID, (payload, context) -> {
             if (!CommandRunner.start(context.server(), context.player(), payload.packId()))
-                context.player().sendMessage(Text.literal("[Actions] Ese paquete no existe o ya se está ejecutando."), false);
+                context.player().sendSystemMessage(Component.literal("[Actions] Ese paquete no existe o ya se está ejecutando."));
         });
     }
-    public static void sendSnapshot(ServerPlayerEntity player, boolean open) {
+    public static void sendSnapshot(ServerPlayer player, boolean open) {
         if (ServerPlayNetworking.canSend(player, CommandPacksDataPayload.ID))
-            ServerPlayNetworking.send(player, new CommandPacksDataPayload(CommandPackStore.snapshot(), open, player.hasPermissionLevel(2)));
+            ServerPlayNetworking.send(player, new CommandPacksDataPayload(CommandPackStore.snapshot(), open, player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)));
     }
-    public static void broadcast(MinecraftServer server) { for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) sendSnapshot(player, false); }
+    public static void broadcast(MinecraftServer server) { for (ServerPlayer player : server.getPlayerList().getPlayers()) sendSnapshot(player, false); }
 }

@@ -4,18 +4,18 @@ import com.google.common.collect.Lists;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.s2c.play.ScoreboardDisplayS2CPacket;
-import net.minecraft.network.packet.s2c.play.ScoreboardObjectiveUpdateS2CPacket;
-import net.minecraft.network.packet.s2c.play.ScoreboardScoreUpdateS2CPacket;
-import net.minecraft.scoreboard.ScoreHolder;
-import net.minecraft.scoreboard.ScoreboardDisplaySlot;
-import net.minecraft.scoreboard.ScoreboardEntry;
-import net.minecraft.scoreboard.ScoreboardObjective;
-import net.minecraft.scoreboard.ScoreboardScore;
-import net.minecraft.scoreboard.ServerScoreboard;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundSetDisplayObjectivePacket;
+import net.minecraft.network.protocol.game.ClientboundSetObjectivePacket;
+import net.minecraft.network.protocol.game.ClientboundSetScorePacket;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.PlayerManager;
+import net.minecraft.server.ServerScoreboard;
+import net.minecraft.server.players.PlayerList;
+import net.minecraft.world.scores.DisplaySlot;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.PlayerScoreEntry;
+import net.minecraft.world.scores.Score;
+import net.minecraft.world.scores.ScoreHolder;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -36,17 +36,17 @@ public abstract class ServerScoreboardMixin {
 
     @Shadow
     @Final
-    private Set<ScoreboardObjective> syncableObjectives;
+    private Set<Objective> trackedObjectives;
 
     @Unique
-    private boolean carpet428$isSidebarObjective(ScoreboardObjective objective) {
+    private boolean carpet428$isSidebarObjective(Objective objective) {
         return objective != null
-            && ((ServerScoreboard) (Object) this).getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR) == objective;
+            && ((ServerScoreboard) (Object) this).getDisplayObjective(DisplaySlot.SIDEBAR) == objective;
     }
 
-    @Inject(method = "createChangePackets", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "getStartTrackingPackets", at = @At("HEAD"), cancellable = true)
     private void carpet428$filterSidebarChangePackets(
-        ScoreboardObjective objective,
+        Objective objective,
         CallbackInfoReturnable<List<Packet<?>>> cir
     ) {
         if (!carpet428$isSidebarObjective(objective)) {
@@ -56,18 +56,18 @@ public abstract class ServerScoreboardMixin {
         String objName = objective.getName();
         ObjectiveConfig cfg = ScoreboardConfigStore.getOrDefault(objName);
         List<Packet<?>> packets = Lists.newArrayList();
-        packets.add(new ScoreboardObjectiveUpdateS2CPacket(objective, ScoreboardObjectiveUpdateS2CPacket.ADD_MODE));
+        packets.add(new ClientboundSetObjectivePacket(objective, ClientboundSetObjectivePacket.METHOD_ADD));
         if (cfg.totalEnabled) {
             packets.add(ScoreboardConfigStore.createSidebarTotalPacket(self, objective));
         }
-        for (ScoreboardDisplaySlot slot : ScoreboardDisplaySlot.values()) {
-            if (self.getObjectiveForSlot(slot) == objective) {
-                packets.add(new ScoreboardDisplayS2CPacket(slot, objective));
+        for (DisplaySlot slot : DisplaySlot.values()) {
+            if (self.getDisplayObjective(slot) == objective) {
+                packets.add(new ClientboundSetDisplayObjectivePacket(slot, objective));
             }
         }
-        for (ScoreboardEntry entry : self.getScoreboardEntries(objective)) {
+        for (PlayerScoreEntry entry : self.listPlayerScores(objective)) {
             if (ScoreboardConfigStore.isOwnerIncluded(cfg, entry.owner())) {
-                packets.add(new ScoreboardScoreUpdateS2CPacket(
+                packets.add(new ClientboundSetScorePacket(
                     entry.owner(),
                     objName,
                     entry.value(),
@@ -80,63 +80,63 @@ public abstract class ServerScoreboardMixin {
     }
 
     @Redirect(
-        method = "updateScore",
+        method = "onScoreChanged",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/server/PlayerManager;sendToAll(Lnet/minecraft/network/packet/Packet;)V"
+            target = "Lnet/minecraft/server/players/PlayerList;broadcastAll(Lnet/minecraft/network/protocol/Packet;)V"
         )
     )
     private void carpet428$filterSidebarScoreUpdate(
-        PlayerManager playerManager,
+        PlayerList playerManager,
         Packet<?> packet,
         ScoreHolder scoreHolder,
-        ScoreboardObjective objective,
-        ScoreboardScore score
+        Objective objective,
+        Score score
     ) {
         if (carpet428$isSidebarObjective(objective)
-            && !ScoreboardConfigStore.isOwnerIncluded(objective.getName(), scoreHolder.getNameForScoreboard())) {
+            && !ScoreboardConfigStore.isOwnerIncluded(objective.getName(), scoreHolder.getScoreboardName())) {
             return;
         }
-        playerManager.sendToAll(packet);
+        playerManager.broadcastAll(packet);
     }
 
-    @Inject(method = "updateScore", at = @At("TAIL"))
+    @Inject(method = "onScoreChanged", at = @At("TAIL"))
     private void carpet428$updateSidebarTotalOnScore(
         ScoreHolder scoreHolder,
-        ScoreboardObjective objective,
-        ScoreboardScore score,
+        Objective objective,
+        Score score,
         CallbackInfo ci
     ) {
         if (carpet428$isSidebarObjective(objective)
-            && syncableObjectives.contains(objective)
+            && trackedObjectives.contains(objective)
             && ScoreboardConfigStore.getOrDefault(objective.getName()).totalEnabled) {
             ScoreboardConfigStore.markSidebarTotalDirty();
         }
     }
 
-    @Inject(method = "onScoreRemoved", at = @At("TAIL"))
+    @Inject(method = "onPlayerScoreRemoved", at = @At("TAIL"))
     private void carpet428$updateSidebarTotalOnRemove(
         ScoreHolder scoreHolder,
-        ScoreboardObjective objective,
+        Objective objective,
         CallbackInfo ci
     ) {
         if (carpet428$isSidebarObjective(objective)
-            && syncableObjectives.contains(objective)
+            && trackedObjectives.contains(objective)
             && ScoreboardConfigStore.getOrDefault(objective.getName()).totalEnabled) {
             ScoreboardConfigStore.markSidebarTotalDirty();
         }
     }
 
-    @Inject(method = "setObjectiveSlot", at = @At("TAIL"))
+    @Inject(method = "setDisplayObjective", at = @At("TAIL"))
     private void carpet428$resyncMultiSlotSidebar(
-        ScoreboardDisplaySlot slot,
-        ScoreboardObjective objective,
+        DisplaySlot slot,
+        Objective objective,
         CallbackInfo ci
     ) {
-        if (slot == ScoreboardDisplaySlot.SIDEBAR
+        if (slot == DisplaySlot.SIDEBAR
             && objective != null
-            && syncableObjectives.contains(objective)
-            && ((ServerScoreboard) (Object) this).countDisplaySlots(objective) > 1) {
+            && trackedObjectives.contains(objective)
+            && ((ServerScoreboard) (Object) this).getObjectiveDisplaySlotCount(objective) > 1) {
             ScoreboardConfigStore.resyncSidebarObjective(server, objective);
         }
     }

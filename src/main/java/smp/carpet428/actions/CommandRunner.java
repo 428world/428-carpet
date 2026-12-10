@@ -1,10 +1,10 @@
 package smp.carpet428.actions;
 
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.server.level.ServerPlayer;
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.Set;
@@ -15,14 +15,14 @@ public final class CommandRunner {
     private static final Set<String> RUNNING = new HashSet<>();
     private CommandRunner() { }
 
-    public static boolean start(MinecraftServer server, ServerPlayerEntity requester, String packId) {
+    public static boolean start(MinecraftServer server, ServerPlayer requester, String packId) {
         CommandPack pack = CommandPackStore.get(packId);
         if (pack == null || !RUNNING.add(packId)) return false;
         JOBS.add(new Job(server, requester, packId, pack));
-        CommandPackStore.markRun(pack, requester != null ? requester.getGameProfile().getName() : "");
+        CommandPackStore.markRun(pack, requester != null ? requester.getGameProfile().name() : "");
         smp.carpet428.network.CommandPacksNetworking.broadcast(server);
-        announce(server, Text.literal("[Actions] ").formatted(Formatting.DARK_GRAY)
-            .append(Text.literal("Ejecutando: " + pack.name).formatted(Formatting.AQUA)));
+        announce(server, Component.literal("[Actions] ").withStyle(ChatFormatting.DARK_GRAY)
+            .append(Component.literal("Ejecutando: " + pack.name).withStyle(ChatFormatting.AQUA)));
         return true;
     }
     public static void tick(MinecraftServer server) {
@@ -45,26 +45,26 @@ public final class CommandRunner {
     private static void runCommand(Job job, String command) {
         boolean success;
         try {
-            ServerCommandSource source = job.server.getCommandSource().withSilent();
-            success = job.server.getCommandManager().getDispatcher().execute(command, source) > 0;
+            CommandSourceStack source = job.server.createCommandSourceStack().withSuppressedOutput();
+            success = job.server.getCommands().getDispatcher().execute(command, source) > 0;
         } catch (Exception ignored) {
             success = false;
         }
-        Text marker = Text.literal(success ? "✓ " : "✕ ").formatted(success ? Formatting.GREEN : Formatting.RED);
-        announce(job.server, Text.literal("[Actions] ").formatted(Formatting.DARK_GRAY)
-            .append(marker).append(Text.literal("/" + command).formatted(Formatting.DARK_GRAY)));
+        Component marker = Component.literal(success ? "✓ " : "✕ ").withStyle(success ? ChatFormatting.GREEN : ChatFormatting.RED);
+        announce(job.server, Component.literal("[Actions] ").withStyle(ChatFormatting.DARK_GRAY)
+            .append(marker).append(Component.literal("/" + command).withStyle(ChatFormatting.DARK_GRAY)));
         JOBS.addLast(job);
     }
     private static void finish(Job job, boolean success) {
         RUNNING.remove(job.key);
-        announce(job.server, Text.literal("[Actions] ").formatted(Formatting.DARK_GRAY)
-            .append(Text.literal(success ? "Acción terminada." : "Acción cancelada.").formatted(success ? Formatting.GREEN : Formatting.RED)));
+        announce(job.server, Component.literal("[Actions] ").withStyle(ChatFormatting.DARK_GRAY)
+            .append(Component.literal(success ? "Acción terminada." : "Acción cancelada.").withStyle(success ? ChatFormatting.GREEN : ChatFormatting.RED)));
     }
-    private static void announce(MinecraftServer server, Text message) {
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) player.sendMessage(message, false);
+    private static void announce(MinecraftServer server, Component message) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) player.sendSystemMessage(message);
     }
     private static final class Job {
-        final MinecraftServer server; final ServerPlayerEntity requester; final String key; final CommandPack pack; int index, waitTicks;
-        Job(MinecraftServer server, ServerPlayerEntity requester, String key, CommandPack pack) { this.server=server; this.requester=requester; this.key=key; this.pack=pack; }
+        final MinecraftServer server; final ServerPlayer requester; final String key; final CommandPack pack; int index, waitTicks;
+        Job(MinecraftServer server, ServerPlayer requester, String key, CommandPack pack) { this.server=server; this.requester=requester; this.key=key; this.pack=pack; }
     }
 }

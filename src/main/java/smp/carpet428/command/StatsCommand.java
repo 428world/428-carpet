@@ -16,19 +16,18 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import net.minecraft.command.CommandSource;
-import net.minecraft.registry.Registries;
-import net.minecraft.scoreboard.Scoreboard;
-import net.minecraft.scoreboard.ScoreboardCriterion;
-import net.minecraft.scoreboard.ScoreboardDisplaySlot;
-import net.minecraft.scoreboard.ScoreboardEntry;
-import net.minecraft.scoreboard.ScoreboardObjective;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.stat.Stat;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.scores.DisplaySlot;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.PlayerScoreEntry;
+import net.minecraft.world.scores.Scoreboard;
+import net.minecraft.world.scores.criteria.ObjectiveCriteria;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.network.StatsNetworking;
@@ -38,8 +37,8 @@ import smp.carpet428.stats.PlayerRegistryStore.EntryType;
 import smp.carpet428.stats.ScoreboardConfigStore;
 import smp.carpet428.stats.ScoreboardConfigStore.ObjectiveConfig;
 
-import static net.minecraft.server.command.CommandManager.argument;
-import static net.minecraft.server.command.CommandManager.literal;
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
 
 public final class StatsCommand {
     private static final Gson GSON = new Gson();
@@ -50,12 +49,12 @@ public final class StatsCommand {
     private StatsCommand() {
     }
 
-    public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
-        LiteralArgumentBuilder<ServerCommandSource> scoreboardNode = literal("scoreboard")
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        LiteralArgumentBuilder<CommandSourceStack> scoreboardNode = literal("scoreboard")
             .then(literal("hide").executes(context -> {
                 MinecraftServer server = context.getSource().getServer();
-                server.getScoreboard().setObjectiveSlot(ScoreboardDisplaySlot.SIDEBAR, null);
-                context.getSource().sendFeedback(() -> Text.literal("Scoreboard del sidebar ocultada."), false);
+                server.getScoreboard().setDisplayObjective(DisplaySlot.SIDEBAR, null);
+                context.getSource().sendSuccess(() -> Component.literal("Scoreboard del sidebar ocultada."), false);
                 return 1;
             }));
 
@@ -70,8 +69,8 @@ public final class StatsCommand {
                     ))));
         }
 
-        LiteralArgumentBuilder<ServerCommandSource> apiNode = literal("api")
-            .requires(source -> source.hasPermissionLevel(2))
+        LiteralArgumentBuilder<CommandSourceStack> apiNode = literal("api")
+            .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
             .then(literal("list")
                 .executes(ctx -> executeApiList(ctx.getSource(), false))
                 .then(argument("include_ae", BoolArgumentType.bool())
@@ -92,7 +91,7 @@ public final class StatsCommand {
                                 IntegerArgumentType.getInteger(ctx, "page"),
                                 IntegerArgumentType.getInteger(ctx, "page_size")))))));
 
-        LiteralArgumentBuilder<ServerCommandSource> apiStatNode = literal("stat");
+        LiteralArgumentBuilder<CommandSourceStack> apiStatNode = literal("stat");
         for (String cat : STAT_CATEGORIES) {
             apiStatNode.then(literal(cat)
                 .then(argument("stat", StringArgumentType.word())
@@ -117,14 +116,14 @@ public final class StatsCommand {
         dispatcher.register(literal("stats")
             .requires(source -> Carpet428Settings.commandStats)
             .executes(context -> {
-                if (!context.getSource().hasPermissionLevel(2)) {
-                    context.getSource().sendError(Text.literal("Solo administradores pueden abrir el panel /stats. Usa /stats scoreboard <categoría> <stat>."));
+                if (!context.getSource().permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) {
+                    context.getSource().sendFailure(Component.literal("Solo administradores pueden abrir el panel /stats. Usa /stats scoreboard <categoría> <stat>."));
                     return 0;
                 }
-                if (context.getSource().getEntity() instanceof ServerPlayerEntity player) {
+                if (context.getSource().getEntity() instanceof ServerPlayer player) {
                     StatsNetworking.sendSnapshot(player, true);
                 } else {
-                    context.getSource().sendFeedback(() -> Text.literal("Este comando abre la interfaz solo para jugadores."), false);
+                    context.getSource().sendSuccess(() -> Component.literal("Este comando abre la interfaz solo para jugadores."), false);
                 }
                 return 1;
             })
@@ -134,39 +133,39 @@ public final class StatsCommand {
 
     private static CompletableFuture<Suggestions> suggestStats(String cat, SuggestionsBuilder builder) {
         return switch (cat) {
-            case "mined" -> CommandSource.suggestMatching(Registries.BLOCK.getIds().stream().map(Identifier::getPath), builder);
+            case "mined" -> SharedSuggestionProvider.suggest(BuiltInRegistries.BLOCK.keySet().stream().map(Identifier::getPath), builder);
             case "used", "crafted", "broken", "picked_up", "dropped" ->
-                CommandSource.suggestMatching(Registries.ITEM.getIds().stream().map(Identifier::getPath), builder);
+                SharedSuggestionProvider.suggest(BuiltInRegistries.ITEM.keySet().stream().map(Identifier::getPath), builder);
             case "killed", "killed_by" ->
-                CommandSource.suggestMatching(Registries.ENTITY_TYPE.getIds().stream().map(Identifier::getPath), builder);
+                SharedSuggestionProvider.suggest(BuiltInRegistries.ENTITY_TYPE.keySet().stream().map(Identifier::getPath), builder);
             case "custom" ->
-                CommandSource.suggestMatching(Registries.CUSTOM_STAT.stream().map(Identifier::getPath), builder);
+                SharedSuggestionProvider.suggest(BuiltInRegistries.CUSTOM_STAT.stream().map(Identifier::getPath), builder);
             default -> builder.buildFuture();
         };
     }
 
-    private static int executeQuickScoreboard(ServerCommandSource source, String cat, String rawStat) {
+    private static int executeQuickScoreboard(CommandSourceStack source, String cat, String rawStat) {
         try {
             String statPath = rawStat == null ? "" : rawStat.trim().toLowerCase(Locale.ROOT);
             if (statPath.startsWith("minecraft:")) {
                 statPath = statPath.substring("minecraft:".length());
             }
             if (statPath.isEmpty() || statPath.contains(" ")) {
-                source.sendError(Text.literal("Stat inválida."));
+                source.sendFailure(Component.literal("Stat inválida."));
                 return 0;
             }
             String criterionRaw = "minecraft." + cat + ":minecraft." + statPath;
-            ScoreboardCriterion criterion = ScoreboardCriterion.getOrCreateStatCriterion(criterionRaw).orElse(null);
+            ObjectiveCriteria criterion = ObjectiveCriteria.byName(criterionRaw).orElse(null);
             if (criterion == null) {
-                source.sendError(Text.literal("Stat inválida: " + criterionRaw));
+                source.sendFailure(Component.literal("Stat inválida: " + criterionRaw));
                 return 0;
             }
 
             MinecraftServer server = source.getServer();
             Scoreboard sb = server.getScoreboard();
             String objName = "ae-" + cat + "." + statPath;
-            ScoreboardObjective existing = null;
-            for (ScoreboardObjective obj : sb.getObjectives()) {
+            Objective existing = null;
+            for (Objective obj : sb.getObjectives()) {
                 if (obj.getName().equals(objName)) {
                     existing = obj;
                     break;
@@ -175,12 +174,12 @@ public final class StatsCommand {
 
             String displayTitle = formatStatTitle(cat, statPath);
             boolean createdNew = false;
-            ScoreboardObjective target = existing;
+            Objective target = existing;
             if (target == null) {
                 target = sb.addObjective(
                     objName,
                     criterion,
-                    Text.literal(displayTitle),
+                    Component.literal(displayTitle),
                     criterion.getDefaultRenderType(),
                     false,
                     null
@@ -197,10 +196,10 @@ public final class StatsCommand {
 
             StatsNetworking.syncAeObjective(server, sb, target, criterionRaw);
 
-            sb.setObjectiveSlot(ScoreboardDisplaySlot.SIDEBAR, target);
+            sb.setDisplayObjective(DisplaySlot.SIDEBAR, target);
             String msg = (createdNew ? "Creada y mostrando en sidebar: " : "Mostrando en sidebar: ")
                 + displayTitle + " (" + objName + ")";
-            source.sendFeedback(() -> Text.literal(msg), false);
+            source.sendSuccess(() -> Component.literal(msg), false);
             return 1;
         } catch (Throwable t) {
             Carpet428.LOGGER.error("Error in /stats scoreboard {} {}", cat, rawStat, t);
@@ -213,7 +212,7 @@ public final class StatsCommand {
                 }
             }
             String where = site != null ? (site.getClassName() + ":" + site.getLineNumber()) : "unknown";
-            source.sendError(Text.literal("Error en /stats scoreboard: " + t.getClass().getSimpleName() + " en " + where));
+            source.sendFailure(Component.literal("Error en /stats scoreboard: " + t.getClass().getSimpleName() + " en " + where));
             return 0;
         }
     }
@@ -235,11 +234,11 @@ public final class StatsCommand {
         return out.toString();
     }
 
-    private static int executeApiList(ServerCommandSource source, boolean includeAe) {
+    private static int executeApiList(CommandSourceStack source, boolean includeAe) {
         MinecraftServer server = source.getServer();
         Scoreboard sb = server.getScoreboard();
         List<ApiObjectiveSummary> items = new ArrayList<>();
-        for (ScoreboardObjective obj : sb.getObjectives()) {
+        for (Objective obj : sb.getObjectives()) {
             boolean isAe = obj.getName().toLowerCase(Locale.ROOT).startsWith("ae-");
             if (!includeAe && isAe) {
                 continue;
@@ -250,9 +249,9 @@ public final class StatsCommand {
             s.displayName = obj.getDisplayName() != null ? obj.getDisplayName().getString() : obj.getName();
             s.criterion = (cfg.tracker != null && !cfg.tracker.isEmpty())
                 ? cfg.tracker
-                : (obj.getCriterion() != null ? obj.getCriterion().getName() : "dummy");
+                : (obj.getCriteria() != null ? obj.getCriteria().getName() : "dummy");
             s.totalEnabled = cfg.totalEnabled;
-            s.entryCount = sb.getScoreboardEntries(obj).size();
+            s.entryCount = sb.listPlayerScores(obj).size();
             s.isAe = isAe;
             items.add(s);
         }
@@ -260,15 +259,15 @@ public final class StatsCommand {
         ApiListResponse resp = new ApiListResponse();
         resp.ok = true;
         resp.scoreboards = items;
-        source.sendFeedback(() -> Text.literal(GSON.toJson(resp)), false);
+        source.sendSuccess(() -> Component.literal(GSON.toJson(resp)), false);
         return 1;
     }
 
-    private static int executeApiGet(ServerCommandSource source, String objectiveName, int page, int pageSize) {
+    private static int executeApiGet(CommandSourceStack source, String objectiveName, int page, int pageSize) {
         MinecraftServer server = source.getServer();
         Scoreboard sb = server.getScoreboard();
-        ScoreboardObjective target = null;
-        for (ScoreboardObjective obj : sb.getObjectives()) {
+        Objective target = null;
+        for (Objective obj : sb.getObjectives()) {
             if (obj.getName().equals(objectiveName)) {
                 target = obj;
                 break;
@@ -278,13 +277,13 @@ public final class StatsCommand {
             ApiErrorResponse err = new ApiErrorResponse();
             err.ok = false;
             err.error = "Scoreboard no encontrada: " + objectiveName;
-            source.sendFeedback(() -> Text.literal(GSON.toJson(err)), false);
+            source.sendSuccess(() -> Component.literal(GSON.toJson(err)), false);
             return 0;
         }
         return sendApiScoreboardPage(source, server, sb, target, page, pageSize);
     }
 
-    private static int executeApiStat(ServerCommandSource source, String cat, String rawStat, int page, int pageSize) {
+    private static int executeApiStat(CommandSourceStack source, String cat, String rawStat, int page, int pageSize) {
         String statPath = rawStat == null ? "" : rawStat.trim().toLowerCase(Locale.ROOT);
         if (statPath.startsWith("minecraft:")) {
             statPath = statPath.substring("minecraft:".length());
@@ -293,24 +292,24 @@ public final class StatsCommand {
             ApiErrorResponse err = new ApiErrorResponse();
             err.ok = false;
             err.error = "Stat inválida.";
-            source.sendFeedback(() -> Text.literal(GSON.toJson(err)), false);
+            source.sendSuccess(() -> Component.literal(GSON.toJson(err)), false);
             return 0;
         }
         String criterionRaw = "minecraft." + cat + ":minecraft." + statPath;
-        ScoreboardCriterion criterion = ScoreboardCriterion.getOrCreateStatCriterion(criterionRaw).orElse(null);
+        ObjectiveCriteria criterion = ObjectiveCriteria.byName(criterionRaw).orElse(null);
         if (criterion == null) {
             ApiErrorResponse err = new ApiErrorResponse();
             err.ok = false;
             err.error = "Stat inválida: " + criterionRaw;
-            source.sendFeedback(() -> Text.literal(GSON.toJson(err)), false);
+            source.sendSuccess(() -> Component.literal(GSON.toJson(err)), false);
             return 0;
         }
 
         MinecraftServer server = source.getServer();
         Scoreboard sb = server.getScoreboard();
         String objName = "ae-" + cat + "." + statPath;
-        ScoreboardObjective target = null;
-        for (ScoreboardObjective obj : sb.getObjectives()) {
+        Objective target = null;
+        for (Objective obj : sb.getObjectives()) {
             if (obj.getName().equals(objName)) {
                 target = obj;
                 break;
@@ -321,7 +320,7 @@ public final class StatsCommand {
             target = sb.addObjective(
                 objName,
                 criterion,
-                Text.literal(displayTitle),
+                Component.literal(displayTitle),
                 criterion.getDefaultRenderType(),
                 false,
                 null
@@ -339,10 +338,10 @@ public final class StatsCommand {
     }
 
     private static int sendApiScoreboardPage(
-        ServerCommandSource source,
+        CommandSourceStack source,
         MinecraftServer server,
         Scoreboard sb,
-        ScoreboardObjective target,
+        Objective target,
         int reqPage,
         int reqPageSize
     ) {
@@ -357,7 +356,7 @@ public final class StatsCommand {
 
         List<ApiScoreEntry> filtered = new ArrayList<>();
         long totalSum = 0L;
-        for (ScoreboardEntry e : sb.getScoreboardEntries(target)) {
+        for (PlayerScoreEntry e : sb.listPlayerScores(target)) {
             EnumSet<EntryType> types = typesByName.get(e.owner().toLowerCase(Locale.ROOT));
             boolean include;
             if (types == null || types.isEmpty()) {
@@ -400,14 +399,14 @@ public final class StatsCommand {
         resp.displayName = target.getDisplayName() != null ? target.getDisplayName().getString() : target.getName();
         resp.criterion = (cfg.tracker != null && !cfg.tracker.isEmpty())
             ? cfg.tracker
-            : (target.getCriterion() != null ? target.getCriterion().getName() : "dummy");
+            : (target.getCriteria() != null ? target.getCriteria().getName() : "dummy");
         resp.totalEnabled = cfg.totalEnabled;
         resp.total = totalSum;
         resp.totalEntries = filtered.size();
         resp.page = page;
         resp.maxPage = maxPage;
         resp.entries = pageItems;
-        source.sendFeedback(() -> Text.literal(GSON.toJson(resp)), false);
+        source.sendSuccess(() -> Component.literal(GSON.toJson(resp)), false);
         return 1;
     }
 

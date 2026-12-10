@@ -8,8 +8,8 @@ Guía interna de 428 Carpet: cómo se organizan las ramas, las versiones y las r
 
 | Rama | Para qué | Reglas |
 | --- | --- | --- |
-| `1.21.6` | Rama principal y por defecto. Lo que está aquí es lo publicable para Minecraft 1.21.6. | Protegida: solo entra por PR aprobada por un codeowner, no se puede borrar ni hacer push forzado. El admin puede saltarse la regla. |
-| `26.3`, `26.4`… | Una rama por versión de Minecraft. | De momento `26.3` es una rama vacía sin historial. Hay que recrearla desde `1.21.6` antes de empezar el port (ver abajo). |
+| `1.21.6` | Rama de Minecraft 1.21.6. Desde el 10/12/2026 solo recibe arreglos importantes. | Protegida: solo entra por PR aprobada por un codeowner, no se puede borrar ni hacer push forzado. El admin puede saltarse la regla. |
+| `26.3`, `26.4`… | Una rama por versión de Minecraft. `26.3` es la rama principal y por defecto desde el 10/12/2026. | `26.3` tiene el port hecho desde `1.21.6` (con el rediseño). |
 | `feature/…`, `fix/…` | Ramas de trabajo para una función o un arreglo. Ahora mismo: `feature/rediseño`. | Salen de la rama de versión en la que se trabaja y vuelven con una PR. Se borran al fusionar. |
 
 ### Flujo de un cambio
@@ -38,15 +38,36 @@ feature/… ──PR──▶ 1.21.6 ──merge──▶ 26.3 ──merge──
 
 ### Empezar el port a una versión nueva
 
-La rama `26.3` actual no comparte historial con `1.21.6`, así que Git no puede fusionarlas. Cuando toque portar:
+La rama de la versión nueva sale de la anterior: `git switch -c 26.4 26.3`. Después, en esa rama: cambiar `minecraft_version`, `loader_version`, `loom_version`, `fabric_api_version` y `carpet_core_version` en `gradle.properties`, arreglar lo que no compile y subirla.
 
-```powershell
-git push origin --delete 26.3
-git branch -D 26.3
-git switch -c 26.3 origin/1.21.6
-```
+La `26.3` remota era una rama vacía sin historial. La local se creó desde `1.21.6` y sustituye a la remota al subirla (`git push --force origin 26.3`).
 
-Después, en esa rama: cambiar `minecraft_version`, `yarn_mappings`, `loader_version` y `fabric_version` en `gradle.properties`, arreglar lo que no compile y subirla.
+### Port a 26.3: qué cambió
+
+| Pieza | 1.21.6 | 26.3 |
+| --- | --- | --- |
+| Nombres | Yarn (`yarn_mappings`) | Mojang. El juego ya no está ofuscado, así que no hay mappings. |
+| Java | 21 | 25 |
+| Gradle | 8.x | 9.9.3 |
+| Loom | `fabric-loom` con remapeo | `net.fabricmc.fabric-loom` 1.19.7, sin remapeo (`implementation`, no `modImplementation`) |
+| Mixins | `compatibilityLevel` JAVA_21 | JAVA_25 |
+
+Cambios de API que más código tocaron:
+
+- **Pantallas.** `render`/`renderBackground` pasan a `extractRenderState`/`extractBackground` con `GuiGraphicsExtractor`. La pantalla abierta vive en `minecraft.gui` (`gui.screen()`, `gui.setScreen(…)`), no en `Minecraft`. Por eso los mixins de pantalla están en `GuiScreenMixin` (sobre `Gui`) y `MinecraftClientMixin` solo vigila `resizeGui`.
+- **Entrada.** `keyPressed`/`mouseClicked` reciben `KeyEvent` y `MouseButtonEvent`. `KeyMapping.matches(KeyEvent)`. `KeyboardHandler.keyPress(long, int, KeyEvent)` y `MouseHandler.onButton(long, MouseButtonInfo, int)`. La ventana es `getWindow().handle()`.
+- **HUD.** El mixin del HUD va sobre `Hud.extractRenderState`, no sobre `Gui.render`.
+- **Perímetros en 3D.** El render con `RenderType` y pipeline propios ya no existe. `PerimeterGuide` usa los gizmos de vanilla (`Gizmos.cuboid(…).setAlwaysOnTop()`), emitidos en cada tick del cliente.
+- **Diálogos de archivo.** El juego trae LWJGL 3.4 con SDL3 y sin tinyfd. `GuideFiles` usa `SDLDialog` y `SDLMisc.SDL_OpenURL`.
+- **Perfiles.** `GameProfileCache` desaparece: se usa `server.services().nameToIdCache()`, que devuelve `NameAndId`. Las skins salen de `SkinManager.get(perfil)`.
+- **Objetos.** Contenido de shulkers y bundles llega como `ItemStackTemplate`: `.create()` da el `ItemStack`.
+- **Botones del ratón.** 26.3 los renumera (izquierdo 1, central 2, derecho 3; antes 0, 1, 2). Las pantallas no comparan números sueltos: usan `MouseButtons428`.
+- **Teclas.** También cambian los códigos de tecla (ahora son scancodes de SDL: Enter 40, Esc 41, Tab 43; antes 257, 256, 258). Nunca se comparan números sueltos: se usa `InputConstants.KEY_*`. Por esto Enter no guardaba las reglas de texto de Carpet.
+- **Cachés estáticas del servidor.** En un solo jugador el servidor se para y arranca al cambiar de mundo sin cerrar el juego, pero lo `static` sigue vivo. La caché del mapa (`ExplorationMapService`) se vacía en `SERVER_STOPPED`; si no, el mapa de un mundo enseñaba trozos del anterior.
+- **Mundos guardados.** Las regiones de cada dimensión están en `dimensions/<namespace>/<dimensión>/region` (antes `region`, `DIM-1/region`, `DIM1/region`). `ExplorationMapService.regionDir` prueba la nueva y cae a la antigua.
+- **Paleta de chunks.** En `block_states` cada entrada de la paleta es un string (`"minecraft:dirt"`), ya no un compound `{Name:…}`. `ExplorationMapService.paletteName` lee las dos. Leerlo mal pintaba el mapa de gris (todo «piedra»); la caché del mapa lleva versión (`CACHE_FORMAT`) para que esas teselas se vuelvan a generar.
+- **Cofres del buscador.** Antes se invocaban `block_display` con un comando. Ahora el servidor manda `FinderMarksPayload` y el cliente (`ChestGuide`) dibuja cajas con gizmos, como los perímetros, y una ruta de partículas que esquiva bloques (`ParticlePath`, A* por el aire). Sin el mod en el cliente sigue la ruta recta de partículas.
+- **Varios.** `EditBox` ya no tiene `setFilter` (lo pone `UiTextField`). `ChatFormatting.getByName` → `TextColor.parseColor`. La clase del enderman es `Enderman` (antes `EnderMan`). `PhantomSpawner.tick(ServerLevel, boolean)`. `ServerPlayer.getServer()` → `player.level().getServer()`.
 
 ### Quién aprueba las PRs
 
@@ -58,8 +79,12 @@ Hay que ampliar la protección a las ramas de versión nuevas. Ahora el ruleset 
 
 ### Cuando la versión nueva pase a ser la principal
 
-- Cambiar la rama por defecto del repo a la nueva.
-- Dejar `1.21.6` solo para arreglos importantes.
+Con `26.3` probada en el juego:
+
+1. ✔ Subir la rama: `git push --force origin 26.3` (sustituye a la vacía). Hecho el 10/12/2026.
+2. ✔ Cambiar la rama por defecto del repo a `26.3`. Hecho el 10/12/2026.
+3. Ampliar el ruleset para que cubra `26.*`.
+4. Dejar `1.21.6` solo para arreglos importantes.
 
 Si algún día se mantienen más de 3 versiones a la vez, valorar **Stonecutter**. Es un plugin de Gradle que permite tener una sola rama con condiciones por versión.
 
@@ -70,11 +95,11 @@ Si algún día se mantienen más de 3 versiones a la vez, valorar **Stonecutter*
 | Dato | Dónde | Ejemplo |
 | --- | --- | --- |
 | Versión del mod | `mod_version` en `gradle.properties` | `0.1.0-alpha` |
-| Versión de Minecraft | `minecraft_version` en `gradle.properties` | `1.21.6` |
+| Versión de Minecraft | `minecraft_version` en `gradle.properties` | `26.3` |
 | Etiqueta de la release | Tag de Git en el commit publicado | `v0.2.0+1.21.6` |
 
 - La versión del mod sigue `MAYOR.MENOR.PARCHE`. Cuando dos ramas llevan las mismas funciones, comparten el número del mod y solo cambia lo que va tras el `+`: `v0.2.0+1.21.6` y `v0.2.0+26.3`.
-- Ahora el jar se llama `carpet428-0.1.0-alpha.jar`. Conviene que el nombre incluya también la versión de Minecraft para no confundir los archivos de cada rama.
+- `build.gradle` añade la versión de Minecraft a la del mod, como hace fabric-api: el jar sale como `carpet428-0.1.0-alpha+26.3.jar` y Modrinth muestra `0.1.0-alpha+26.3`. En `gradle.properties` solo se cambia `mod_version`.
 - En Modrinth es un solo proyecto con un archivo por cada versión de juego.
 
 ### Sacar una release
@@ -96,8 +121,11 @@ Si algún día se mantienen más de 3 versiones a la vez, valorar **Stonecutter*
 ./gradlew build --no-daemon -q
 ```
 
-- El jar sale en `build/libs/carpet428-<versión>.jar`. El `-sources.jar` no se instala.
-- Para probar, copiarlo a la carpeta `mods` del perfil «Fabric 1.21.6» de Modrinth y abrir el mundo «Testing 428Carpet».
+- El jar sale en `build/libs/carpet428-<versión>+<minecraft>.jar`. El `-sources.jar` no se instala.
+- Hace falta Java 25. Gradle descarga el JDK solo si no lo encuentra.
+- Para probar, copiarlo a la carpeta `mods` del perfil «428 - 26.3» de Modrinth (mundo «Testing»). El perfil lleva fabric-carpet 26.3+v260915 y carpet-tis-addition 1.85.0, además de Litematica, MaLiLib, MiniHUD, Tweakeroo, Sodium e Iris.
+- Tests unitarios: `./gradlew test` (JUnit 5 con `fabric-loader-junit`, así que se pueden usar clases de Minecraft como `BlockPos` o `ListTag`). Cubren lo que más se rompe al cambiar de versión: botones del ratón, carpetas de regiones, paleta de chunks, payloads de red y la ruta de partículas. Al portar a otra versión, que pasen antes de probar en el juego.
+- Para probar la rama `1.21.6` hace falta otro perfil de 1.21.6.
 - `.github/workflows/build.yml` compila con Java 25 en cada push y en cada PR.
 
 ---

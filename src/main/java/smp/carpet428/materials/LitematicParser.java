@@ -20,34 +20,34 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import net.minecraft.block.BedBlock;
-import net.minecraft.block.Block;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.CandleBlock;
-import net.minecraft.block.DoorBlock;
-import net.minecraft.block.FluidBlock;
-import net.minecraft.block.MultifaceBlock;
-import net.minecraft.block.SeaPickleBlock;
-import net.minecraft.block.Segmented;
-import net.minecraft.block.SlabBlock;
-import net.minecraft.block.SnowBlock;
-import net.minecraft.block.TallPlantBlock;
-import net.minecraft.block.TurtleEggBlock;
-import net.minecraft.item.Item;
-import net.minecraft.item.Items;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.nbt.NbtSizeTracker;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.world.World;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CandleBlock;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.SeaPickleBlock;
+import net.minecraft.world.level.block.SegmentableBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.TurtleEggBlock;
 import smp.carpet428.Carpet428;
 
 /**
@@ -89,11 +89,11 @@ public final class LitematicParser {
 	 */
 	public static RawSchematic parseRaw(byte[] bytes) throws IOException {
 		String hash = computeHash(bytes);
-		NbtCompound root;
+		CompoundTag root;
 		try (ByteArrayInputStream in = new ByteArrayInputStream(bytes)) {
-			root = NbtIo.readCompressed(in, NbtSizeTracker.ofUnlimitedBytes());
+			root = NbtIo.readCompressed(in, NbtAccounter.unlimitedHeap());
 		}
-		NbtCompound regionsNbt = root.getCompoundOrEmpty("Regions");
+		CompoundTag regionsNbt = root.getCompoundOrEmpty("Regions");
 		if (regionsNbt.isEmpty()) {
 			throw new IOException("El archivo .litematic no contiene subregiones.");
 		}
@@ -101,14 +101,14 @@ public final class LitematicParser {
 		List<RawSubregion> subregions = new ArrayList<>();
 		int grandNonAir = 0;
 
-		for (String regionName : regionsNbt.getKeys()) {
-			NbtCompound rData = regionsNbt.getCompoundOrEmpty(regionName);
-			NbtCompound sizeNbt = rData.getCompoundOrEmpty("Size");
-			NbtCompound posNbt = rData.getCompoundOrEmpty("Position");
+		for (String regionName : regionsNbt.keySet()) {
+			CompoundTag rData = regionsNbt.getCompoundOrEmpty(regionName);
+			CompoundTag sizeNbt = rData.getCompoundOrEmpty("Size");
+			CompoundTag posNbt = rData.getCompoundOrEmpty("Position");
 
-			int sx = sizeNbt.getInt("x", 0);
-			int sy = sizeNbt.getInt("y", 0);
-			int sz = sizeNbt.getInt("z", 0);
+			int sx = sizeNbt.getIntOr("x", 0);
+			int sy = sizeNbt.getIntOr("y", 0);
+			int sz = sizeNbt.getIntOr("z", 0);
 			int dx = Math.abs(sx);
 			int dy = Math.abs(sy);
 			int dz = Math.abs(sz);
@@ -120,18 +120,18 @@ public final class LitematicParser {
 			}
 			int vol = (int) volLong;
 
-			int px = posNbt.getInt("x", 0);
-			int py = posNbt.getInt("y", 0);
-			int pz = posNbt.getInt("z", 0);
+			int px = posNbt.getIntOr("x", 0);
+			int py = posNbt.getIntOr("y", 0);
+			int pz = posNbt.getIntOr("z", 0);
 
-			NbtList paletteNbt = rData.getListOrEmpty("BlockStatePalette");
+			ListTag paletteNbt = rData.getListOrEmpty("BlockStatePalette");
 			if (paletteNbt.isEmpty()) continue;
 
 			RawPaletteEntry[] palette = new RawPaletteEntry[paletteNbt.size()];
 			for (int i = 0; i < paletteNbt.size(); i++) {
-				NbtCompound entry = paletteNbt.getCompoundOrEmpty(i);
-				String blockId = entry.getString("Name", "minecraft:air");
-				NbtCompound props = entry.getCompoundOrEmpty("Properties");
+				CompoundTag entry = paletteNbt.getCompoundOrEmpty(i);
+				String blockId = entry.getStringOr("Name", "minecraft:air");
+				CompoundTag props = entry.getCompoundOrEmpty("Properties");
 				palette[i] = parseRawPaletteEntry(blockId, props);
 			}
 
@@ -311,14 +311,14 @@ public final class LitematicParser {
 		if (dimId == null) {
 			return new CompiledProject(list, null);
 		}
-		RegistryKey<World> dimKey = RegistryKey.of(RegistryKeys.WORLD, dimId);
+		ResourceKey<Level> dimKey = ResourceKey.create(Registries.DIMENSION, dimId);
 
 		// Deduplicate project-wide compact palette
 		Map<PaletteDedupKey, Short> paletteDedup = new HashMap<>();
 		List<ProjectRuntime.PaletteEntry> compactPalette = new ArrayList<>();
 
-		BlockMirror rootMirror = parseMirror(list.placement.mirror);
-		BlockRotation rootRot = parseRotation(list.placement.rotation);
+		Mirror rootMirror = parseMirror(list.placement.mirror);
+		Rotation rootRot = parseRotation(list.placement.rotation);
 		int rootX = list.placement.x;
 		int rootY = list.placement.y;
 		int rootZ = list.placement.z;
@@ -350,9 +350,9 @@ public final class LitematicParser {
 			int subPosX = ov != null ? ov.x : sub.posX;
 			int subPosY = ov != null ? ov.y : sub.posY;
 			int subPosZ = ov != null ? ov.z : sub.posZ;
-			BlockMirror subMirror = ov != null ? parseMirror(ov.mirror) : BlockMirror.NONE;
-			BlockRotation subRot = ov != null ? parseRotation(ov.rotation) : BlockRotation.NONE;
-			boolean hasSubTransform = subMirror != BlockMirror.NONE || subRot != BlockRotation.NONE;
+			Mirror subMirror = ov != null ? parseMirror(ov.mirror) : Mirror.NONE;
+			Rotation subRot = ov != null ? parseRotation(ov.rotation) : Rotation.NONE;
+			boolean hasSubTransform = subMirror != Mirror.NONE || subRot != Rotation.NONE;
 
 			int[] lxArr = sub.lx;
 			int[] lyArr = sub.ly;
@@ -369,8 +369,8 @@ public final class LitematicParser {
 				int slx = lx;
 				int slz = lz;
 				if (hasSubTransform) {
-					int mx = (subMirror == BlockMirror.FRONT_BACK) ? -lx : lx;
-					int mz = (subMirror == BlockMirror.LEFT_RIGHT) ? -lz : lz;
+					int mx = (subMirror == Mirror.FRONT_BACK) ? -lx : lx;
+					int mz = (subMirror == Mirror.LEFT_RIGHT) ? -lz : lz;
 					switch (subRot) {
 						case CLOCKWISE_90 -> { slx = -mz; slz = mx; }
 						case CLOCKWISE_180 -> { slx = -mx; slz = -mz; }
@@ -383,8 +383,8 @@ public final class LitematicParser {
 				int ry = subPosY + ly;
 				int rz = subPosZ + slz;
 
-				int mx = (rootMirror == BlockMirror.FRONT_BACK) ? -rx : rx;
-				int mz = (rootMirror == BlockMirror.LEFT_RIGHT) ? -rz : rz;
+				int mx = (rootMirror == Mirror.FRONT_BACK) ? -rx : rx;
+				int mz = (rootMirror == Mirror.LEFT_RIGHT) ? -rz : rz;
 				int tx;
 				int tz;
 				switch (rootRot) {
@@ -399,7 +399,7 @@ public final class LitematicParser {
 				int wz = rootZ + tz;
 				if (wy < -2048 || wy > 2047) continue;
 
-				long cKey = ChunkPos.toLong(wx >> 4, wz >> 4);
+				long cKey = ChunkPos.pack(wx >> 4, wz >> 4);
 				ChunkBuilder cb = chunkBuilders.get(cKey);
 				if (cb == null) {
 					cb = new ChunkBuilder(multiSub);
@@ -434,30 +434,30 @@ public final class LitematicParser {
 		return new CompiledProject(list, runtime);
 	}
 
-	private static RawPaletteEntry parseRawPaletteEntry(String blockId, NbtCompound props) {
+	private static RawPaletteEntry parseRawPaletteEntry(String blockId, CompoundTag props) {
 		if (SKIPPED_BLOCKS.contains(blockId)) {
 			return RawPaletteEntry.SKIPPED;
 		}
 		if ("minecraft:water".equals(blockId) || "minecraft:lava".equals(blockId)) {
-			String level = props.getString("level", "0");
+			String level = props.getStringOr("level", "0");
 			if (!"0".equals(level)) {
 				return RawPaletteEntry.SKIPPED;
 			}
 		}
-		String slabType = props.getString("type", "");
-		String half = props.getString("half", "");
-		String bedPart = props.getString("part", "");
-		int candles = parsePositiveInt(props.getString("candles", ""), 1);
-		int pickles = parsePositiveInt(props.getString("pickles", ""), 1);
-		int eggs = parsePositiveInt(props.getString("eggs", ""), 1);
-		int layers = parsePositiveInt(props.getString("layers", ""), 1);
-		int flowerAmt = parsePositiveInt(props.getString("flower_amount", ""), 0);
-		int segAmt = parsePositiveInt(props.getString("segment_amount", ""), 0);
+		String slabType = props.getStringOr("type", "");
+		String half = props.getStringOr("half", "");
+		String bedPart = props.getStringOr("part", "");
+		int candles = parsePositiveInt(props.getStringOr("candles", ""), 1);
+		int pickles = parsePositiveInt(props.getStringOr("pickles", ""), 1);
+		int eggs = parsePositiveInt(props.getStringOr("eggs", ""), 1);
+		int layers = parsePositiveInt(props.getStringOr("layers", ""), 1);
+		int flowerAmt = parsePositiveInt(props.getStringOr("flower_amount", ""), 0);
+		int segAmt = parsePositiveInt(props.getStringOr("segment_amount", ""), 0);
 		int segmentedCount = Math.max(1, Math.max(flowerAmt, segAmt));
 
 		int mf = 0;
 		for (String k : MULTIFACE_KEYS) {
-			if ("true".equals(props.getString(k, ""))) mf++;
+			if ("true".equals(props.getStringOr(k, ""))) mf++;
 		}
 		int multifaceCount = Math.max(1, mf);
 
@@ -481,7 +481,7 @@ public final class LitematicParser {
 			return new ResolvedPaletteEntry(Blocks.AIR, "", "", (byte) 0, ProjectRuntime.CHECK_BLOCK_ONLY, (byte) 0);
 		}
 		Identifier bid = Identifier.tryParse(raw.blockId);
-		Block block = bid != null ? Registries.BLOCK.get(bid) : Blocks.AIR;
+		Block block = bid != null ? BuiltInRegistries.BLOCK.getValue(bid) : Blocks.AIR;
 		String itemId = resolveItemId(raw.blockId, block);
 		String itemName = resolveItemName(itemId, raw.blockId);
 
@@ -489,13 +489,13 @@ public final class LitematicParser {
 		byte checkKind = ProjectRuntime.CHECK_BLOCK_ONLY;
 		byte checkParam = 0;
 
-		if (block instanceof FluidBlock) {
+		if (block instanceof LiquidBlock) {
 			weight = 0;
 			checkKind = ProjectRuntime.CHECK_FLUID_SOURCE;
 		} else if (block instanceof SlabBlock && "double".equals(raw.slabType)) {
 			weight = 2;
 			checkKind = ProjectRuntime.CHECK_DOUBLE_SLAB;
-		} else if ((block instanceof DoorBlock || block instanceof TallPlantBlock) && "upper".equals(raw.half)) {
+		} else if ((block instanceof DoorBlock || block instanceof DoublePlantBlock) && "upper".equals(raw.half)) {
 			weight = 0;
 		} else if (block instanceof BedBlock && "head".equals(raw.bedPart)) {
 			weight = 0;
@@ -511,11 +511,11 @@ public final class LitematicParser {
 			weight = (byte) Math.min(4, Math.max(1, raw.eggs));
 			checkKind = ProjectRuntime.CHECK_EGGS;
 			checkParam = weight;
-		} else if (block instanceof SnowBlock) {
+		} else if (block instanceof SnowLayerBlock) {
 			weight = (byte) Math.min(8, Math.max(1, raw.layers));
 			checkKind = ProjectRuntime.CHECK_SNOW_LAYERS;
 			checkParam = weight;
-		} else if (block instanceof Segmented) {
+		} else if (block instanceof SegmentableBlock) {
 			weight = (byte) Math.min(4, Math.max(1, raw.segmentedCount));
 			checkKind = ProjectRuntime.CHECK_SEGMENTED;
 			checkParam = weight;
@@ -587,7 +587,7 @@ public final class LitematicParser {
 		if (block != Blocks.AIR) {
 			Item item = block.asItem();
 			if (item != Items.AIR) {
-				return Registries.ITEM.getId(item).toString();
+				return BuiltInRegistries.ITEM.getKey(item).toString();
 			}
 		}
 		return "";
@@ -597,9 +597,9 @@ public final class LitematicParser {
 		if (!itemId.isEmpty()) {
 			Identifier id = Identifier.tryParse(itemId);
 			if (id != null) {
-				Item item = Registries.ITEM.get(id);
+				Item item = BuiltInRegistries.ITEM.getValue(id);
 				if (item != Items.AIR) {
-					return item.getName().getString();
+					return item.getName(item.getDefaultInstance()).getString();
 				}
 			}
 		}
@@ -615,11 +615,11 @@ public final class LitematicParser {
 	}
 
 	public static BlockPos transform(int rx, int ry, int rz, MaterialList.PlacementInfo placement) {
-		BlockMirror mirror = parseMirror(placement.mirror);
-		BlockRotation rotation = parseRotation(placement.rotation);
+		Mirror mirror = parseMirror(placement.mirror);
+		Rotation rotation = parseRotation(placement.rotation);
 
-		int mx = mirror == BlockMirror.FRONT_BACK ? -rx : rx;
-		int mz = mirror == BlockMirror.LEFT_RIGHT ? -rz : rz;
+		int mx = mirror == Mirror.FRONT_BACK ? -rx : rx;
+		int mz = mirror == Mirror.LEFT_RIGHT ? -rz : rz;
 
 		int tx;
 		int tz;
@@ -632,22 +632,22 @@ public final class LitematicParser {
 		return new BlockPos(placement.x + tx, placement.y + ry, placement.z + tz);
 	}
 
-	public static BlockRotation parseRotation(String s) {
-		if (s == null) return BlockRotation.NONE;
+	public static Rotation parseRotation(String s) {
+		if (s == null) return Rotation.NONE;
 		return switch (s) {
-			case "CLOCKWISE_90" -> BlockRotation.CLOCKWISE_90;
-			case "CLOCKWISE_180" -> BlockRotation.CLOCKWISE_180;
-			case "COUNTERCLOCKWISE_90" -> BlockRotation.COUNTERCLOCKWISE_90;
-			default -> BlockRotation.NONE;
+			case "CLOCKWISE_90" -> Rotation.CLOCKWISE_90;
+			case "CLOCKWISE_180" -> Rotation.CLOCKWISE_180;
+			case "COUNTERCLOCKWISE_90" -> Rotation.COUNTERCLOCKWISE_90;
+			default -> Rotation.NONE;
 		};
 	}
 
-	public static BlockMirror parseMirror(String s) {
-		if (s == null) return BlockMirror.NONE;
+	public static Mirror parseMirror(String s) {
+		if (s == null) return Mirror.NONE;
 		return switch (s) {
-			case "LEFT_RIGHT" -> BlockMirror.LEFT_RIGHT;
-			case "FRONT_BACK" -> BlockMirror.FRONT_BACK;
-			default -> BlockMirror.NONE;
+			case "LEFT_RIGHT" -> Mirror.LEFT_RIGHT;
+			case "FRONT_BACK" -> Mirror.FRONT_BACK;
+			default -> Mirror.NONE;
 		};
 	}
 

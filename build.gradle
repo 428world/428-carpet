@@ -1,9 +1,9 @@
 plugins {
-	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
 	id 'maven-publish'
 }
 
-version = project.mod_version
+version = "${project.mod_version}+${project.minecraft_version}"
 group = project.maven_group
 
 repositories {
@@ -23,15 +23,28 @@ repositories {
 dependencies {
 	// To change the versions see the gradle.properties file
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
-	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 
 	// Fabric API. This is technically optional, but you probably want it anyway.
-	modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
-	modImplementation "maven.modrinth:TQTTVgYE:NXZ9k9lc"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	implementation "maven.modrinth:carpet:yt9oDFOj"
 
 	// Syncmatica: solo para compilar el puente Syncmatica <-> Proyectos (dependencia opcional en runtime)
-	modCompileOnly files("libs/syncmatica-fabric-1.21.8-0.3.15.jar")
+	compileOnly files("libs/syncmatica-fabric-26.3-0.3.20.jar")
+
+	// Tests: arrancan Minecraft con Fabric (mixins aplicados) para detectar roturas al cambiar de versión
+	testImplementation "net.fabricmc:fabric-loader-junit:${project.loader_version}"
+	testImplementation platform("org.junit:junit-bom:5.10.0")
+	testImplementation "org.junit.jupiter:junit-jupiter-api"
+}
+
+test {
+	useJUnitPlatform()
+	testLogging {
+		events "failed", "skipped"
+		exceptionFormat "full"
+		showStandardStreams = false
+	}
 }
 
 processResources {
@@ -44,7 +57,8 @@ processResources {
 }
 
 tasks.withType(JavaCompile).configureEach {
-	it.options.release = 21
+	it.options.release = 25
+	it.options.compilerArgs += ['-Xmaxerrs', '5000']
 }
 
 java {
@@ -53,8 +67,7 @@ java {
 	// If you remove this line, sources will not be generated.
 	withSourcesJar()
 
-	sourceCompatibility = JavaVersion.VERSION_21
-	targetCompatibility = JavaVersion.VERSION_21
+	toolchain.languageVersion = JavaLanguageVersion.of(25)
 }
 
 jar {

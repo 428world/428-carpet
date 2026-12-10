@@ -6,28 +6,28 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import smp.carpet428.Carpet428;
 
-public record StatsDataPayload(String json, boolean openScreen, String statusMessage, boolean statusError) implements CustomPayload {
-    public static final Id<StatsDataPayload> ID = new Id<>(Carpet428.id("stats_data"));
+public record StatsDataPayload(String json, boolean openScreen, String statusMessage, boolean statusError) implements CustomPacketPayload {
+    public static final Type<StatsDataPayload> ID = new Type<>(Carpet428.id("stats_data"));
     private static final int MAX_COMPRESSED_BYTES = 8 * 1024 * 1024;
 
-    public static final PacketCodec<RegistryByteBuf, StatsDataPayload> CODEC = PacketCodec.of(
+    public static final StreamCodec<RegistryFriendlyByteBuf, StatsDataPayload> CODEC = StreamCodec.ofMember(
         (payload, buf) -> {
             byte[] compressed = gzipCompress(payload.json != null ? payload.json : "");
             buf.writeByteArray(compressed);
             buf.writeBoolean(payload.openScreen);
-            buf.writeString(payload.statusMessage != null ? payload.statusMessage : "", 32767);
+            buf.writeUtf(payload.statusMessage != null ? payload.statusMessage : "", 32767);
             buf.writeBoolean(payload.statusError);
         },
         buf -> {
             byte[] compressed = buf.readByteArray(MAX_COMPRESSED_BYTES);
             String json = gzipDecompress(compressed);
             boolean openScreen = buf.readBoolean();
-            String status = buf.readString(32767);
+            String status = buf.readUtf(32767);
             boolean error = buf.readBoolean();
             return new StatsDataPayload(json, openScreen, status, error);
         }
@@ -52,7 +52,7 @@ public record StatsDataPayload(String json, boolean openScreen, String statusMes
     }
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

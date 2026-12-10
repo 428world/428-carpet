@@ -6,11 +6,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.registry.Registries;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 
 public final class AreaScanner {
     private static final int MAX_BORDER_BLOCKS = 1_000_000;
@@ -22,7 +22,7 @@ public final class AreaScanner {
     public record ScanResult(boolean ok, String error, AreaRegion region) {
     }
 
-    public static ScanResult scanCustomContour(ServerWorld world, BlockPos seedPos) {
+    public static ScanResult scanCustomContour(ServerLevel world, BlockPos seedPos) {
         if (world == null || seedPos == null) {
             return new ScanResult(false, "Mundo o posición inválida.", null);
         }
@@ -31,7 +31,7 @@ public final class AreaScanner {
             return new ScanResult(false, "El bloque en (" + seedPos.getX() + ", " + seedPos.getY() + ", " + seedPos.getZ() + ") es aire.", null);
         }
         Block targetBlock = seedState.getBlock();
-        String blockId = Registries.BLOCK.getId(targetBlock).toString();
+        String blockId = BuiltInRegistries.BLOCK.getKey(targetBlock).toString();
 
         // 1. 3D BFS (26-neighborhood) over connected blocks of the same type
         LongOpenHashSet visitedBlocks = new LongOpenHashSet();
@@ -163,7 +163,7 @@ public final class AreaScanner {
 
         AreaRegion region = new AreaRegion();
         region.mode = AreaRegion.Mode.CUSTOM;
-        region.dimension = world.getRegistryKey().getValue().toString();
+        region.dimension = world.dimension().identifier().toString();
         region.x1 = minX;
         region.z1 = minZ;
         region.x2 = maxX;

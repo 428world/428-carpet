@@ -1,4 +1,6 @@
 package smp.carpet428.client;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -6,15 +8,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiTextField;
 import smp.carpet428.network.ScreenOpenNetworking.DockState;
@@ -32,7 +34,6 @@ final class WaypointsScreen extends MenuSubScreen {
     private static final String OVERWORLD = "minecraft:overworld";
     private static final String NETHER = "minecraft:the_nether";
     private static final String END = "minecraft:the_end";
-    private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
     /** Mismo orden que WaypointStore.COLORS en el servidor. */
     private static final List<String> COLOR_NAMES = List.of("azul", "verde", "ambar", "rojo", "morado", "cian", "rosa", "gris");
     private static final int[] COLOR_RGB = {0xFF5B9BF0, 0xFF5FCB7A, 0xFFF0B44B, 0xFFE5605A, 0xFFA77BEA, 0xFF4FC9D6, 0xFFE77FB6, 0xFF9A9AA6};
@@ -76,21 +77,21 @@ final class WaypointsScreen extends MenuSubScreen {
     @Override
     protected void init() {
         layout();
-        String prevField = field != null ? field.getText() : "";
-        String prevRename = renameField != null ? renameField.getText() : "";
-        field = new UiTextField(textRenderer, panelX + 12, bodyTop() + 10, 200, 20, "Buscar o escribe un nombre para guardar aquí…");
+        String prevField = field != null ? field.getValue() : "";
+        String prevRename = renameField != null ? renameField.getValue() : "";
+        field = new UiTextField(font, panelX + 12, bodyTop() + 10, 200, 20, "Buscar o escribe un nombre para guardar aquí…");
         field.setMaxLength(32);
-        field.setText(prevField);
-        addSelectableChild(field);
-        renameField = new UiTextField(textRenderer, -500, -500, 100, 16, "Nuevo nombre");
+        field.setValue(prevField);
+        addWidget(field);
+        renameField = new UiTextField(font, -500, -500, 100, 16, "Nuevo nombre");
         renameField.setMaxLength(32);
-        renameField.setText(prevRename);
-        addSelectableChild(renameField);
-        String prevIcon = iconSearch != null ? iconSearch.getText() : "";
-        iconSearch = new UiTextField(textRenderer, -500, -500, 100, 16, "Buscar bloque u objeto…");
+        renameField.setValue(prevRename);
+        addWidget(renameField);
+        String prevIcon = iconSearch != null ? iconSearch.getValue() : "";
+        iconSearch = new UiTextField(font, -500, -500, 100, 16, "Buscar bloque u objeto…");
         iconSearch.setMaxLength(40);
-        iconSearch.setText(prevIcon);
-        addSelectableChild(iconSearch);
+        iconSearch.setValue(prevIcon);
+        addWidget(iconSearch);
         if (iconFor != null) setFocused(iconSearch);
         else if (renaming != null) setFocused(renameField);
         else setInitialFocus(field);
@@ -116,7 +117,7 @@ final class WaypointsScreen extends MenuSubScreen {
     }
 
     private void save() {
-        String name = field.getText().trim();
+        String name = field.getValue().trim();
         if (!validName(name)) {
             setFooter("Nombre inválido: solo letras, números, '-' o '_' (máx. 32).", true);
             return;
@@ -129,7 +130,7 @@ final class WaypointsScreen extends MenuSubScreen {
         }
         overwriteArmed = false;
         command("waypoints add " + name, false);
-        field.setText("");
+        field.setValue("");
         setFooter(existing != null ? "\"" + name + "\" movido a tu posición." : "\"" + name + "\" guardado: elige su icono.", false);
         Menu428Screen.requestState();
         if (existing == null) {
@@ -139,16 +140,16 @@ final class WaypointsScreen extends MenuSubScreen {
     }
 
     private void copy(WaypointInfo wp) {
-        if (client == null) return;
+        if (minecraft == null) return;
         String text = wp.x + " " + wp.y + " " + wp.z;
-        client.keyboard.setClipboard(text);
+        minecraft.keyboardHandler.setClipboard(text);
         setFooter("Copiado: " + text, false);
     }
 
     private void startRename(String name) {
         deleteArmed = null;
         renaming = name;
-        renameField.setText(name);
+        renameField.setValue(name);
         setFocused(renameField);
     }
 
@@ -162,7 +163,7 @@ final class WaypointsScreen extends MenuSubScreen {
     private void confirmRename() {
         String old = renaming;
         if (old == null) return;
-        String next = renameField.getText().trim();
+        String next = renameField.getValue().trim();
         if (next.equals(old)) {
             cancelRename();
             return;
@@ -213,7 +214,7 @@ final class WaypointsScreen extends MenuSubScreen {
         deleteArmed = null;
         iconFor = name;
         iconForNew = false;
-        iconSearch.setText("");
+        iconSearch.setValue("");
         iconScroll = 0;
         setFocused(iconSearch);
     }
@@ -238,12 +239,12 @@ final class WaypointsScreen extends MenuSubScreen {
     private static List<BlockIcon> blockIcons() {
         if (blockIcons == null) {
             List<BlockIcon> out = new ArrayList<>();
-            Registries.ITEM.stream()
+            BuiltInRegistries.ITEM.stream()
                 .filter(i -> i != Items.AIR)
                 .forEach(i -> {
                     ItemStack st = new ItemStack(i);
-                    String id = Registries.ITEM.getId(i).toString();
-                    out.add(new BlockIcon(st, id, (id + " " + st.getName().getString()).toLowerCase(Locale.ROOT)));
+                    String id = BuiltInRegistries.ITEM.getKey(i).toString();
+                    out.add(new BlockIcon(st, id, (id + " " + st.getHoverName().getString()).toLowerCase(Locale.ROOT)));
                 });
             blockIcons = out;
         }
@@ -253,7 +254,7 @@ final class WaypointsScreen extends MenuSubScreen {
     // ---------------------------------------------------------------- utilidades
 
     private String dimHere() {
-        return client.player.getWorld().getRegistryKey().getValue().toString();
+        return minecraft.player.level().dimension().identifier().toString();
     }
 
     static String dimName(String dim) {
@@ -292,17 +293,9 @@ final class WaypointsScreen extends MenuSubScreen {
     private double distance(WaypointInfo wp, String here) {
         double[] p = projected(wp, here);
         if (p == null) return Double.MAX_VALUE;
-        double dx = p[0] - client.player.getX();
-        double dz = p[1] - client.player.getZ();
+        double dx = p[0] - minecraft.player.getX();
+        double dz = p[1] - minecraft.player.getZ();
         return Math.sqrt(dx * dx + dz * dz);
-    }
-
-    private String arrow(WaypointInfo wp) {
-        double dx = wp.x + 0.5 - client.player.getX();
-        double dz = wp.z + 0.5 - client.player.getZ();
-        double target = Math.toDegrees(Math.atan2(-dx, dz));
-        double rel = MathHelper.wrapDegrees(target - client.player.getYaw());
-        return ARROWS[Math.floorMod((int) Math.round(rel / 45.0), 8)];
     }
 
     private static String formatDistance(double d) {
@@ -317,12 +310,12 @@ final class WaypointsScreen extends MenuSubScreen {
         return null;
     }
 
-    private void primaryButton(DrawContext c, int x, int y, int w, int h, String label, int mx, int my, Runnable action) {
+    private void primaryButton(GuiGraphicsExtractor c, int x, int y, int w, int h, String label, int mx, int my, Runnable action) {
         boolean hover = over(x, y, w, h, mx, my);
         int accent = Theme428.ACCENT_GOLD;
         c.fill(x, y, x + w, y + h, Theme428.lerpColor(0xFF1C1C22, accent, hover ? 0.30f : 0.16f));
-        c.drawBorder(x, y, w, h, Theme428.withAlpha(accent, 0xCC));
-        c.drawTextWithShadow(textRenderer, label, x + (w - textRenderer.getWidth(label)) / 2, y + (h - 8) / 2, Theme428.TEXT_PRIMARY);
+        c.outline(x, y, w, h, Theme428.withAlpha(accent, 0xCC));
+        c.text(font, label, x + (w - font.width(label)) / 2, y + (h - 8) / 2, Theme428.TEXT_PRIMARY);
         hits.add(new Hit(x, y, w, h, action));
     }
 
@@ -335,19 +328,19 @@ final class WaypointsScreen extends MenuSubScreen {
     // ---------------------------------------------------------------- render
 
     @Override
-    public void render(DrawContext c, int mx, int my, float delta) {
-        super.render(c, mx, my, delta);
+    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
+        super.extractRenderState(c, mx, my, delta);
         hits.clear();
-        if (client == null || client.player == null) return;
+        if (minecraft == null || minecraft.player == null) return;
         layout();
         List<WaypointInfo> list = all();
-        boolean canTp = client.player.isCreative() || client.player.isSpectator();
+        boolean canTp = minecraft.player.isCreative() || minecraft.player.isSpectator();
         String here = dimHere();
         boolean picking = iconFor != null;
         int pmx = picking ? -9999 : mx;
         int pmy = picking ? -9999 : my;
 
-        String q = field.getText().trim();
+        String q = field.getValue().trim();
         if (!q.equals(lastQuery)) {
             lastQuery = q;
             overwriteArmed = false;
@@ -356,7 +349,7 @@ final class WaypointsScreen extends MenuSubScreen {
         boolean valid = validName(q);
         WaypointInfo exact = valid ? find(list, q) : null;
 
-        String coordsHere = client.player.getBlockX() + ", " + client.player.getBlockY() + ", " + client.player.getBlockZ();
+        String coordsHere = minecraft.player.getBlockX() + ", " + minecraft.player.getBlockY() + ", " + minecraft.player.getBlockZ();
         String hint;
         if (picking) hint = "Enter elige el primer objeto  ·  Esc cierra";
         else if (renaming != null) hint = "Enter guarda el nuevo nombre  ·  Esc cancela";
@@ -389,7 +382,7 @@ final class WaypointsScreen extends MenuSubScreen {
         int listBottom = bodyBottom() - 6;
         String tooltip = null;
         if (list.isEmpty()) {
-            c.drawText(textRenderer, "Todavía no hay waypoints. Escribe un nombre y pulsa + Aquí.", x, listTop + 4, Theme428.TEXT_SECONDARY, false);
+            c.text(font, "Todavía no hay waypoints. Escribe un nombre y pulsa + Aquí.", x, listTop + 4, Theme428.TEXT_SECONDARY, false);
         } else {
             tooltip = drawList(c, list, q, valid, here, canTp, x, w, listTop, listBottom, pmx, pmy, delta);
         }
@@ -407,11 +400,11 @@ final class WaypointsScreen extends MenuSubScreen {
                 return;
             }
         }
-        if (tooltip != null) c.drawTooltip(textRenderer, Text.literal(tooltip), mx, my);
+        if (tooltip != null) c.setTooltipForNextFrame(font, Component.literal(tooltip), mx, my);
     }
 
     /** Dibuja la lista agrupada; devuelve el tooltip que toque mostrar, si hay. */
-    private @Nullable String drawList(DrawContext c, List<WaypointInfo> list, String q, boolean valid, String here, boolean canTp,
+    private @Nullable String drawList(GuiGraphicsExtractor c, List<WaypointInfo> list, String q, boolean valid, String here, boolean canTp,
                                       int x, int w, int listTop, int listBottom, int mx, int my, float delta) {
         // Filtra, agrupa por dimensión (la actual primero) y ordena.
         String needle = q.toLowerCase(Locale.ROOT);
@@ -423,7 +416,7 @@ final class WaypointsScreen extends MenuSubScreen {
             .forEach(wp -> groups.computeIfAbsent(wp.dimension == null ? "?" : wp.dimension, k -> new ArrayList<>()).add(wp));
         if (groups.isEmpty()) {
             String msg = "Ningún waypoint coincide con \"" + q + "\"." + (valid ? " Pulsa + Aquí o Enter para guardarlo." : "");
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, msg, w), x, listTop + 4, Theme428.TEXT_SECONDARY, false);
+            c.text(font, Theme428.ellipsize(font, msg, w), x, listTop + 4, Theme428.TEXT_SECONDARY, false);
             return null;
         }
         Comparator<WaypointInfo> byName = Comparator.comparing(wp -> wp.name, String.CASE_INSENSITIVE_ORDER);
@@ -438,7 +431,7 @@ final class WaypointsScreen extends MenuSubScreen {
 
         int total = rows.stream().mapToInt(Row::height).sum();
         int maxScroll = Math.max(0, total - (listBottom - listTop));
-        scroll = MathHelper.clamp(scroll, 0, maxScroll);
+        scroll = Mth.clamp(scroll, 0, maxScroll);
         int rw = w - (maxScroll > 0 ? 8 : 0);
         int firstHit = hits.size();
         boolean renameVisible = false;
@@ -473,7 +466,7 @@ final class WaypointsScreen extends MenuSubScreen {
             boolean iconHover = inList && over(ix, iy, 20, 20, mx, my);
             Theme428.drawCard(c, ix, iy, 20, 20, iconHover ? Theme428.CARD_HOVER : 0xFF141418, iconHover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
             if (WaypointDock.hasIcon(wp)) {
-                c.drawItem(WaypointDock.icon(wp), ix + 2, iy + 2);
+                c.item(WaypointDock.icon(wp), ix + 2, iy + 2);
             } else {
                 c.fill(ix + 6, iy + 6, ix + 14, iy + 14, colorOf(wp));
             }
@@ -484,7 +477,7 @@ final class WaypointsScreen extends MenuSubScreen {
             int by = ry + (ch - 16) / 2;
             int right = x + rw - 4;
             if (armed) {
-                int dw = textRenderer.getWidth("¿Borrar?") + 12;
+                int dw = font.width("¿Borrar?") + 12;
                 right -= dw;
                 button(c, right, by, dw, 16, "¿Borrar?", true, mx, my, () -> delete(wp));
             } else {
@@ -506,9 +499,11 @@ final class WaypointsScreen extends MenuSubScreen {
             button(c, right, by, 40, 16, "Copiar", false, mx, my, () -> copy(wp));
             right -= 3;
             boolean pinned = WaypointDock.isPinned(wp.name);
-            right -= 32;
-            button(c, right, by, 32, 16, "Dock", pinned, mx, my, () -> togglePin(wp));
-            if (inList && over(right, by, 32, 16, mx, my)) tooltip = pinned ? "Quitar del dock (Tab)" : "Fijar en el dock (Tab)";
+            right -= 16;
+            button(c, right, by, 16, 16, "", pinned, mx, my, () -> togglePin(wp));
+            boolean pinHover = inList && over(right, by, 16, 16, mx, my);
+            DockOverlay428.drawPin(c, right + 2, by + 2, pinned || pinHover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
+            if (pinHover) tooltip = pinned ? "Quitar del dock (Tab)" : "Fijar en el dock (Tab)";
             right -= 6;
 
             // Dos líneas: nombre (+ distancia) y coordenadas.
@@ -527,21 +522,28 @@ final class WaypointsScreen extends MenuSubScreen {
                 renameField.renderBox(c, nx, renameY, fwr, 16, mx, my, delta);
             } else {
                 String dist = null;
+                int arrow = -1;
                 if (here.equals(wp.dimension)) {
                     double d = distance(wp, here);
-                    dist = d < 2 ? "aquí" : arrow(wp) + " " + formatDistance(d);
+                    dist = d < 2 ? "aquí" : formatDistance(d);
+                    if (d >= 2) arrow = WaypointArrow.index(minecraft.player, wp);
                 }
-                int distW = dist != null ? textRenderer.getWidth(dist) + 6 : 0;
-                String name = Theme428.ellipsize(textRenderer, wp.name, Math.max(20, avail - distW));
-                c.drawText(textRenderer, name, nx, line1, Theme428.TEXT_PRIMARY, false);
-                if (dist != null) c.drawText(textRenderer, dist, nx + textRenderer.getWidth(name) + 6, line1, Theme428.ACCENT_GOLD, false);
-                if (wp.createdBy != null && !wp.createdBy.isEmpty() && inList && over(nx, ry, textRenderer.getWidth(name), ch, mx, my)) {
+                int arrowW = arrow >= 0 ? WaypointArrow.SIZE + 3 : 0;
+                int distW = dist != null ? font.width(dist) + 6 + arrowW : 0;
+                String name = Theme428.ellipsize(font, wp.name, Math.max(20, avail - distW));
+                c.text(font, name, nx, line1, Theme428.TEXT_PRIMARY, false);
+                if (dist != null) {
+                    int dx = nx + font.width(name) + 6;
+                    if (arrow >= 0) WaypointArrow.draw(c, arrow, dx, line1, Theme428.ACCENT_GOLD);
+                    c.text(font, dist, dx + arrowW, line1, Theme428.ACCENT_GOLD, false);
+                }
+                if (wp.createdBy != null && !wp.createdBy.isEmpty() && inList && over(nx, ry, font.width(name), ch, mx, my)) {
                     tooltip = "Guardado por " + wp.createdBy;
                 }
                 String coords = wp.x + ", " + wp.y + ", " + wp.z;
                 String eq = equivalence(wp, here);
                 String sub = eq != null ? coords + "  " + eq : coords;
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, sub, avail), nx, line2, Theme428.TEXT_MUTED, false);
+                c.text(font, Theme428.ellipsize(font, sub, avail), nx, line2, Theme428.TEXT_MUTED, false);
             }
             y += h;
         }
@@ -561,7 +563,7 @@ final class WaypointsScreen extends MenuSubScreen {
         return tooltip;
     }
 
-    private void drawIconPicker(DrawContext c, String name, @Nullable WaypointInfo wp, int mx, int my, float delta) {
+    private void drawIconPicker(GuiGraphicsExtractor c, String name, @Nullable WaypointInfo wp, int mx, int my, float delta) {
         c.fill(panelX + 1, bodyTop(), panelX + panelW - 1, bodyBottom(), 0xB0000000);
         ovW = Math.min(460, panelW - 24);
         ovH = bodyBottom() - bodyTop() - 16;
@@ -573,24 +575,24 @@ final class WaypointsScreen extends MenuSubScreen {
         button(c, bx, ovY + 4, 18, 16, "×", false, mx, my, this::closeIconPicker);
         int titleMax = bx - 8 - (ovX + 8);
         if (iconForNew) {
-            int sw = textRenderer.getWidth("Omitir") + 12;
+            int sw = font.width("Omitir") + 12;
             button(c, bx - 4 - sw, ovY + 4, sw, 16, "Omitir", false, mx, my, this::closeIconPicker);
             titleMax -= sw + 4;
         } else if (!currentIcon.isEmpty()) {
-            int sw = textRenderer.getWidth("Sin icono") + 12;
+            int sw = font.width("Sin icono") + 12;
             button(c, bx - 4 - sw, ovY + 4, sw, 16, "Sin icono", false, mx, my, () -> setIcon(name, "minecraft:air"));
             titleMax -= sw + 4;
         }
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "ICONO DE " + name.toUpperCase(Locale.ROOT), titleMax), ovX + 8, ovY + 9, Theme428.TEXT_MUTED, false);
+        c.text(font, Theme428.ellipsize(font, "ICONO DE " + name.toUpperCase(Locale.ROOT), titleMax), ovX + 8, ovY + 9, Theme428.TEXT_MUTED, false);
 
         // Color: se usa cuando no hay icono (y en el futuro como acento).
         int cy0 = ovY + 26;
-        c.drawText(textRenderer, "COLOR", ovX + 8, cy0 + 3, Theme428.TEXT_MUTED, false);
+        c.text(font, "COLOR", ovX + 8, cy0 + 3, Theme428.TEXT_MUTED, false);
         int current = wp != null && wp.color != null ? COLOR_NAMES.indexOf(wp.color) : -1;
         for (int i = 0; i < COLOR_RGB.length; i++) {
             int sx = ovX + 48 + i * 17;
             boolean hover = over(sx, cy0, 13, 13, mx, my);
-            if (i == current || hover) c.drawBorder(sx - 2, cy0 - 2, 17, 17, i == current ? Theme428.TEXT_PRIMARY : Theme428.BORDER_BRIGHT);
+            if (i == current || hover) c.outline(sx - 2, cy0 - 2, 17, 17, i == current ? Theme428.TEXT_PRIMARY : Theme428.BORDER_BRIGHT);
             c.fill(sx, cy0, sx + 13, cy0 + 13, COLOR_RGB[i]);
             String color = COLOR_NAMES.get(i);
             hits.add(new Hit(sx - 2, cy0 - 2, 17, 17, () -> setColor(name, color)));
@@ -600,7 +602,7 @@ final class WaypointsScreen extends MenuSubScreen {
         iconSearch.setBoxBounds(ovX + 8, fy, ovW - 16, 18);
         iconSearch.renderBox(c, ovX + 8, fy, ovW - 16, 18, mx, my, delta);
 
-        String q = iconSearch.getText().trim().toLowerCase(Locale.ROOT);
+        String q = iconSearch.getValue().trim().toLowerCase(Locale.ROOT);
         List<BlockIcon> items = q.isEmpty() ? blockIcons() : blockIcons().stream().filter(b -> b.search.contains(q)).toList();
         firstIconMatch = items.isEmpty() ? null : items.get(0).id;
         int gx = ovX + 8;
@@ -608,14 +610,14 @@ final class WaypointsScreen extends MenuSubScreen {
         int gw = ovW - 16 - 6;
         int gh = ovY + ovH - 6 - gy;
         if (items.isEmpty()) {
-            c.drawText(textRenderer, "Ningún objeto coincide con \"" + q + "\".", gx, gy + 4, Theme428.TEXT_SECONDARY, false);
+            c.text(font, "Ningún objeto coincide con \"" + q + "\".", gx, gy + 4, Theme428.TEXT_SECONDARY, false);
             return;
         }
         int cols = Math.max(1, (gw + 2) / ICON_STRIDE);
         int rows = (items.size() + cols - 1) / cols;
         int total = rows * ICON_STRIDE;
         int maxScroll = Math.max(0, total - gh);
-        iconScroll = MathHelper.clamp(iconScroll, 0, maxScroll);
+        iconScroll = Mth.clamp(iconScroll, 0, maxScroll);
         String tip = null;
         c.enableScissor(gx, gy, gx + gw, gy + gh);
         for (int r = iconScroll / ICON_STRIDE; r < rows; r++) {
@@ -631,8 +633,8 @@ final class WaypointsScreen extends MenuSubScreen {
                 boolean sel = b.id.equals(currentIcon);
                 Theme428.drawCard(c, cx, cy, 20, 20, sel ? Theme428.CARD_SELECTED : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG,
                     sel ? Theme428.TEXT_PRIMARY : hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-                c.drawItem(b.stack, cx + 2, cy + 2);
-                if (hover) tip = b.stack.getName().getString();
+                c.item(b.stack, cx + 2, cy + 2);
+                if (hover) tip = b.stack.getHoverName().getString();
                 int y0 = Math.max(cy, gy);
                 int y1 = Math.min(cy + 20, gy + gh);
                 if (y1 > y0) hits.add(new Hit(cx, y0, 20, y1 - y0, () -> setIcon(name, b.id)));
@@ -640,13 +642,14 @@ final class WaypointsScreen extends MenuSubScreen {
         }
         c.disableScissor();
         if (maxScroll > 0) Theme428.drawScrollbar(c, gx + gw + 2, gy, gy + gh, total, gh, iconScroll, false);
-        if (tip != null) c.drawTooltip(textRenderer, Text.literal(tip), mx, my);
+        if (tip != null) c.setTooltipForNextFrame(font, Component.literal(tip), mx, my);
     }
 
     // ---------------------------------------------------------------- entrada
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (iconFor != null) {
             if (button == 0) {
                 for (Hit hit : List.copyOf(iconHits)) {
@@ -661,18 +664,18 @@ final class WaypointsScreen extends MenuSubScreen {
                 closeIconPicker();
                 return true;
             }
-            return super.mouseClicked(mx, my, button);
+            return super.mouseClicked(event428, doubleClick428);
         }
         if (renaming != null) {
             if (!over(renameX, renameY, renameW, renameH, (int) mx, (int) my)) cancelRename();
         }
         if (deleteArmed != null) {
             String armed = deleteArmed;
-            boolean result = super.mouseClicked(mx, my, button);
+            boolean result = super.mouseClicked(event428, doubleClick428);
             if (armed.equals(deleteArmed)) deleteArmed = null; // clic en otro sitio: se desarma
             return result;
         }
-        return super.mouseClicked(mx, my, button);
+        return super.mouseClicked(event428, doubleClick428);
     }
 
     @Override
@@ -686,10 +689,11 @@ final class WaypointsScreen extends MenuSubScreen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        boolean enter = keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER;
+    public boolean keyPressed(KeyEvent event428) {
+        int keyCode = event428.key(), scanCode = event428.keycode(), modifiers = event428.modifiers();
+        boolean enter = keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER;
         if (iconFor != null) {
-            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (keyCode == InputConstants.KEY_ESCAPE) {
                 closeIconPicker();
                 return true;
             }
@@ -697,19 +701,19 @@ final class WaypointsScreen extends MenuSubScreen {
                 if (firstIconMatch != null) setIcon(iconFor, firstIconMatch);
                 return true;
             }
-            return super.keyPressed(keyCode, scanCode, modifiers);
+            return super.keyPressed(event428);
         }
         if (renaming != null) {
             if (enter) {
                 confirmRename();
                 return true;
             }
-            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (keyCode == InputConstants.KEY_ESCAPE) {
                 cancelRename();
                 return true;
             }
         }
-        if (deleteArmed != null && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+        if (deleteArmed != null && keyCode == InputConstants.KEY_ESCAPE) {
             deleteArmed = null;
             return true;
         }
@@ -717,6 +721,6 @@ final class WaypointsScreen extends MenuSubScreen {
             save();
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event428);
     }
 }

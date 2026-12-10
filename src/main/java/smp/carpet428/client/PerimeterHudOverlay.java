@@ -4,14 +4,14 @@ import com.google.gson.Gson;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import net.minecraft.block.Block;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.network.PerimeterNetworking.HudSnapshot;
 import smp.carpet428.perimeters.BlockCluster;
@@ -51,7 +51,7 @@ public final class PerimeterHudOverlay {
             if (entry.contains("plank")) return new ItemStack(Items.OAK_PLANKS);
             if (entry.contains("ore")) return new ItemStack(Items.IRON_ORE);
             if (entry.contains("stone")) return new ItemStack(Items.STONE);
-            if (entry.contains("wool")) return new ItemStack(Items.WHITE_WOOL);
+            if (entry.contains("wool")) return new ItemStack(Items.WOOL.white());
             if (entry.contains("fire")) return new ItemStack(Items.FLINT_AND_STEEL);
             return new ItemStack(Items.NAME_TAG);
         }
@@ -67,19 +67,19 @@ public final class PerimeterHudOverlay {
             default -> {
                 Identifier id = Identifier.tryParse(entry);
                 if (id != null) {
-                    Block b = Registries.BLOCK.getOptionalValue(id).orElse(null);
+                    Block b = BuiltInRegistries.BLOCK.getOptional(id).orElse(null);
                     if (b != null) {
                         Item item = b.asItem();
                         if (item != Items.AIR) yield new ItemStack(item);
                     }
                     String path = id.getPath();
                     if (path.startsWith("potted_")) {
-                        Block inner = Registries.BLOCK.getOptionalValue(Identifier.of(id.getNamespace(), path.substring(7))).orElse(null);
+                        Block inner = BuiltInRegistries.BLOCK.getOptional(Identifier.fromNamespaceAndPath(id.getNamespace(), path.substring(7))).orElse(null);
                         if (inner != null && inner.asItem() != Items.AIR) yield new ItemStack(inner.asItem());
                         yield new ItemStack(Items.FLOWER_POT);
                     }
                     if (path.contains("wall_")) {
-                        Block base = Registries.BLOCK.getOptionalValue(Identifier.of(id.getNamespace(), path.replace("wall_", ""))).orElse(null);
+                        Block base = BuiltInRegistries.BLOCK.getOptional(Identifier.fromNamespaceAndPath(id.getNamespace(), path.replace("wall_", ""))).orElse(null);
                         if (base != null && base.asItem() != Items.AIR) yield new ItemStack(base.asItem());
                     }
                 }
@@ -96,16 +96,16 @@ public final class PerimeterHudOverlay {
         }
         Identifier id = Identifier.tryParse(entry);
         if (id != null) {
-            Block b = Registries.BLOCK.getOptionalValue(id).orElse(null);
+            Block b = BuiltInRegistries.BLOCK.getOptional(id).orElse(null);
             if (b != null) return b.getName().getString();
             return id.getPath();
         }
         return entry;
     }
 
-    public static void render(DrawContext c) {
+    public static void render(GuiGraphicsExtractor c) {
         if (current == null) return;
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null) return;
 
         List<BlockCluster> clusters = current.clusters != null ? new ArrayList<>(current.clusters) : List.of();
@@ -127,15 +127,15 @@ public final class PerimeterHudOverlay {
         int y = 6 + MaterialsHudOverlay.topRightOccupiedHeight();
 
         c.fill(x, y, x + w, y + h, 0xCC0D0D10);
-        c.drawBorder(x, y, w, h, Theme428.BORDER_BRIGHT);
+        c.outline(x, y, w, h, Theme428.BORDER_BRIGHT);
         c.fill(x + 1, y + 1, x + w - 1, y + 2, Theme428.ACCENT_GOLD);
 
-        String title = Theme428.ellipsize(client.textRenderer, "PERIM: " + current.name, w - 52);
-        c.drawText(client.textRenderer, title, x + 6, y + 6, Theme428.ACCENT_GOLD, false);
+        String title = Theme428.ellipsize(client.font, "PERIM: " + current.name, w - 52);
+        c.text(client.font, title, x + 6, y + 6, Theme428.ACCENT_GOLD, false);
         String summary = current.scanning && current.totalChunks > 0
             ? ((current.scannedChunks * 100) / Math.max(1, current.totalChunks)) + "%"
             : current.totalClusters + "z · " + current.totalMatchedBlocks;
-        c.drawText(client.textRenderer, summary, x + w - 6 - client.textRenderer.getWidth(summary), y + 6, Theme428.TEXT_MUTED, false);
+        c.text(client.font, summary, x + w - 6 - client.font.width(summary), y + 6, Theme428.TEXT_MUTED, false);
 
         int rowStartY = y + 19;
         if (current.weEnabled) {
@@ -154,18 +154,18 @@ public final class PerimeterHudOverlay {
             };
             String tntTxt = current.weCurrentTntY == Integer.MIN_VALUE ? "--" : String.valueOf(current.weCurrentTntY);
             String weLine = "WE " + stLabel + " · Y=" + tntTxt + " (" + current.weLoadedPct + "%)";
-            c.drawText(client.textRenderer, Theme428.ellipsize(client.textRenderer, weLine, w - 12), x + 6, rowStartY + 1, stColor, false);
+            c.text(client.font, Theme428.ellipsize(client.font, weLine, w - 12), x + 6, rowStartY + 1, stColor, false);
             rowStartY += 14;
         }
         if (current.scanning) {
             float ratio = current.totalChunks <= 0 ? 0f : (float) current.scannedChunks / current.totalChunks;
-            c.drawText(client.textRenderer, "Escaneando " + current.scannedChunks + "/" + current.totalChunks, x + 6, rowStartY + 2, Theme428.TEXT_SECONDARY, false);
+            c.text(client.font, "Escaneando " + current.scannedChunks + "/" + current.totalChunks, x + 6, rowStartY + 2, Theme428.TEXT_SECONDARY, false);
             Theme428.drawProgressBar(c, x + 6, rowStartY + 13, w - 12, 3, ratio, Theme428.ACCENT_GOLD);
             return;
         }
 
         if (shown == 0) {
-            c.drawText(client.textRenderer, "Sin bloqueadores pendientes", x + 6, rowStartY + 4, Theme428.TEXT_SECONDARY, false);
+            c.text(client.font, "Sin bloqueadores pendientes", x + 6, rowStartY + 4, Theme428.TEXT_SECONDARY, false);
             return;
         }
 
@@ -174,9 +174,9 @@ public final class PerimeterHudOverlay {
             int rowY = rowStartY + i * 20;
             if (i % 2 == 0) c.fill(x + 2, rowY, x + w - 2, rowY + 19, 0x381E1E24);
 
-            c.drawItem(iconForEntry(cl.blockId), x + 4, rowY + 1);
-            String label = Theme428.ellipsize(client.textRenderer, shortName(cl.blockId) + " x" + cl.count, w - 62);
-            c.drawText(client.textRenderer, label, x + 24, rowY + 2, Theme428.TEXT_PRIMARY, false);
+            c.item(iconForEntry(cl.blockId), x + 4, rowY + 1);
+            String label = Theme428.ellipsize(client.font, shortName(cl.blockId) + " x" + cl.count, w - 62);
+            c.text(client.font, label, x + 24, rowY + 2, Theme428.TEXT_PRIMARY, false);
 
             int dist = (int) Math.round(Math.sqrt(
                 Math.pow(cl.centerX - client.player.getX(), 2)
@@ -184,9 +184,9 @@ public final class PerimeterHudOverlay {
                 + Math.pow(cl.centerZ - client.player.getZ(), 2)
             ));
             String distStr = dist + "m";
-            c.drawText(client.textRenderer, distStr, x + w - 5 - client.textRenderer.getWidth(distStr), rowY + 2, Theme428.TEXT_MUTED, false);
+            c.text(client.font, distStr, x + w - 5 - client.font.width(distStr), rowY + 2, Theme428.TEXT_MUTED, false);
             String coords = cl.centerX + ", " + cl.centerY + ", " + cl.centerZ;
-            c.drawText(client.textRenderer, Theme428.ellipsize(client.textRenderer, coords, w - 29), x + 24, rowY + 11, Theme428.TEXT_SECONDARY, false);
+            c.text(client.font, Theme428.ellipsize(client.font, coords, w - 29), x + 24, rowY + 11, Theme428.TEXT_SECONDARY, false);
         }
     }
 }

@@ -1,9 +1,9 @@
 package smp.carpet428.mixin.client;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.hud.InGameHud;
-import net.minecraft.client.render.RenderTickCounter;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Hud;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -13,19 +13,19 @@ import smp.carpet428.client.GuiScale428;
 import smp.carpet428.client.MaterialsHudOverlay;
 import smp.carpet428.client.PerimeterHudOverlay;
 
-@Mixin(InGameHud.class)
+@Mixin(Hud.class)
 public class InGameHudMixin {
-	@Inject(method = "render", at = @At("TAIL"))
-	private void carpet428$renderMaterialsHud(DrawContext context, RenderTickCounter tickCounter, CallbackInfo ci) {
-		float k = GuiScale428.hudFactor(MinecraftClient.getInstance());
-		context.getMatrices().pushMatrix();
-		context.getMatrices().scale(k, k);
+	@Inject(method = "extractRenderState", at = @At("TAIL"))
+	private void carpet428$renderMaterialsHud(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
+		float k = GuiScale428.hudFactor(Minecraft.getInstance());
+		context.pose().pushMatrix();
+		context.pose().scale(k, k);
 		try {
 			MaterialsHudOverlay.render(context);
 			PerimeterHudOverlay.render(context);
-			DockOverlay428.render(context, tickCounter.getDynamicDeltaTicks());
+			DockOverlay428.render(context, tickCounter.getGameTimeDeltaTicks());
 		} finally {
-			context.getMatrices().popMatrix();
+			context.pose().popMatrix();
 		}
 	}
 }

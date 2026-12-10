@@ -3,49 +3,49 @@ package smp.carpet428.command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import net.minecraft.component.EnchantmentEffectComponentTypes;
-import net.minecraft.enchantment.EnchantmentHelper;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.item.ItemStack;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Hand;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.EnchantmentEffectComponents;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import smp.carpet428.Carpet428Settings;
 
-import static net.minecraft.server.command.CommandManager.literal;
+import static net.minecraft.commands.Commands.literal;
 
 public final class HatCommand {
     private HatCommand() {}
 
-    public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(literal("hat")
             .requires(source -> Carpet428Settings.commandHat)
             .executes(HatCommand::equipHat));
     }
 
-    private static int equipHat(CommandContext<ServerCommandSource> context) throws CommandSyntaxException {
-        ServerPlayerEntity player = context.getSource().getPlayerOrThrow();
+    private static int equipHat(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
         if (player.isSpectator()) {
-            context.getSource().sendError(Text.literal("No puedes usar /hat en modo espectador."));
+            context.getSource().sendFailure(Component.literal("No puedes usar /hat en modo espectador."));
             return 0;
         }
-        ItemStack handStack = player.getMainHandStack();
-        ItemStack headStack = player.getEquippedStack(EquipmentSlot.HEAD);
+        ItemStack handStack = player.getMainHandItem();
+        ItemStack headStack = player.getItemBySlot(EquipmentSlot.HEAD);
         if (handStack.isEmpty() && headStack.isEmpty()) {
-            context.getSource().sendError(Text.literal("No tienes ningún ítem en la mano ni en la cabeza."));
+            context.getSource().sendFailure(Component.literal("No tienes ningún ítem en la mano ni en la cabeza."));
             return 0;
         }
-        if (!player.isCreative() && EnchantmentHelper.hasAnyEnchantmentsWith(headStack, EnchantmentEffectComponentTypes.PREVENT_ARMOR_CHANGE)) {
-            context.getSource().sendError(Text.literal("El ítem en tu cabeza tiene Maldición de ligamiento."));
+        if (!player.isCreative() && EnchantmentHelper.has(headStack, EnchantmentEffectComponents.PREVENT_ARMOR_CHANGE)) {
+            context.getSource().sendFailure(Component.literal("El ítem en tu cabeza tiene Maldición de ligamiento."));
             return 0;
         }
 
-        player.equipStack(EquipmentSlot.HEAD, handStack.copy());
-        player.setStackInHand(Hand.MAIN_HAND, headStack.copy());
-        player.playerScreenHandler.sendContentUpdates();
-        context.getSource().sendFeedback(() -> Text.literal("Ítem equipado en la cabeza.").formatted(Formatting.GRAY), false);
+        player.setItemSlot(EquipmentSlot.HEAD, handStack.copy());
+        player.setItemInHand(InteractionHand.MAIN_HAND, headStack.copy());
+        player.inventoryMenu.broadcastChanges();
+        context.getSource().sendSuccess(() -> Component.literal("Ítem equipado en la cabeza.").withStyle(ChatFormatting.GRAY), false);
         return 1;
     }
 }

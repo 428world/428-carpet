@@ -1,22 +1,22 @@
 package smp.carpet428.network;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import smp.carpet428.Carpet428;
 
-public record ProjectDownloadRequestPayload(String projectName, boolean loadInLitematica) implements CustomPayload {
-	public static final Id<ProjectDownloadRequestPayload> ID = new Id<>(Carpet428.id("project_download_req"));
-	public static final PacketCodec<RegistryByteBuf, ProjectDownloadRequestPayload> CODEC = PacketCodec.of(
+public record ProjectDownloadRequestPayload(String projectName, boolean loadInLitematica) implements CustomPacketPayload {
+	public static final Type<ProjectDownloadRequestPayload> ID = new Type<>(Carpet428.id("project_download_req"));
+	public static final StreamCodec<RegistryFriendlyByteBuf, ProjectDownloadRequestPayload> CODEC = StreamCodec.ofMember(
 		(p, b) -> {
-			b.writeString(p.projectName, 64);
+			b.writeUtf(p.projectName, 64);
 			b.writeBoolean(p.loadInLitematica);
 		},
-		b -> new ProjectDownloadRequestPayload(b.readString(64), b.readBoolean())
+		b -> new ProjectDownloadRequestPayload(b.readUtf(64), b.readBoolean())
 	);
 
 	@Override
-	public Id<? extends CustomPayload> getId() {
+	public Type<? extends CustomPacketPayload> type() {
 		return ID;
 	}
 }

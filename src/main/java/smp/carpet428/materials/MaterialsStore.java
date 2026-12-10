@@ -28,26 +28,26 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.entity.BlockEntity;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.BundleContentsComponent;
-import net.minecraft.component.type.ContainerComponent;
-import net.minecraft.inventory.Inventory;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.WorldSavePath;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.world.World;
-import net.minecraft.world.chunk.WorldChunk;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.BundleContents;
+import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.storage.LevelResource;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.network.MaterialsNetworking;
@@ -82,7 +82,7 @@ public final class MaterialsStore {
 	private static final Map<String, FileStamp> fileStamps = new LinkedHashMap<>();
 
 	// Global O(1) lookup: World -> ChunkPos.toLong -> overlapping project chunk bindings
-	private static final Map<RegistryKey<World>, Long2ObjectOpenHashMap<ChunkBinding[]>> worldChunkIndex = new IdentityHashMap<>();
+	private static final Map<ResourceKey<Level>, Long2ObjectOpenHashMap<ChunkBinding[]>> worldChunkIndex = new IdentityHashMap<>();
 
 	// Tier 1 priority verification queues (loaded unverified chunks)
 	private static final Map<String, LongArrayFIFOQueue> verifyQueues = new LinkedHashMap<>();
@@ -131,8 +131,8 @@ public final class MaterialsStore {
 
 	public static void load(MinecraftServer srv) {
 		server = srv;
-		dataDir = srv.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("carpet428_materials");
-		projectsDir = srv.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("carpet428_projects");
+		dataDir = srv.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_materials");
+		projectsDir = srv.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_projects");
 		claimsFile = dataDir.resolve("claims.json");
 		regionsFile = dataDir.resolve("regions.json");
 		storageCacheFile = dataDir.resolve("storage-cache.json");
@@ -246,7 +246,7 @@ public final class MaterialsStore {
 	 * Lightweight refresh triggered by client's "Refrescar" button (MaterialsRefreshPayload).
 	 * Rate-limited on disk/storage scans; never wipes or re-parses unchanged .litematic files.
 	 */
-	public static void refresh(ServerPlayerEntity requester) {
+	public static void refresh(ServerPlayer requester) {
 		if (server == null) return;
 		if (!Carpet428Settings.commandProjects) return;
 
@@ -322,7 +322,7 @@ public final class MaterialsStore {
 				if (changed) {
 					MaterialsNetworking.broadcastData(srv);
 					syncAllPlayerOverlays(srv, false);
-				} else if (!requester.isDisconnected()) {
+				} else if (!requester.hasDisconnected()) {
 					MaterialsNetworking.sendSnapshot(requester, false);
 					syncPlayerOverlay(requester, true);
 				}
@@ -367,7 +367,7 @@ public final class MaterialsStore {
 			lastDirtyOverlayFlushTime = now;
 			Set<String> dirtyNames = new HashSet<>(dirtyOverlayPlayerNames);
 			dirtyOverlayPlayerNames.clear();
-			for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+			for (ServerPlayer p : server.getPlayerList().getPlayers()) {
 				if (dirtyNames.contains(p.getName().getString())) {
 					syncPlayerOverlay(p, false);
 				}
@@ -395,14 +395,14 @@ public final class MaterialsStore {
 	}
 
 	/** Real-time O(1) chunk lookup + O(log k) binary search hook called from ServerWorldMixin. */
-	public static void onWorldBlockChanged(ServerWorld world, BlockPos pos, BlockState oldState, BlockState newState) {
+	public static void onWorldBlockChanged(ServerLevel world, BlockPos pos, BlockState oldState, BlockState newState) {
 		if (!Carpet428Settings.commandProjects) return;
 		if (oldState == newState || worldChunkIndex.isEmpty()) return;
 
-		Long2ObjectOpenHashMap<ChunkBinding[]> byChunk = worldChunkIndex.get(world.getRegistryKey());
+		Long2ObjectOpenHashMap<ChunkBinding[]> byChunk = worldChunkIndex.get(world.dimension());
 		if (byChunk == null || byChunk.isEmpty()) return;
 
-		long chunkKey = ChunkPos.toLong(pos.getX() >> 4, pos.getZ() >> 4);
+		long chunkKey = ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4);
 		ChunkBinding[] bindings = byChunk.get(chunkKey);
 		if (bindings == null) return;
 
@@ -425,13 +425,13 @@ public final class MaterialsStore {
 	}
 
 	/** Demand-driven verification hook called when any chunk finishes loading. */
-	public static void onChunkLoad(ServerWorld world, WorldChunk chunk) {
+	public static void onChunkLoad(ServerLevel world, LevelChunk chunk, boolean generated) {
 		if (!Carpet428Settings.commandProjects || worldChunkIndex.isEmpty()) return;
-		Long2ObjectOpenHashMap<ChunkBinding[]> byChunk = worldChunkIndex.get(world.getRegistryKey());
+		Long2ObjectOpenHashMap<ChunkBinding[]> byChunk = worldChunkIndex.get(world.dimension());
 		if (byChunk == null) return;
 
 		ChunkPos cp = chunk.getPos();
-		long chunkKey = ChunkPos.toLong(cp.x, cp.z);
+		long chunkKey = ChunkPos.pack(cp.x(), cp.z());
 		ChunkBinding[] bindings = byChunk.get(chunkKey);
 		if (bindings == null) return;
 
@@ -442,33 +442,33 @@ public final class MaterialsStore {
 		}
 	}
 
-	public static void onPlayerJoin(ServerPlayerEntity player) {
+	public static void onPlayerJoin(ServerPlayer player) {
 		if (player == null) return;
-		lastOverlaySignature.remove(player.getUuid());
+		lastOverlaySignature.remove(player.getUUID());
 		if (Carpet428Settings.commandProjects) {
 			syncPlayerOverlay(player, true);
 		}
 	}
 
-	public static void onPlayerWorldChange(ServerPlayerEntity player) {
+	public static void onPlayerWorldChange(ServerPlayer player) {
 		if (player == null) return;
-		lastOverlaySignature.remove(player.getUuid());
+		lastOverlaySignature.remove(player.getUUID());
 		if (Carpet428Settings.commandProjects) {
 			syncPlayerOverlay(player, true);
 		}
 	}
 
-	public static void onPlayerRespawn(ServerPlayerEntity player) {
+	public static void onPlayerRespawn(ServerPlayer player) {
 		if (player == null) return;
-		lastOverlaySignature.remove(player.getUuid());
+		lastOverlaySignature.remove(player.getUUID());
 		if (Carpet428Settings.commandProjects) {
 			syncPlayerOverlay(player, true);
 		}
 	}
 
-	public static void onPlayerDisconnect(ServerPlayerEntity player) {
+	public static void onPlayerDisconnect(ServerPlayer player) {
 		if (player == null) return;
-		lastOverlaySignature.remove(player.getUuid());
+		lastOverlaySignature.remove(player.getUUID());
 	}
 
 	private static boolean stepTier1Verification() {
@@ -502,7 +502,7 @@ public final class MaterialsStore {
 				continue;
 			}
 
-			ServerWorld world = server.getWorld(rt.dimensionKey);
+			ServerLevel world = server.getLevel(rt.dimensionKey);
 			if (world == null) {
 				queue.clear();
 				LongOpenHashSet set = verifyQueuedSet.get(projName);
@@ -517,7 +517,7 @@ public final class MaterialsStore {
 			ProjectRuntime.ChunkBlueprint cb = rt.chunks.get(chunkKey);
 			if (cb == null) continue;
 
-			WorldChunk chunk = world.getChunkManager().getWorldChunk(ChunkPos.getPackedX(chunkKey), ChunkPos.getPackedZ(chunkKey));
+			LevelChunk chunk = world.getChunkSource().getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey));
 			if (chunk == null) continue; // Unloaded before verification; CHUNK_LOAD will re-enqueue when loaded again.
 
 			int changes = cb.verifyAgainstChunk(
@@ -552,7 +552,7 @@ public final class MaterialsStore {
 			MaterialList list = lists.get(projName);
 			if (rt == null || list == null || rt.chunkKeys.length == 0) continue;
 
-			ServerWorld world = server.getWorld(rt.dimensionKey);
+			ServerLevel world = server.getLevel(rt.dimensionKey);
 			if (world == null) continue;
 
 			// Probe up to 16 chunks in O(1) without loading anything to find 1 loaded chunk
@@ -560,7 +560,7 @@ public final class MaterialsStore {
 			for (int p = 0; p < maxProbes; p++) {
 				if (rt.reconcileCursor >= rt.chunkKeys.length) rt.reconcileCursor = 0;
 				long chunkKey = rt.chunkKeys[rt.reconcileCursor++];
-				WorldChunk chunk = world.getChunkManager().getWorldChunk(ChunkPos.getPackedX(chunkKey), ChunkPos.getPackedZ(chunkKey));
+				LevelChunk chunk = world.getChunkSource().getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey));
 				if (chunk == null) continue;
 
 				ProjectRuntime.ChunkBlueprint cb = rt.chunks.get(chunkKey);
@@ -684,9 +684,9 @@ public final class MaterialsStore {
 	}
 
 	private static boolean scanStorageChunkTarget(StorageChunkTarget target) {
-		ServerWorld world = server.getWorld(target.dimKey);
+		ServerLevel world = server.getLevel(target.dimKey);
 		if (world == null) return false;
-		WorldChunk chunk = world.getChunkManager().getWorldChunk(target.cx, target.cz);
+		LevelChunk chunk = world.getChunkSource().getChunkNow(target.cx, target.cz);
 		// Keep cached counts intact when a chunk is unloaded so HUD doesn't reset to 0.
 		if (chunk == null) return false;
 
@@ -697,11 +697,11 @@ public final class MaterialsStore {
 		int[] fresh = new int[entryCount];
 		boolean anyItem = false;
 		for (BlockEntity be : chunk.getBlockEntities().values()) {
-			if (!(be instanceof Inventory inv)) continue;
-			if (!isInsideAny(be.getPos(), target.dimRegions)) continue;
-			int size = inv.size();
+			if (!(be instanceof Container inv)) continue;
+			if (!isInsideAny(be.getBlockPos(), target.dimRegions)) continue;
+			int size = inv.getContainerSize();
 			for (int s = 0; s < size; s++) {
-				ItemStack stack = inv.getStack(s);
+				ItemStack stack = inv.getItem(s);
 				if (!stack.isEmpty()) {
 					if (countStackFiltered(stack, 1, idx.itemToEntryIdx, fresh)) {
 						anyItem = true;
@@ -744,15 +744,15 @@ public final class MaterialsStore {
 			counts[idx] += totalCount;
 			matched = true;
 		}
-		ContainerComponent container = stack.get(DataComponentTypes.CONTAINER);
+		ItemContainerContents container = stack.get(DataComponents.CONTAINER);
 		if (container != null) {
-			for (ItemStack nested : container.iterateNonEmpty()) {
+			for (var nestedT : container.nonEmptyItems()) { ItemStack nested = nestedT.create();
 				if (countStackFiltered(nested, totalCount, filter, counts)) matched = true;
 			}
 		}
-		BundleContentsComponent bundle = stack.get(DataComponentTypes.BUNDLE_CONTENTS);
+		BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
 		if (bundle != null && !bundle.isEmpty()) {
-			for (ItemStack nested : bundle.iterate()) {
+			for (var nestedT : bundle.items()) { ItemStack nested = nestedT.create();
 				if (countStackFiltered(nested, totalCount, filter, counts)) matched = true;
 			}
 		}
@@ -787,7 +787,7 @@ public final class MaterialsStore {
 			idToIdx.put(itemId, i);
 			Identifier id = Identifier.tryParse(itemId);
 			if (id != null) {
-				Registries.ITEM.getOptionalValue(id).ifPresent(item -> itemToEntryIdx.put(item, idToIdx.get(itemId)));
+				BuiltInRegistries.ITEM.getOptional(id).ifPresent(item -> itemToEntryIdx.put(item, idToIdx.get(itemId)));
 			}
 		}
 
@@ -806,7 +806,7 @@ public final class MaterialsStore {
 			String dim = dimEntry.getKey();
 			Identifier dimId = Identifier.tryParse(dim);
 			if (dimId == null) continue;
-			RegistryKey<World> dimKey = RegistryKey.of(RegistryKeys.WORLD, dimId);
+			ResourceKey<Level> dimKey = ResourceKey.create(Registries.DIMENSION, dimId);
 			List<StorageRegion> dimRegions = dimEntry.getValue();
 
 			LongOpenHashSet seenChunks = new LongOpenHashSet();
@@ -817,7 +817,7 @@ public final class MaterialsStore {
 				int maxCZ = Math.max(r.z1, r.z2) >> 4;
 				for (int cx = minCX; cx <= maxCX; cx++) {
 					for (int cz = minCZ; cz <= maxCZ; cz++) {
-						long cLong = ChunkPos.toLong(cx, cz);
+						long cLong = ChunkPos.pack(cx, cz);
 						if (!seenChunks.add(cLong)) continue;
 						String cKey = chunkKey(dim, cx, cz);
 						int[] cachedCounts = new int[entryItemIds.length];
@@ -842,17 +842,17 @@ public final class MaterialsStore {
 
 	private static void syncAllPlayerOverlays(MinecraftServer srv, boolean force) {
 		if (srv == null) return;
-		for (ServerPlayerEntity player : srv.getPlayerManager().getPlayerList()) {
+		for (ServerPlayer player : srv.getPlayerList().getPlayers()) {
 			syncPlayerOverlay(player, force);
 		}
 	}
 
-	public static void syncPlayerOverlay(ServerPlayerEntity player, boolean force) {
-		if (player == null || player.isDisconnected()) return;
+	public static void syncPlayerOverlay(ServerPlayer player, boolean force) {
+		if (player == null || player.hasDisconnected()) return;
 		if (!MaterialsNetworking.canSendOverlay(player)) return;
 
 		String playerName = player.getName().getString();
-		UUID uuid = player.getUuid();
+		UUID uuid = player.getUUID();
 		ReferenceOpenHashSet<Item> claimedItems = claimedItemsByPlayer.get(playerName);
 
 		if (claimedItems == null || claimedItems.isEmpty()) {
@@ -865,10 +865,10 @@ public final class MaterialsStore {
 
 		// Count only claimed items in player's main inventory (shulkers + bundles, NO Ender Chest)
 		Reference2IntOpenHashMap<Item> carried = new Reference2IntOpenHashMap<>(claimedItems.size());
-		Inventory inv = player.getInventory();
-		int size = inv.size();
+		Container inv = player.getInventory();
+		int size = inv.getContainerSize();
 		for (int s = 0; s < size; s++) {
-			ItemStack stack = inv.getStack(s);
+			ItemStack stack = inv.getItem(s);
 			if (!stack.isEmpty()) {
 				countPlayerClaimedStack(stack, 1, claimedItems, carried);
 			}
@@ -884,7 +884,7 @@ public final class MaterialsStore {
 				int carriedCount = 0;
 				Identifier id = Identifier.tryParse(e.itemId);
 				if (id != null) {
-					Item item = Registries.ITEM.get(id);
+					Item item = BuiltInRegistries.ITEM.getValue(id);
 					carriedCount = carried.getInt(item);
 				}
 				int avail = e.available + carriedCount;
@@ -941,15 +941,15 @@ public final class MaterialsStore {
 		if (claimedItems.contains(item)) {
 			counts.addTo(item, totalCount);
 		}
-		ContainerComponent container = stack.get(DataComponentTypes.CONTAINER);
+		ItemContainerContents container = stack.get(DataComponents.CONTAINER);
 		if (container != null) {
-			for (ItemStack nested : container.iterateNonEmpty()) {
+			for (var nestedT : container.nonEmptyItems()) { ItemStack nested = nestedT.create();
 				countPlayerClaimedStack(nested, totalCount, claimedItems, counts);
 			}
 		}
-		BundleContentsComponent bundle = stack.get(DataComponentTypes.BUNDLE_CONTENTS);
+		BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
 		if (bundle != null && !bundle.isEmpty()) {
-			for (ItemStack nested : bundle.iterate()) {
+			for (var nestedT : bundle.items()) { ItemStack nested = nestedT.create();
 				countPlayerClaimedStack(nested, totalCount, claimedItems, counts);
 			}
 		}
@@ -962,7 +962,7 @@ public final class MaterialsStore {
 				if (e.claimedBy == null || e.claimedBy.isEmpty()) continue;
 				Identifier id = Identifier.tryParse(e.itemId);
 				if (id == null) continue;
-				Registries.ITEM.getOptionalValue(id).ifPresent(item ->
+				BuiltInRegistries.ITEM.getOptional(id).ifPresent(item ->
 					claimedItemsByPlayer.computeIfAbsent(e.claimedBy, k -> new ReferenceOpenHashSet<>()).add(item)
 				);
 			}
@@ -1297,11 +1297,11 @@ public final class MaterialsStore {
 
 	private static int countLoadedChunks(ProjectRuntime rt) {
 		if (server == null) return 0;
-		ServerWorld world = server.getWorld(rt.dimensionKey);
+		ServerLevel world = server.getLevel(rt.dimensionKey);
 		if (world == null) return 0;
 		int loaded = 0;
 		for (long ck : rt.chunkKeys) {
-			if (world.getChunkManager().getWorldChunk(ChunkPos.getPackedX(ck), ChunkPos.getPackedZ(ck)) != null) {
+			if (world.getChunkSource().getChunkNow(ChunkPos.getX(ck), ChunkPos.getZ(ck)) != null) {
 				loaded++;
 			}
 		}
@@ -1383,7 +1383,7 @@ public final class MaterialsStore {
 		for (var entry : rt.chunks.long2ObjectEntrySet()) {
 			long ck = entry.getLongKey();
 			ProjectRuntime.ChunkBlueprint cb = entry.getValue();
-			String key = ChunkPos.getPackedX(ck) + "," + ChunkPos.getPackedZ(ck);
+			String key = ChunkPos.getX(ck) + "," + ChunkPos.getZ(ck);
 			ChunkProgress cp = cache.chunks.get(key);
 			if (cp == null || cp.size != cb.size()) continue;
 
@@ -1402,7 +1402,7 @@ public final class MaterialsStore {
 
 	private static void rebuildWorldChunkIndex() {
 		worldChunkIndex.clear();
-		Map<RegistryKey<World>, Long2ObjectOpenHashMap<List<ChunkBinding>>> temp = new IdentityHashMap<>();
+		Map<ResourceKey<Level>, Long2ObjectOpenHashMap<List<ChunkBinding>>> temp = new IdentityHashMap<>();
 		for (var entry : runtimes.entrySet()) {
 			String name = entry.getKey();
 			ProjectRuntime rt = entry.getValue();
@@ -1439,13 +1439,13 @@ public final class MaterialsStore {
 		if (server == null) return 0;
 		ProjectRuntime rt = runtimes.get(name);
 		if (rt == null) return 0;
-		ServerWorld world = server.getWorld(rt.dimensionKey);
+		ServerLevel world = server.getLevel(rt.dimensionKey);
 		if (world == null) return 0;
 		int queued = 0;
 		for (long ck : rt.chunkKeys) {
 			ProjectRuntime.ChunkBlueprint cb = rt.chunks.get(ck);
 			if (cb == null || cb.verified) continue;
-			if (world.getChunkManager().getWorldChunk(ChunkPos.getPackedX(ck), ChunkPos.getPackedZ(ck)) != null) {
+			if (world.getChunkSource().getChunkNow(ChunkPos.getX(ck), ChunkPos.getZ(ck)) != null) {
 				if (enqueueVerifyChunk(name, ck)) queued++;
 			}
 		}
@@ -1658,7 +1658,7 @@ public final class MaterialsStore {
 				cp.size = cb.size();
 				byte[] rawBits = cb.exportBits();
 				cp.bitsBase64 = rawBits.length == 0 ? "" : Base64.getEncoder().encodeToString(rawBits);
-				cache.chunks.put(ChunkPos.getPackedX(ck) + "," + ChunkPos.getPackedZ(ck), cp);
+				cache.chunks.put(ChunkPos.getX(ck) + "," + ChunkPos.getZ(ck), cp);
 			}
 			String json = COMPACT_GSON.toJson(cache);
 			MaterialsAsyncIO.writeAtomicAsync(projectsDir.resolve(name + ".progress.json"), json);
@@ -1791,7 +1791,7 @@ public final class MaterialsStore {
 
 	private static final class StorageChunkTarget {
 		final StorageIndex index;
-		final RegistryKey<World> dimKey;
+		final ResourceKey<Level> dimKey;
 		final int cx, cz;
 		final String chunkKey;
 		final List<StorageRegion> dimRegions;
@@ -1799,7 +1799,7 @@ public final class MaterialsStore {
 
 		StorageChunkTarget(
 			StorageIndex index,
-			RegistryKey<World> dimKey,
+			ResourceKey<Level> dimKey,
 			int cx,
 			int cz,
 			String chunkKey,

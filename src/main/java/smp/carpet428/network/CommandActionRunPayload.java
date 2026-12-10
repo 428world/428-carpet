@@ -1,13 +1,13 @@
 package smp.carpet428.network;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import smp.carpet428.Carpet428;
 
-public record CommandActionRunPayload(String packId) implements CustomPayload {
-    public static final Id<CommandActionRunPayload> ID = new Id<>(Carpet428.id("run_command_action"));
-    public static final PacketCodec<RegistryByteBuf, CommandActionRunPayload> CODEC = PacketCodec.of(
-        (p, b) -> b.writeString(p.packId, 36), b -> new CommandActionRunPayload(b.readString(36)));
-    @Override public Id<? extends CustomPayload> getId() { return ID; }
+public record CommandActionRunPayload(String packId) implements CustomPacketPayload {
+    public static final Type<CommandActionRunPayload> ID = new Type<>(Carpet428.id("run_command_action"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, CommandActionRunPayload> CODEC = StreamCodec.ofMember(
+        (p, b) -> b.writeUtf(p.packId, 36), b -> new CommandActionRunPayload(b.readUtf(36)));
+    @Override public Type<? extends CustomPacketPayload> type() { return ID; }
 }

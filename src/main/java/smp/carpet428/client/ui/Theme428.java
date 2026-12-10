@@ -1,12 +1,12 @@
 package smp.carpet428.client.ui;
 
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 public final class Theme428 {
     private static final String[] GEAR = {
@@ -25,7 +25,7 @@ public final class Theme428 {
     };
 
     /** Engranaje en píxeles (12×12), para botones de ajustes. */
-    public static void drawGear(net.minecraft.client.gui.DrawContext c, int x, int y, int color) {
+    public static void drawGear(net.minecraft.client.gui.GuiGraphicsExtractor c, int x, int y, int color) {
         for (int r = 0; r < GEAR.length; r++) {
             String row = GEAR[r];
             int start = -1;
@@ -90,61 +90,61 @@ public final class Theme428 {
         return ((alpha & 0xFF) << 24) | (rgb & 0x00FFFFFF);
     }
 
-    public static void drawPanel(DrawContext c, int x, int y, int w, int h) {
+    public static void drawPanel(GuiGraphicsExtractor c, int x, int y, int w, int h) {
         c.fill(x - 2, y + 2, x + w + 2, y + h + 4, 0x55000000);
         c.fill(x, y, x + w, y + h, PANEL_BG);
-        c.drawBorder(x, y, w, h, BORDER_BRIGHT);
+        c.outline(x, y, w, h, BORDER_BRIGHT);
         c.fill(x + 1, y + 1, x + w - 1, y + 2, TOP_HIGHLIGHT);
     }
 
-    public static void drawCard(DrawContext c, int x, int y, int w, int h, int bg, int border) {
+    public static void drawCard(GuiGraphicsExtractor c, int x, int y, int w, int h, int bg, int border) {
         c.fill(x, y, x + w, y + h, bg);
-        c.drawBorder(x, y, w, h, border);
+        c.outline(x, y, w, h, border);
     }
 
-    public static void drawHeader(DrawContext c, int x, int y, int w, int h) {
+    public static void drawHeader(GuiGraphicsExtractor c, int x, int y, int w, int h) {
         c.fill(x + 1, y + 1, x + w - 1, y + h, HEADER_BG);
         c.fill(x + 1, y + h - 1, x + w - 1, y + h, BORDER_SUBTLE);
         c.fill(x + 1, y + 1, x + w - 1, y + 2, TOP_HIGHLIGHT);
     }
 
-    public static void drawFooter(DrawContext c, int x, int y, int w, int bottomY) {
+    public static void drawFooter(GuiGraphicsExtractor c, int x, int y, int w, int bottomY) {
         c.fill(x + 1, y, x + w - 1, bottomY - 1, FOOTER_BG);
         c.fill(x + 1, y, x + w - 1, y + 1, BORDER_SUBTLE);
     }
 
-    public static void drawProgressBar(DrawContext c, int x, int y, int w, int h, float ratio, int fillColor) {
+    public static void drawProgressBar(GuiGraphicsExtractor c, int x, int y, int w, int h, float ratio, int fillColor) {
         float clamped = Math.max(0f, Math.min(1f, ratio));
         c.fill(x, y, x + w, y + h, 0xFF08080A);
-        c.drawBorder(x, y, w, h, 0xFF24242B);
+        c.outline(x, y, w, h, 0xFF24242B);
         int fillW = Math.round(w * clamped);
         if (fillW > 0) {
             c.fill(x, y, x + fillW, y + h, fillColor);
         }
     }
 
-    public static int drawBadge(DrawContext c, TextRenderer tr, int x, int y, String text, int bg, int fg) {
-        int tw = tr.getWidth(text);
+    public static int drawBadge(GuiGraphicsExtractor c, Font tr, int x, int y, String text, int bg, int fg) {
+        int tw = tr.width(text);
         int w = tw + 10;
         int h = 13;
         c.fill(x, y, x + w, y + h, bg);
-        c.drawBorder(x, y, w, h, withAlpha(fg, 0x60));
-        c.drawText(tr, text, x + 5, y + 3, fg, false);
+        c.outline(x, y, w, h, withAlpha(fg, 0x60));
+        c.text(tr, text, x + 5, y + 3, fg, false);
         return w;
     }
 
-    public static void drawItemIcon(DrawContext c, String itemId, int x, int y) {
+    public static void drawItemIcon(GuiGraphicsExtractor c, String itemId, int x, int y) {
         if (itemId == null || itemId.isEmpty()) return;
         Identifier id = Identifier.tryParse(itemId);
         if (id == null) return;
-        Item item = Registries.ITEM.get(id);
+        Item item = BuiltInRegistries.ITEM.getValue(id);
         if (item != Items.AIR) {
-            c.drawItem(new ItemStack(item), x, y);
+            c.item(new ItemStack(item), x, y);
         }
     }
 
     public static void drawScrollbar(
-        DrawContext c,
+        GuiGraphicsExtractor c,
         int x,
         int top,
         int bottom,
@@ -164,11 +164,11 @@ public final class Theme428 {
         c.fill(x, barY, x + 4, barY + barH, active ? SCROLLBAR_THUMB_ACTIVE : SCROLLBAR_THUMB);
     }
 
-    public static String ellipsize(TextRenderer tr, String text, int maxWidth) {
+    public static String ellipsize(Font tr, String text, int maxWidth) {
         if (text == null) return "";
-        if (tr.getWidth(text) <= maxWidth) return text;
+        if (tr.width(text) <= maxWidth) return text;
         String ellipsis = "\u2026";
-        int ew = tr.getWidth(ellipsis);
-        return tr.trimToWidth(text, Math.max(0, maxWidth - ew)) + ellipsis;
+        int ew = tr.width(ellipsis);
+        return tr.plainSubstrByWidth(text, Math.max(0, maxWidth - ew)) + ellipsis;
     }
 }

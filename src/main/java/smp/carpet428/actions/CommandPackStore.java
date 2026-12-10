@@ -4,7 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.level.storage.LevelResource;
 import smp.carpet428.Carpet428;
 
 import java.lang.reflect.Type;
@@ -28,7 +28,7 @@ public final class CommandPackStore {
     private CommandPackStore() { }
 
     public static void load(MinecraftServer server) {
-        file = server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("carpet428_command_packs.json");
+        file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_command_packs.json");
         packs = new ArrayList<>();
         try {
             if (Files.exists(file)) {

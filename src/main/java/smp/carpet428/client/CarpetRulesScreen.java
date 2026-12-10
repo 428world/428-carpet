@@ -1,4 +1,7 @@
 package smp.carpet428.client;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
@@ -12,12 +15,12 @@ import java.util.Locale;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.network.ServerInfo;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Text;
 import net.minecraft.util.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiScreen;
 import smp.carpet428.client.ui.UiTextField;
@@ -94,6 +97,9 @@ public final class CarpetRulesScreen extends UiScreen {
     // Edición en línea de valores numéricos / texto libre
     private String editingKey;
     private UiTextField valueField;
+    // Valores sugeridos bajo el campo en edición (geometría del último frame)
+    private List<String> editOptions = List.of();
+    private int editOptX, editOptY, editOptW;
 
     // Desplegables (modo de guardado y valores de enums)
     private Popup popup = Popup.NONE;
@@ -105,7 +111,7 @@ public final class CarpetRulesScreen extends UiScreen {
     private int saveBtnX, saveBtnY, saveBtnW;
 
     public CarpetRulesScreen(String json) {
-        super(Text.literal("Reglas"));
+        super(Component.literal("Reglas"));
         this.rules = decode(json);
     }
 
@@ -124,19 +130,19 @@ public final class CarpetRulesScreen extends UiScreen {
 
     @Override
     protected void init() {
-        String prevQuery = searchField != null ? searchField.getText() : "";
-        String prevEdit = valueField != null ? valueField.getText() : null;
-        clearChildren();
+        String prevQuery = searchField != null ? searchField.getValue() : "";
+        String prevEdit = valueField != null ? valueField.getValue() : null;
+        clearWidgets();
         layoutPanel();
 
-        searchField = new UiTextField(textRenderer, contentX(), panelY + 52, contentW(), 20, "Regla, descripción o categoría…");
+        searchField = new UiTextField(font, contentX(), panelY + 52, contentW(), 20, "Regla, descripción o categoría…");
         searchField.setMaxLength(80);
-        searchField.setText(prevQuery);
-        searchField.setChangedListener(s -> {
+        searchField.setValue(prevQuery);
+        searchField.setResponder(s -> {
             targetListScroll = 0;
             listScroll = 0;
         });
-        addSelectableChild(searchField);
+        addWidget(searchField);
 
         if (editingKey != null) {
             RuleSnapshot r = find(editingKey);
@@ -144,10 +150,10 @@ public final class CarpetRulesScreen extends UiScreen {
                 editingKey = null;
                 valueField = null;
             } else {
-                valueField = new UiTextField(textRenderer, 0, 0, FIELD_W, 16, "");
+                valueField = new UiTextField(font, 0, 0, FIELD_W, 16, "");
                 valueField.setMaxLength(128);
-                valueField.setText(prevEdit != null ? prevEdit : r.value);
-                addSelectableChild(valueField);
+                valueField.setValue(prevEdit != null ? prevEdit : r.value);
+                addWidget(valueField);
                 setFocused(valueField);
                 valueField.setFocused(true);
             }
@@ -202,7 +208,7 @@ public final class CarpetRulesScreen extends UiScreen {
     }
 
     private List<RuleSnapshot> filteredRules() {
-        String q = searchField != null ? searchField.getText().trim().toLowerCase(Locale.ROOT) : "";
+        String q = searchField != null ? searchField.getValue().trim().toLowerCase(Locale.ROOT) : "";
         List<RuleSnapshot> out = new ArrayList<>();
         for (RuleSnapshot r : rules) {
             if ("FAV".equals(scope) && !Favorites.has(key(r))) continue;
@@ -335,7 +341,7 @@ public final class CarpetRulesScreen extends UiScreen {
         final RuleSnapshot r;
         final Kind kind;
         final boolean expanded;
-        final List<OrderedText> lines;
+        final List<FormattedCharSequence> lines;
         final int offset, height;
         int y;
 
@@ -346,7 +352,7 @@ public final class CarpetRulesScreen extends UiScreen {
             this.expanded = key(r).equals(expandedKey);
             if (expanded) {
                 String desc = r.description != null && !r.description.isBlank() ? r.description : "Sin descripción.";
-                lines = textRenderer.wrapLines(Text.literal(desc), Math.max(60, textMaxW()));
+                lines = font.split(Component.literal(desc), Math.max(60, textMaxW()));
                 height = Math.max(ROW_H, 21 + lines.size() * 10 + 16);
             } else {
                 lines = List.of();
@@ -375,7 +381,7 @@ public final class CarpetRulesScreen extends UiScreen {
         }
         int copyX() {
             String meta = metaText();
-            return textX() + textRenderer.getWidth(meta);
+            return textX() + font.width(meta);
         }
         int copyY() { return y + height - 13; }
         String copyLabel() {
@@ -385,14 +391,14 @@ public final class CarpetRulesScreen extends UiScreen {
         boolean overCopy(double mx, double my) {
             if (!expanded) return false;
             int cx = copyX();
-            return mx >= cx && mx < cx + textRenderer.getWidth(copyLabel()) && my >= copyY() - 1 && my < copyY() + 9;
+            return mx >= cx && mx < cx + font.width(copyLabel()) && my >= copyY() - 1 && my < copyY() + 9;
         }
         String metaText() {
             String cats = r.categories == null || r.categories.isEmpty() ? "—" : String.join(", ", r.categories);
             String text = "Por defecto: " + r.defaultValue + "  ·  Categorías: " + cats + "  ·  ";
-            int max = w() - 26 - textRenderer.getWidth(copyLabel());
-            if (textRenderer.getWidth(text) > max) {
-                text = Theme428.ellipsize(textRenderer, text.substring(0, text.length() - 5), max - textRenderer.getWidth("  ·  ")) + "  ·  ";
+            int max = w() - 26 - font.width(copyLabel());
+            if (font.width(text) > max) {
+                text = Theme428.ellipsize(font, text.substring(0, text.length() - 5), max - font.width("  ·  ")) + "  ·  ";
             }
             return text;
         }
@@ -437,7 +443,7 @@ public final class CarpetRulesScreen extends UiScreen {
     private void setStatus(String msg, boolean error) {
         statusMessage = msg;
         statusError = error;
-        statusUntil = Util.getMeasuringTimeMs() + 6000;
+        statusUntil = Util.getMillis() + 6000;
     }
 
     private void openInlineEdit(RuleSnapshot r) {
@@ -448,14 +454,15 @@ public final class CarpetRulesScreen extends UiScreen {
 
     private void closeInlineEdit() {
         editingKey = null;
-        if (valueField != null) remove(valueField);
+        editOptions = List.of();
+        if (valueField != null) removeWidget(valueField);
         valueField = null;
     }
 
     private void submitInlineEdit() {
         RuleSnapshot r = editingKey != null ? find(editingKey) : null;
         if (r != null && valueField != null) {
-            String val = valueField.getText().trim();
+            String val = valueField.getValue().trim();
             if (!val.isEmpty() && !val.equals(r.value)) setRule(r, val);
         }
         closeInlineEdit();
@@ -466,7 +473,7 @@ public final class CarpetRulesScreen extends UiScreen {
         popupRule = null;
         popupOptions = List.of("guardar en carpet.conf", "solo esta sesión");
         int w = 0;
-        for (String o : popupOptions) w = Math.max(w, textRenderer.getWidth(o));
+        for (String o : popupOptions) w = Math.max(w, font.width(o));
         popupW = Math.max(saveBtnW, w + 24);
         popupX = saveBtnX + saveBtnW - popupW;
         popupY = saveBtnY + 22;
@@ -478,7 +485,7 @@ public final class CarpetRulesScreen extends UiScreen {
         popupRule = row.r;
         popupOptions = new ArrayList<>(row.r.suggestions);
         int w = 0;
-        for (String o : popupOptions) w = Math.max(w, textRenderer.getWidth(o));
+        for (String o : popupOptions) w = Math.max(w, font.width(o));
         popupW = Math.max(row.ctrlW(), w + 24);
         popupX = Math.min(row.ctrlX(), panelX + panelW - 8 - popupW);
         int h = Math.min(POPUP_MAX_ROWS, popupOptions.size()) * POPUP_ROW_H + 4;
@@ -488,6 +495,42 @@ public final class CarpetRulesScreen extends UiScreen {
         popupScroll = Math.max(0, Math.min(Math.max(0, popupOptions.size() - POPUP_MAX_ROWS), cur - POPUP_MAX_ROWS / 2));
     }
 
+    /** Sugerencias de la regla que encajan con lo escrito; si no encaja ninguna, todas. */
+    private static List<String> editSuggestions(RuleSnapshot r, String typed) {
+        if (r.suggestions == null || r.suggestions.isEmpty()) return List.of();
+        String t = typed == null ? "" : typed.trim().toLowerCase(java.util.Locale.ROOT);
+        List<String> out = new ArrayList<>();
+        for (String o : r.suggestions) if (o.toLowerCase(java.util.Locale.ROOT).startsWith(t)) out.add(o);
+        if (out.isEmpty() || (out.size() == 1 && out.get(0).equalsIgnoreCase(t))) out = new ArrayList<>(r.suggestions);
+        return out.size() > POPUP_MAX_ROWS ? out.subList(0, POPUP_MAX_ROWS) : out;
+    }
+
+    private boolean editOptionsShown() {
+        return editingKey != null && valueField != null && !editOptions.isEmpty();
+    }
+
+    private int editOptionAt(double mx, double my) {
+        if (!editOptionsShown() || mx < editOptX || mx >= editOptX + editOptW) return -1;
+        int idx = (int) Math.floor((my - editOptY - 2) / POPUP_ROW_H);
+        return my >= editOptY + 2 && idx >= 0 && idx < editOptions.size() ? idx : -1;
+    }
+
+    private void drawEditOptions(GuiGraphicsExtractor c, int mx, int my) {
+        c.nextStratum();
+        RuleSnapshot r = find(editingKey);
+        Theme428.drawCard(c, editOptX, editOptY, editOptW, editOptions.size() * POPUP_ROW_H + 4, Theme428.HEADER_BG, Theme428.BORDER_BRIGHT);
+        int hoverIdx = editOptionAt(mx, my);
+        for (int i = 0; i < editOptions.size(); i++) {
+            String opt = editOptions.get(i);
+            int ry = editOptY + 2 + i * POPUP_ROW_H;
+            boolean hover = i == hoverIdx, sel = r != null && opt.equals(r.value);
+            if (hover) c.fill(editOptX + 2, ry, editOptX + editOptW - 2, ry + POPUP_ROW_H, Theme428.CARD_HOVER);
+            if (sel) c.text(font, "✔", editOptX + 6, ry + 3, Theme428.TEXT_PRIMARY, false);
+            c.text(font, Theme428.ellipsize(font, opt, editOptW - 24), editOptX + 18, ry + 3,
+                sel || hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+        }
+    }
+
     private int popupH() {
         return Math.min(POPUP_MAX_ROWS, popupOptions.size()) * POPUP_ROW_H + 4;
     }
@@ -495,7 +538,7 @@ public final class CarpetRulesScreen extends UiScreen {
     // ------------------------------------------------------------------ render
 
     @Override
-    public void render(DrawContext c, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor c, int mouseX, int mouseY, float delta) {
         layoutPanel();
         boolean popupOpen = popup != Popup.NONE;
         int mx = popupOpen ? -10000 : mouseX;
@@ -517,7 +560,7 @@ public final class CarpetRulesScreen extends UiScreen {
         listScroll = Math.max(0, Math.min(listScroll, maxL));
         placeRows(rows);
 
-        renderBackground(c, mouseX, mouseY, delta);
+        extractBackground(c, mouseX, mouseY, delta);
         long modCount = rules.stream().filter(r -> !r.isDefault).count();
         drawWindowFrame(c, "Reglas", rules.size() + " reglas  ·  " + modCount + " modificadas");
         drawCloseButton(c, mx, my);
@@ -529,10 +572,10 @@ public final class CarpetRulesScreen extends UiScreen {
 
         String tooltip = null;
         if (rows.isEmpty()) {
-            String empty = "FAV".equals(scope) && (searchField == null || searchField.getText().isBlank())
+            String empty = "FAV".equals(scope) && (searchField == null || searchField.getValue().isBlank())
                 ? "Aún no hay favoritas  ·  pulsa ★ en una regla para fijarla"
                 : "No hay reglas que coincidan.";
-            c.drawCenteredTextWithShadow(textRenderer, empty, listX() + listW() / 2, lTop + (lBottom - lTop) / 2 - 4, Theme428.TEXT_SECONDARY);
+            c.centeredText(font, empty, listX() + listW() / 2, lTop + (lBottom - lTop) / 2 - 4, Theme428.TEXT_SECONDARY);
         } else {
             c.enableScissor(listX() - 2, lTop, panelX + panelW - 4, lBottom);
             boolean editVisible = false;
@@ -549,43 +592,45 @@ public final class CarpetRulesScreen extends UiScreen {
         }
 
         drawFooter(c);
-        super.render(c, mouseX, mouseY, delta);
+        super.extractRenderState(c, mouseX, mouseY, delta);
 
         if (popupOpen) {
             drawPopup(c, mouseX, mouseY);
+        } else if (editOptionsShown()) {
+            drawEditOptions(c, mouseX, mouseY);
         } else if (isCloseButtonHit(mx, my)) {
-            c.drawTooltip(textRenderer, Text.literal("Cerrar"), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal("Cerrar"), mx, my);
         } else if (overSaveSelector(mx, my)) {
-            c.drawTooltip(textRenderer, Text.literal(saveDefault
+            c.setTooltipForNextFrame(font, Component.literal(saveDefault
                 ? "Cada cambio se escribe también en carpet.conf y se mantiene al reiniciar"
                 : "Los cambios solo duran hasta que se reinicie el servidor"), mx, my);
         } else if (tooltip != null) {
-            c.drawTooltip(textRenderer, Text.literal(tooltip), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal(tooltip), mx, my);
         }
     }
 
-    private void drawSaveSelector(DrawContext c, int mx, int my) {
+    private void drawSaveSelector(GuiGraphicsExtractor c, int mx, int my) {
         String prefix = "Al cambiar: ";
         String value = saveDefault ? "guardar en carpet.conf" : "solo esta sesión";
-        saveBtnW = textRenderer.getWidth(prefix + value + " ▾") + 16;
+        saveBtnW = font.width(prefix + value + " ▾") + 16;
         saveBtnX = panelX + panelW - 36 - saveBtnW;
         saveBtnY = panelY + 10;
         boolean hover = overSaveSelector(mx, my) || popup == Popup.SAVE;
         Theme428.drawCard(c, saveBtnX, saveBtnY, saveBtnW, 20, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG,
             hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
         int tx = saveBtnX + 8;
-        c.drawText(textRenderer, prefix, tx, saveBtnY + 6, Theme428.TEXT_SECONDARY, false);
-        tx += textRenderer.getWidth(prefix);
-        c.drawText(textRenderer, value, tx, saveBtnY + 6, Theme428.TEXT_PRIMARY, false);
-        tx += textRenderer.getWidth(value + " ");
-        c.drawText(textRenderer, "▾", tx, saveBtnY + 6, Theme428.TEXT_SECONDARY, false);
+        c.text(font, prefix, tx, saveBtnY + 6, Theme428.TEXT_SECONDARY, false);
+        tx += font.width(prefix);
+        c.text(font, value, tx, saveBtnY + 6, Theme428.TEXT_PRIMARY, false);
+        tx += font.width(value + " ");
+        c.text(font, "▾", tx, saveBtnY + 6, Theme428.TEXT_SECONDARY, false);
     }
 
     private boolean overSaveSelector(double mx, double my) {
         return saveBtnW > 0 && mx >= saveBtnX && mx < saveBtnX + saveBtnW && my >= saveBtnY && my < saveBtnY + 20;
     }
 
-    private void drawSidebar(DrawContext c, List<SideItem> items, int mx, int my) {
+    private void drawSidebar(GuiGraphicsExtractor c, List<SideItem> items, int mx, int my) {
         int sTop = sideTop(), sBottom = sideBottom();
         c.fill(panelX + 1, panelY + 44, panelX + SIDEBAR_W, panelY + panelH - 32, Theme428.SIDEBAR_BG);
         c.fill(panelX + SIDEBAR_W, panelY + 44, panelX + SIDEBAR_W + 1, panelY + panelH - 32, Theme428.BORDER_SUBTLE);
@@ -595,7 +640,7 @@ public final class CarpetRulesScreen extends UiScreen {
             int h = it.height();
             if (y + h >= sTop && y <= sBottom) {
                 if (it.group) {
-                    c.drawText(textRenderer, it.label.toUpperCase(Locale.ROOT), panelX + 10, y + 7, Theme428.TEXT_MUTED, false);
+                    c.text(font, it.label.toUpperCase(Locale.ROOT), panelX + 10, y + 7, Theme428.TEXT_MUTED, false);
                 } else {
                     boolean sel = it.id.equals(scope);
                     boolean hover = my >= sTop && my < sBottom && mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= y && my < y + h - 2;
@@ -608,7 +653,7 @@ public final class CarpetRulesScreen extends UiScreen {
                     int tx = panelX + 12 + it.depth * 10;
                     if (it.depth > 0) c.fill(panelX + 14, y, panelX + 15, y + h, Theme428.BORDER_SUBTLE);
                     if (it.mod != null) {
-                        c.drawText(textRenderer, it.expanded ? "▾" : "▸", tx, y + 5, Theme428.TEXT_MUTED, false);
+                        c.text(font, it.expanded ? "▾" : "▸", tx, y + 5, Theme428.TEXT_MUTED, false);
                         tx += 10;
                     }
                     if (it.dot) {
@@ -616,11 +661,11 @@ public final class CarpetRulesScreen extends UiScreen {
                         tx += 8;
                     }
                     String count = String.valueOf(it.count);
-                    int cw = textRenderer.getWidth(count);
+                    int cw = font.width(count);
                     int right = panelX + SIDEBAR_W - 10;
-                    c.drawText(textRenderer, count, right - cw, y + 5, Theme428.TEXT_MUTED, false);
-                    String label = Theme428.ellipsize(textRenderer, it.label, right - cw - 6 - tx);
-                    c.drawText(textRenderer, label, tx, y + 5, sel || hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                    c.text(font, count, right - cw, y + 5, Theme428.TEXT_MUTED, false);
+                    String label = Theme428.ellipsize(font, it.label, right - cw - 6 - tx);
+                    c.text(font, label, tx, y + 5, sel || hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
                 }
             }
             y += h;
@@ -629,7 +674,7 @@ public final class CarpetRulesScreen extends UiScreen {
     }
 
     /** Dibuja una fila y devuelve el tooltip que corresponde al ratón, si hay. */
-    private String drawRow(DrawContext c, Row row, int mx, int my, float delta, int realMx, int realMy) {
+    private String drawRow(GuiGraphicsExtractor c, Row row, int mx, int my, float delta, int realMx, int realMy) {
         RuleSnapshot r = row.r;
         boolean modified = !r.isDefault;
         boolean over = mx >= row.x() && mx < row.x() + row.w() && my >= row.y && my < row.y + row.height;
@@ -642,7 +687,7 @@ public final class CarpetRulesScreen extends UiScreen {
         boolean fav = Favorites.has(key(r));
         boolean overStar = row.overStar(mx, my);
         if (fav || over) {
-            c.drawText(textRenderer, "★", row.starX(), row.y + 8,
+            c.text(font, "★", row.starX(), row.y + 8,
                 fav ? (overStar ? Theme428.TEXT_SECONDARY : AMBER) : (overStar ? Theme428.TEXT_PRIMARY : Theme428.BORDER_BRIGHT), false);
         }
         if (overStar) tip = fav ? "Quitar de favoritas" : "Añadir a favoritas";
@@ -654,31 +699,31 @@ public final class CarpetRulesScreen extends UiScreen {
             tx += 8;
         }
         int maxW = row.textMaxW() - (tx - row.textX());
-        String name = Theme428.ellipsize(textRenderer, r.name, maxW);
-        c.drawText(textRenderer, name, tx, row.y + 7, Theme428.TEXT_PRIMARY, true);
-        int modX = tx + textRenderer.getWidth(name) + 6;
+        String name = Theme428.ellipsize(font, r.name, maxW);
+        c.text(font, name, tx, row.y + 7, Theme428.TEXT_PRIMARY, true);
+        int modX = tx + font.width(name) + 6;
         int modAvail = row.textX() + row.textMaxW() - modX;
         if (modAvail > 20) {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, modLabel(r), modAvail), modX, row.y + 7, Theme428.TEXT_MUTED, false);
+            c.text(font, Theme428.ellipsize(font, modLabel(r), modAvail), modX, row.y + 7, Theme428.TEXT_MUTED, false);
         }
         if (row.expanded) {
             int ly = row.y + 20;
-            for (OrderedText line : row.lines) {
-                c.drawText(textRenderer, line, row.textX(), ly, Theme428.TEXT_SECONDARY, false);
+            for (FormattedCharSequence line : row.lines) {
+                c.text(font, line, row.textX(), ly, Theme428.TEXT_SECONDARY, false);
                 ly += 10;
             }
             String meta = row.metaText();
-            c.drawText(textRenderer, meta, row.textX(), row.copyY(), Theme428.TEXT_MUTED, false);
+            c.text(font, meta, row.textX(), row.copyY(), Theme428.TEXT_MUTED, false);
             boolean overCopy = row.overCopy(mx, my);
             int cx = row.copyX();
-            c.drawText(textRenderer, row.copyLabel(), cx, row.copyY(), overCopy ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            c.text(font, row.copyLabel(), cx, row.copyY(), overCopy ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             if (overCopy) {
-                c.fill(cx, row.copyY() + 9, cx + textRenderer.getWidth(row.copyLabel()), row.copyY() + 10, Theme428.TEXT_PRIMARY);
+                c.fill(cx, row.copyY() + 9, cx + font.width(row.copyLabel()), row.copyY() + 10, Theme428.TEXT_PRIMARY);
                 tip = commandFor(r);
             }
         } else {
             String desc = r.description != null ? r.description : "";
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, desc, row.textMaxW()), row.textX(), row.y + 20, Theme428.TEXT_SECONDARY, false);
+            c.text(font, Theme428.ellipsize(font, desc, row.textMaxW()), row.textX(), row.y + 20, Theme428.TEXT_SECONDARY, false);
         }
 
         // Control del valor
@@ -697,17 +742,26 @@ public final class CarpetRulesScreen extends UiScreen {
                 boolean open = popup == Popup.ENUM && popupRule != null && key(popupRule).equals(key(r));
                 Theme428.drawCard(c, x, y, ENUM_W, 16, overCtrl || open ? Theme428.CARD_HOVER : Theme428.INPUT_BG,
                     overCtrl || open ? Theme428.BORDER_BRIGHT : Theme428.INPUT_BORDER);
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, r.value, ENUM_W - 20), x + 6, y + 4, Theme428.TEXT_PRIMARY, false);
-                c.drawText(textRenderer, "▾", x + ENUM_W - 11, y + 4, Theme428.TEXT_SECONDARY, false);
+                c.text(font, Theme428.ellipsize(font, r.value, ENUM_W - 20), x + 6, y + 4, Theme428.TEXT_PRIMARY, false);
+                c.text(font, "▾", x + ENUM_W - 11, y + 4, Theme428.TEXT_SECONDARY, false);
             }
             case TEXT -> {
                 if (key(r).equals(editingKey) && valueField != null) {
                     valueField.setBoxBounds(x, y, FIELD_W, 16);
                     valueField.renderBox(c, x, y, FIELD_W, 16, realMx, realMy, delta);
+                    editOptions = editSuggestions(r, valueField.getValue());
+                    int w = FIELD_W;
+                    for (String o : editOptions) w = Math.max(w, font.width(o) + 24);
+                    editOptW = w;
+                    editOptX = Math.min(x, panelX + panelW - 8 - w);
+                    int h = editOptions.size() * POPUP_ROW_H + 4;
+                    editOptY = y + 18 + h <= panelY + panelH - 4 ? y + 18 : y - 2 - h;
                 } else {
                     Theme428.drawCard(c, x, y, FIELD_W, 16, Theme428.INPUT_BG, overCtrl ? Theme428.BORDER_BRIGHT : Theme428.INPUT_BORDER);
-                    c.drawText(textRenderer, Theme428.ellipsize(textRenderer, r.value, FIELD_W - 12), x + 6, y + 4, Theme428.TEXT_PRIMARY, false);
-                    if (overCtrl) tip = "Clic para editar  ·  Enter aplica, Esc cancela";
+                    c.text(font, Theme428.ellipsize(font, r.value, FIELD_W - 12), x + 6, y + 4, Theme428.TEXT_PRIMARY, false);
+                    if (overCtrl) tip = r.suggestions != null && !r.suggestions.isEmpty()
+                        ? "Opciones: " + String.join(", ", r.suggestions) + "  ·  clic para editar"
+                        : "Clic para editar  ·  Enter aplica, Esc cancela";
                 }
             }
         }
@@ -717,32 +771,32 @@ public final class CarpetRulesScreen extends UiScreen {
             boolean overReset = row.overReset(mx, my);
             int rx = row.resetX(), ry = row.resetY();
             if (overReset) Theme428.drawCard(c, rx, ry, RESET_W, 16, Theme428.CARD_HOVER, Theme428.BORDER_BRIGHT);
-            String label = Theme428.ellipsize(textRenderer, "↺ " + r.defaultValue, RESET_W - 10);
-            c.drawText(textRenderer, label, rx + 5, ry + 4, overReset ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            String label = Theme428.ellipsize(font, "↺ " + r.defaultValue, RESET_W - 10);
+            c.text(font, label, rx + 5, ry + 4, overReset ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             if (overReset) tip = "Volver al valor por defecto (" + r.defaultValue + ")";
         }
 
         return tip;
     }
 
-    private void drawFooter(DrawContext c) {
+    private void drawFooter(GuiGraphicsExtractor c) {
         int fy = panelY + panelH - 32;
         Theme428.drawFooter(c, panelX, fy, panelW, panelY + panelH);
         int ty = fy + 12;
-        if (!statusMessage.isEmpty() && Util.getMeasuringTimeMs() < statusUntil) {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, statusMessage, panelW - 28), panelX + 14, ty,
+        if (!statusMessage.isEmpty() && Util.getMillis() < statusUntil) {
+            c.text(font, Theme428.ellipsize(font, statusMessage, panelW - 28), panelX + 14, ty,
                 statusError ? AMBER : Theme428.TEXT_PRIMARY, false);
             return;
         }
         int x = panelX + 14;
-        c.drawText(textRenderer, "●", x, ty, AMBER, false);
-        x += textRenderer.getWidth("● ");
+        c.text(font, "●", x, ty, AMBER, false);
+        x += font.width("● ");
         String hint = "modificada respecto al default  ·  clic en la fila para ver la descripción completa  ·  ★ para fijar";
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, hint, panelX + panelW - 14 - x), x, ty, Theme428.TEXT_MUTED, false);
+        c.text(font, Theme428.ellipsize(font, hint, panelX + panelW - 14 - x), x, ty, Theme428.TEXT_MUTED, false);
     }
 
-    private void drawPopup(DrawContext c, int mx, int my) {
-        c.createNewRootLayer();
+    private void drawPopup(GuiGraphicsExtractor c, int mx, int my) {
+        c.nextStratum();
         int h = popupH();
         Theme428.drawCard(c, popupX, popupY, popupW, h, Theme428.HEADER_BG, Theme428.BORDER_BRIGHT);
         String current = popup == Popup.SAVE ? (saveDefault ? popupOptions.get(0) : popupOptions.get(1))
@@ -756,8 +810,8 @@ public final class CarpetRulesScreen extends UiScreen {
             boolean hover = mx >= popupX + 2 && mx < popupX + popupW - 2 && my >= ry && my < ry + POPUP_ROW_H;
             boolean sel = opt.equals(current);
             if (hover) c.fill(popupX + 2, ry, popupX + popupW - 2, ry + POPUP_ROW_H, Theme428.CARD_HOVER);
-            if (sel) c.drawText(textRenderer, "✔", popupX + 6, ry + 3, Theme428.TEXT_PRIMARY, false);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, opt, popupW - 24), popupX + 18, ry + 3,
+            if (sel) c.text(font, "✔", popupX + 6, ry + 3, Theme428.TEXT_PRIMARY, false);
+            c.text(font, Theme428.ellipsize(font, opt, popupW - 24), popupX + 18, ry + 3,
                 sel || hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
         }
         if (popupOptions.size() > POPUP_MAX_ROWS) {
@@ -772,7 +826,8 @@ public final class CarpetRulesScreen extends UiScreen {
     // ------------------------------------------------------------------ input
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (popup != Popup.NONE) {
             if (button == 0 && mx >= popupX && mx < popupX + popupW && my >= popupY && my < popupY + popupH()) {
                 int idx = (int) ((my - popupY - 2) / POPUP_ROW_H) + popupScroll;
@@ -789,11 +844,18 @@ public final class CarpetRulesScreen extends UiScreen {
             return true;
         }
         if (button == 0 && isCloseButtonHit(mx, my)) {
-            close();
+            onClose();
             return true;
         }
         if (button == 0 && overSaveSelector(mx, my)) {
             openSavePopup();
+            return true;
+        }
+        if (button == 0 && editOptionAt(mx, my) >= 0) {
+            RuleSnapshot r = find(editingKey);
+            String opt = editOptions.get(editOptionAt(mx, my));
+            if (r != null && !opt.equals(r.value)) setRule(r, opt);
+            closeInlineEdit();
             return true;
         }
         if (editingKey != null && valueField != null) {
@@ -801,7 +863,7 @@ public final class CarpetRulesScreen extends UiScreen {
             boolean inField = mx >= bx && mx < bx + FIELD_W && my >= by && my < by + 16;
             if (!inField) closeInlineEdit();
         }
-        if (super.mouseClicked(mx, my, button)) return true;
+        if (super.mouseClicked(event428, doubleClick428)) return true;
         if (button != 0) return false;
 
         // Barra lateral
@@ -852,7 +914,7 @@ public final class CarpetRulesScreen extends UiScreen {
                 }
             } else if (row.overCopy(mx, my)) {
                 String cmd = commandFor(r);
-                if (client != null) client.keyboard.setClipboard(cmd);
+                if (minecraft != null) minecraft.keyboardHandler.setClipboard(cmd);
                 setStatus("Copiado al portapapeles: " + cmd, false);
             } else {
                 expandedKey = key(r).equals(expandedKey) ? null : key(r);
@@ -863,20 +925,21 @@ public final class CarpetRulesScreen extends UiScreen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (popup != Popup.NONE && keyCode == 256) {
+    public boolean keyPressed(KeyEvent event428) {
+        int keyCode = event428.key(), scanCode = event428.keycode(), modifiers = event428.modifiers();
+        if (popup != Popup.NONE && keyCode == InputConstants.KEY_ESCAPE) {
             popup = Popup.NONE;
             return true;
         }
-        if (editingKey != null && (keyCode == 257 || keyCode == 335)) { // Enter / Enter del teclado numérico
+        if (editingKey != null && (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER)) { // Enter / Enter del teclado numérico
             submitInlineEdit();
             return true;
         }
-        if (editingKey != null && keyCode == 256) { // Esc cierra primero la edición
+        if (editingKey != null && keyCode == InputConstants.KEY_ESCAPE) { // Esc cierra primero la edición
             closeInlineEdit();
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event428);
     }
 
     @Override
@@ -901,21 +964,23 @@ public final class CarpetRulesScreen extends UiScreen {
     }
 
     @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+    public boolean mouseDragged(MouseButtonEvent event428, double dx, double dy) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (draggingScrollbar && button == 0) {
             updateListScrollFromMouse(my, buildRows(filteredRules()));
             return true;
         }
-        return super.mouseDragged(mx, my, button, dx, dy);
+        return super.mouseDragged(event428, dx, dy);
     }
 
     @Override
-    public boolean mouseReleased(double mx, double my, int button) {
+    public boolean mouseReleased(MouseButtonEvent event428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (button == 0 && draggingScrollbar) {
             draggingScrollbar = false;
             return true;
         }
-        return super.mouseReleased(mx, my, button);
+        return super.mouseReleased(event428);
     }
 
     private void updateListScrollFromMouse(double my, List<Row> rows) {
@@ -940,8 +1005,8 @@ public final class CarpetRulesScreen extends UiScreen {
         private static Map<String, List<String>> data;
 
         private static String serverKey() {
-            ServerInfo info = MinecraftClient.getInstance().getCurrentServerEntry();
-            if (info != null && info.address != null) return info.address.toLowerCase(Locale.ROOT);
+            ServerData info = Minecraft.getInstance().getCurrentServer();
+            if (info != null && info.ip != null) return info.ip.toLowerCase(Locale.ROOT);
             return "local";
         }
 

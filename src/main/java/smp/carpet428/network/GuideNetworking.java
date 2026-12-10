@@ -4,7 +4,7 @@ import com.google.gson.Gson;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.level.ServerPlayer;
 import smp.carpet428.guides.GuideStore;
 
 import java.util.Map;
@@ -19,12 +19,12 @@ public final class GuideNetworking {
     private GuideNetworking() {}
 
     public static void registerPayloads() {
-        PayloadTypeRegistry.playS2C().register(GuideDataPayload.ID, GuideDataPayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(GuideEditPayload.ID, GuideEditPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(GuideDataPayload.ID, GuideDataPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(GuideEditPayload.ID, GuideEditPayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(GuideEditPayload.ID, (p, c) -> {
-            if (!c.player().hasPermissionLevel(2)) return;
+            if (!c.player().permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
             String lang = p.lang().isBlank() ? GuideStore.defaultLang() : p.lang();
-            UUID id = c.player().getUuid();
+            UUID id = c.player().getUUID();
             if (p.operation().equals("append")) {
                 StringBuilder sb = PENDING.computeIfAbsent(id, k -> new StringBuilder());
                 if (sb.length() + p.value().length() <= GuideStore.MAX_MARKDOWN) sb.append(p.value());
@@ -61,15 +61,15 @@ public final class GuideNetworking {
         };
     }
 
-    public static void send(ServerPlayerEntity player, boolean open) { send(player, open, GuideStore.defaultLang()); }
+    public static void send(ServerPlayer player, boolean open) { send(player, open, GuideStore.defaultLang()); }
 
-    public static void send(ServerPlayerEntity player, boolean open, String lang) {
+    public static void send(ServerPlayer player, boolean open, String lang) {
         if (ServerPlayNetworking.canSend(player, GuideDataPayload.ID)) {
-            ServerPlayNetworking.send(player, new GuideDataPayload(GSON.toJson(GuideStore.library(lang)), open, player.hasPermissionLevel(2), lang));
+            ServerPlayNetworking.send(player, new GuideDataPayload(GSON.toJson(GuideStore.library(lang)), open, player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER), lang));
         }
     }
 
     public static void broadcast(MinecraftServer server, String lang) {
-        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) send(p, false, lang);
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) send(p, false, lang);
     }
 }

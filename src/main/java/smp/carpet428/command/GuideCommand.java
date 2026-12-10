@@ -1,3 +1,7 @@
 package smp.carpet428.command;
-import com.mojang.brigadier.CommandDispatcher;import net.minecraft.server.command.ServerCommandSource;import net.minecraft.server.network.ServerPlayerEntity;import net.minecraft.text.Text;import smp.carpet428.Carpet428Settings;import smp.carpet428.network.GuideNetworking;import static net.minecraft.server.command.CommandManager.literal;
-public final class GuideCommand {private GuideCommand(){}public static void register(CommandDispatcher<ServerCommandSource>d){d.register(literal("guide").requires(s->Carpet428Settings.commandGuide).executes(c->{ServerPlayerEntity p;try{p=c.getSource().getPlayerOrThrow();}catch(Exception e){c.getSource().sendError(Text.literal("Las guías se abren dentro del juego."));return 0;}GuideNetworking.send(p,true);return 1;}));}}
+import com.mojang.brigadier.CommandDispatcher;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import smp.carpet428.Carpet428Settings;import smp.carpet428.network.GuideNetworking;import static net.minecraft.commands.Commands.literal;
+public final class GuideCommand {private GuideCommand(){}public static void register(CommandDispatcher<CommandSourceStack>d){d.register(literal("guide").requires(s->Carpet428Settings.commandGuide).executes(c->{ServerPlayer p;try{p=c.getSource().getPlayerOrException();}catch(Exception e){c.getSource().sendFailure(Component.literal("Las guías se abren dentro del juego."));return 0;}GuideNetworking.send(p,true);return 1;}));}}

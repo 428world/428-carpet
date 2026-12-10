@@ -1,14 +1,14 @@
 package smp.carpet428.network;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import smp.carpet428.Carpet428;
 
-public record ExplorationMapTilePayload(String dimension, int regionX, int regionZ, int[] colors) implements CustomPayload {
-    public static final Id<ExplorationMapTilePayload> ID = new Id<>(Carpet428.id("exploration_map_tile"));
-    public static final PacketCodec<RegistryByteBuf, ExplorationMapTilePayload> CODEC = PacketCodec.of(
-        (payload, buffer) -> { buffer.writeString(payload.dimension,96); buffer.writeInt(payload.regionX); buffer.writeInt(payload.regionZ); buffer.writeIntArray(payload.colors); },
-        buffer -> new ExplorationMapTilePayload(buffer.readString(96),buffer.readInt(),buffer.readInt(),buffer.readIntArray(16_384)));
-    @Override public Id<? extends CustomPayload> getId() { return ID; }
+public record ExplorationMapTilePayload(String dimension, int regionX, int regionZ, int[] colors) implements CustomPacketPayload {
+    public static final Type<ExplorationMapTilePayload> ID = new Type<>(Carpet428.id("exploration_map_tile"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, ExplorationMapTilePayload> CODEC = StreamCodec.ofMember(
+        (payload, buffer) -> { buffer.writeUtf(payload.dimension,96); buffer.writeInt(payload.regionX); buffer.writeInt(payload.regionZ); buffer.writeVarIntArray(payload.colors); },
+        buffer -> new ExplorationMapTilePayload(buffer.readUtf(96),buffer.readInt(),buffer.readInt(),buffer.readVarIntArray(16_384)));
+    @Override public Type<? extends CustomPacketPayload> type() { return ID; }
 }

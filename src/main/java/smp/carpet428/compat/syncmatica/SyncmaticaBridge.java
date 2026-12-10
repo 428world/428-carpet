@@ -23,16 +23,16 @@ import com.google.gson.JsonParser;
 import com.google.gson.reflect.TypeToken;
 import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
-import net.minecraft.network.PacketByteBuf;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.WorldSavePath;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.storage.LevelResource;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Settings428;
 import smp.carpet428.materials.MaterialList;
@@ -111,7 +111,7 @@ final class SyncmaticaBridge {
 
 	static void start(MinecraftServer server) {
 		clear();
-		linksFile = server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("carpet428_syncmatica_links.json");
+		linksFile = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_syncmatica_links.json");
 		loadLinks();
 		active = true;
 		Carpet428.LOGGER.info("[428] Puente Syncmatica <-> Proyectos activo ({} enlaces guardados)", byProject.size());
@@ -427,17 +427,17 @@ final class SyncmaticaBridge {
 		for (ExchangeTarget target : broadcastTargets(ctx)) {
 			FeatureSet features = target.getFeatureSet();
 			if (features != null && features.hasFeature(Feature.MODIFY)) {
-				PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
-				buf.writeUuid(sp.getId());
+				FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+				buf.writeUUID(sp.getId());
 				com.putPositionData(sp, buf, target);
 				if (features.hasFeature(Feature.CORE_EX)) {
-					buf.writeUuid(modifier.uuid);
-					buf.writeString(modifier.getName());
+					buf.writeUUID(modifier.uuid);
+					buf.writeUtf(modifier.getName());
 				}
 				target.sendPacket(PacketType.MODIFY, buf, ctx);
 			} else {
 				sendRemove(ctx, target, sp.getId());
-				PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
+				FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
 				com.putMetaData(sp, buf, target);
 				target.sendPacket(PacketType.REGISTER_METADATA, buf, ctx);
 			}
@@ -445,8 +445,8 @@ final class SyncmaticaBridge {
 	}
 
 	private static void sendRemove(Context ctx, ExchangeTarget target, UUID id) {
-		PacketByteBuf buf = new PacketByteBuf(Unpooled.buffer());
-		buf.writeUuid(id);
+		FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+		buf.writeUUID(id);
 		target.sendPacket(PacketType.REMOVE_SYNCMATIC, buf, ctx);
 	}
 
@@ -463,7 +463,7 @@ final class SyncmaticaBridge {
 
 	private static PlayerIdentifier ownerFor(MinecraftServer server, Context ctx, String playerName) {
 		if (playerName != null && !playerName.isBlank()) {
-			ServerPlayerEntity player = server.getPlayerManager().getPlayer(playerName);
+			ServerPlayer player = server.getPlayerList().getPlayerByName(playerName);
 			if (player != null) return ctx.getPlayerIdentifierProvider().createOrGet(player.getGameProfile());
 		}
 		return PlayerIdentifier.MISSING_PLAYER;
@@ -483,10 +483,10 @@ final class SyncmaticaBridge {
 	/** En modo "all" todo vale; en modo "op" solo si el jugador es OP (conectado o no). */
 	private static boolean allowed(MinecraftServer server, GameProfile actor) {
 		if (mode() == Mode.ALL) return true;
-		if (actor == null || actor.getId() == null) return false;
-		ServerPlayerEntity online = server.getPlayerManager().getPlayer(actor.getId());
-		if (online != null) return online.hasPermissionLevel(2);
-		return server.getPlayerManager().isOperator(actor);
+		if (actor == null || actor.id() == null) return false;
+		ServerPlayer online = server.getPlayerList().getPlayer(actor.id());
+		if (online != null) return online.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
+		return server.getPlayerList().isOp(new net.minecraft.server.players.NameAndId(actor));
 	}
 
 	private static GameProfile profileOf(PlayerIdentifier id) {
@@ -495,23 +495,23 @@ final class SyncmaticaBridge {
 	}
 
 	private static String nameOf(GameProfile profile) {
-		return profile != null && profile.getName() != null && !profile.getName().isBlank() ? profile.getName() : "Alguien";
+		return profile != null && profile.name() != null && !profile.name().isBlank() ? profile.name() : "Alguien";
 	}
 
-	private static MutableText prefix() {
-		return Text.literal("[428] ").formatted(Formatting.GOLD);
+	private static MutableComponent prefix() {
+		return Component.literal("[428] ").withStyle(ChatFormatting.GOLD);
 	}
 
 	/** Aviso para todos los jugadores conectados. */
 	private static void announce(MinecraftServer server, String message) {
-		server.getPlayerManager().broadcast(prefix().append(Text.literal(message).formatted(Formatting.GRAY)), false);
+		server.getPlayerList().broadcastSystemMessage(prefix().append(Component.literal(message).withStyle(ChatFormatting.GRAY)), false);
 	}
 
 	/** Aviso solo para un jugador, si está conectado. */
 	private static void tell(MinecraftServer server, GameProfile who, String message) {
-		if (who == null || who.getId() == null) return;
-		ServerPlayerEntity player = server.getPlayerManager().getPlayer(who.getId());
-		if (player != null) player.sendMessage(prefix().append(Text.literal(message).formatted(Formatting.YELLOW)), false);
+		if (who == null || who.id() == null) return;
+		ServerPlayer player = server.getPlayerList().getPlayer(who.id());
+		if (player != null) player.sendSystemMessage(prefix().append(Component.literal(message).withStyle(ChatFormatting.YELLOW)));
 	}
 
 	// ==================== Conversión de posiciones ====================
@@ -614,19 +614,19 @@ final class SyncmaticaBridge {
 		return out;
 	}
 
-	private static BlockRotation rotation(String name) {
+	private static Rotation rotation(String name) {
 		try {
-			return BlockRotation.valueOf(name);
+			return Rotation.valueOf(name);
 		} catch (Exception e) {
-			return BlockRotation.NONE;
+			return Rotation.NONE;
 		}
 	}
 
-	private static BlockMirror mirror(String name) {
+	private static Mirror mirror(String name) {
 		try {
-			return BlockMirror.valueOf(name);
+			return Mirror.valueOf(name);
 		} catch (Exception e) {
-			return BlockMirror.NONE;
+			return Mirror.NONE;
 		}
 	}
 

@@ -2,10 +2,10 @@ package smp.carpet428.client;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.mojang.blaze3d.platform.Window;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.util.Window;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import smp.carpet428.Carpet428;
 
 import java.io.IOException;
@@ -56,48 +56,48 @@ public final class GuiScale428 {
     }
 
     /** Escala fija a usar (ajustada para que quepa en la ventana), o -1 si está desactivada. */
-    public static int forcedScale(MinecraftClient client) {
+    public static int forcedScale(Minecraft client) {
         if (configuredScale <= 0) return -1;
-        return client.getWindow().calculateScaleFactor(configuredScale, client.forcesUnicodeFont());
+        return client.getWindow().calculateScale(configuredScale, client.isEnforceUnicode());
     }
 
     /** Escala de ventana que corresponde a la pantalla indicada. */
-    public static int scaleFor(MinecraftClient client, Screen screen) {
+    public static int scaleFor(Minecraft client, Screen screen) {
         int forced = forcedScale(client);
         if (forced > 0 && isModScreen(screen)) return forced;
-        return client.getWindow().calculateScaleFactor(client.options.getGuiScale().getValue(), client.forcesUnicodeFont());
+        return client.getWindow().calculateScale(client.options.guiScale().get(), client.isEnforceUnicode());
     }
 
     /** Escala efectiva para los overlays del HUD del mod. */
-    public static int hudScale(MinecraftClient client) {
+    public static int hudScale(Minecraft client) {
         int forced = forcedScale(client);
-        return forced > 0 ? forced : client.getWindow().getScaleFactor();
+        return forced > 0 ? forced : client.getWindow().getGuiScale();
     }
 
     /** Factor a aplicar a la matriz del HUD (escala del mod / escala actual de la ventana). */
-    public static float hudFactor(MinecraftClient client) {
-        return (float) hudScale(client) / client.getWindow().getScaleFactor();
+    public static float hudFactor(Minecraft client) {
+        return (float) hudScale(client) / client.getWindow().getGuiScale();
     }
 
-    public static int hudWidth(MinecraftClient client) {
+    public static int hudWidth(Minecraft client) {
         Window w = client.getWindow();
         int s = hudScale(client);
-        return (w.getFramebufferWidth() + s - 1) / s;
+        return (w.getWidth() + s - 1) / s;
     }
 
-    public static int hudHeight(MinecraftClient client) {
+    public static int hudHeight(Minecraft client) {
         Window w = client.getWindow();
         int s = hudScale(client);
-        return (w.getFramebufferHeight() + s - 1) / s;
+        return (w.getHeight() + s - 1) / s;
     }
 
-    public static double hudMouseX(MinecraftClient client) {
+    public static double hudMouseX(Minecraft client) {
         Window w = client.getWindow();
-        return client.mouse.getX() * w.getFramebufferWidth() / Math.max(1, w.getWidth()) / hudScale(client);
+        return client.mouseHandler.xpos() * w.getWidth() / Math.max(1, w.getScreenWidth()) / hudScale(client);
     }
 
-    public static double hudMouseY(MinecraftClient client) {
+    public static double hudMouseY(Minecraft client) {
         Window w = client.getWindow();
-        return client.mouse.getY() * w.getFramebufferHeight() / Math.max(1, w.getHeight()) / hudScale(client);
+        return client.mouseHandler.ypos() * w.getHeight() / Math.max(1, w.getScreenHeight()) / hudScale(client);
     }
 }

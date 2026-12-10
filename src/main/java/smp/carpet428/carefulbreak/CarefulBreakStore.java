@@ -12,8 +12,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.storage.LevelResource;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Carpet428Settings;
 
@@ -28,7 +28,7 @@ public final class CarefulBreakStore {
     private CarefulBreakStore() {}
 
     public static synchronized void load(MinecraftServer server) {
-        file = server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("carpet428_careful_break.json");
+        file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_careful_break.json");
         modes = new LinkedHashMap<>();
         if (Files.isRegularFile(file)) {
             try {
@@ -72,12 +72,12 @@ public final class CarefulBreakStore {
         persist();
     }
 
-    public static boolean shouldCollect(ServerPlayerEntity player) {
+    public static boolean shouldCollect(ServerPlayer player) {
         if (!Carpet428Settings.carefulBreak || player == null) return false;
-        String mode = getMode(player.getUuid());
+        String mode = getMode(player.getUUID());
         return switch (mode) {
             case "always" -> true;
-            case "sneak" -> player.isSneaking();
+            case "sneak" -> player.isShiftKeyDown();
             default -> false;
         };
     }

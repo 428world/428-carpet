@@ -6,20 +6,18 @@ import carpet.CarpetServer;
 import carpet.patches.EntityPlayerMPFake;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.InteractionResult;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
-
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Identifier;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -80,7 +78,7 @@ public class Carpet428 implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
-		PayloadTypeRegistry.playS2C().register(BotOpenPayload.ID, BotOpenPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(BotOpenPayload.ID, BotOpenPayload.CODEC);
 		PerimeterNetworking.registerPayloads();
 		CommandPacksNetworking.registerPayloads();
 		GuideNetworking.registerPayloads();
@@ -114,9 +112,10 @@ public class Carpet428 implements ModInitializer {
 			CommandAvailabilityRefresher.initialize();
 		});
 		ServerLifecycleEvents.SERVER_STARTED.register(server ->
-			CameraModeCommand.attachAfterModRegistration(server.getCommandManager().getDispatcher())
+			CameraModeCommand.attachAfterModRegistration(server.getCommands().getDispatcher())
 		);
 		ServerLifecycleEvents.SERVER_STARTED.register(SyncmaticaCompat::onServerStarted);
+		ServerLifecycleEvents.SERVER_STOPPED.register(server -> smp.carpet428.exploration.ExplorationMapService.onServerStopped());
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			FakePlayerReloadManager.onServerStopping(server);
 			SyncmaticaCompat.onServerStopping();
@@ -139,7 +138,7 @@ public class Carpet428 implements ModInitializer {
 		ServerTickEvents.END_SERVER_TICK.register(SyncmaticaCompat::tick);
 		ServerChunkEvents.CHUNK_LOAD.register(MaterialsStore::onChunkLoad);
 		ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message, player, params) -> {
-			String content = message.getContent().getString();
+			String content = message.decoratedContent().getString();
 			return !ActionsCommand.handleChat(player, content) && !ScoreboardConfigStore.handleChat(player, content);
 		});
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
@@ -154,26 +153,26 @@ public class Carpet428 implements ModInitializer {
 			MaterialsStore.onPlayerDisconnect(handler.player);
 			if (handler.player instanceof EntityPlayerMPFake) FakePlayerReloadManager.onFakePlayerDisconnect(server);
 		});
-		ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register((player, origin, destination) ->
+		ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, origin, destination) ->
 			MaterialsStore.onPlayerWorldChange(player)
 		);
 		ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) ->
 			MaterialsStore.onPlayerRespawn(newPlayer)
 		);
 		PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, blockEntity) -> {
-			if (!world.isClient) PerimeterScanner.onPlayerBlockBroken((net.minecraft.server.world.ServerWorld) world, pos, state);
+			if (!world.isClientSide()) PerimeterScanner.onPlayerBlockBroken((net.minecraft.server.level.ServerLevel) world, pos, state);
 		});
 		UseEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
-			if (!world.isClient
+			if (!world.isClientSide()
 				&& Carpet428Settings.editBotInventory
-				&& hand == net.minecraft.util.Hand.MAIN_HAND
+				&& hand == net.minecraft.world.InteractionHand.MAIN_HAND
 				&& !player.isSpectator()
 				&& entity instanceof EntityPlayerMPFake bot
-				&& player instanceof net.minecraft.server.network.ServerPlayerEntity viewer) {
+				&& player instanceof net.minecraft.server.level.ServerPlayer viewer) {
 				BotInventoryOpener.open(viewer, bot);
-				return ActionResult.SUCCESS;
+				return InteractionResult.SUCCESS;
 			}
-			return ActionResult.PASS;
+			return InteractionResult.PASS;
 		});
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
 			ExplorationCommand.register(dispatcher);
@@ -194,6 +193,6 @@ public class Carpet428 implements ModInitializer {
 	}
 
 	public static Identifier id(String path) {
-		return Identifier.of(MOD_ID, path);
+		return Identifier.fromNamespaceAndPath(MOD_ID, path);
 	}
 }

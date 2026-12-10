@@ -1,8 +1,9 @@
 package smp.carpet428.mixin.client;
 
-import net.minecraft.client.Keyboard;
-import net.minecraft.client.MinecraftClient;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.KeyboardHandler;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.input.KeyEvent;
+import com.mojang.blaze3d.platform.InputConstants;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -13,36 +14,40 @@ import smp.carpet428.client.DockOverlay428;
 import smp.carpet428.client.Menu428Screen;
 
 /** Teclas del dock: Esc cierra el dock fijado y el Tab que lo abrió no se cuela en la pantalla elegida. */
-@Mixin(Keyboard.class)
+@Mixin(KeyboardHandler.class)
 public abstract class KeyboardMixin {
-    @Shadow @Final private MinecraftClient client;
+    @Shadow @Final private Minecraft minecraft;
 
     /** Marca la pulsación de Esc para que el menú 428 sepa que hay que volver atrás. */
-    @Inject(method = "onKey", at = @At("HEAD"))
-    private void carpet428$markEsc(long window, int key, int scancode, int action, int modifiers, CallbackInfo ci) {
-        if (key == GLFW.GLFW_KEY_ESCAPE && action == GLFW.GLFW_PRESS) Menu428Screen.beginEsc();
+    @Inject(method = "keyPress", at = @At("HEAD"))
+    private void carpet428$markEsc(long window, int action, KeyEvent event, CallbackInfo ci) {
+        int key = event.key();
+        if (key == InputConstants.KEY_ESCAPE && action == InputConstants.PRESS) Menu428Screen.beginEsc();
         else Menu428Screen.endEsc();
     }
 
-    @Inject(method = "onKey", at = @At("RETURN"))
-    private void carpet428$unmarkEsc(long window, int key, int scancode, int action, int modifiers, CallbackInfo ci) {
+    @Inject(method = "keyPress", at = @At("RETURN"))
+    private void carpet428$unmarkEsc(long window, int action, KeyEvent event, CallbackInfo ci) {
+        int key = event.key();
         Menu428Screen.endEsc();
     }
 
-    @Inject(method = "onKey", at = @At("HEAD"), cancellable = true)
-    private void carpet428$closePinnedDock(long window, int key, int scancode, int action, int modifiers, CallbackInfo ci) {
-        if (key != GLFW.GLFW_KEY_ESCAPE || this.client.currentScreen != null || !DockOverlay428.isPinned()) return;
-        if (window != this.client.getWindow().getHandle()) return;
-        if (action == GLFW.GLFW_PRESS) DockOverlay428.closePinned(this.client);
+    @Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
+    private void carpet428$closePinnedDock(long window, int action, KeyEvent event, CallbackInfo ci) {
+        int key = event.key();
+        if (key != InputConstants.KEY_ESCAPE || this.minecraft.gui.screen() != null || !DockOverlay428.isPinned()) return;
+        if (window != this.minecraft.getWindow().handle()) return;
+        if (action == InputConstants.PRESS) DockOverlay428.closePinned(this.minecraft);
         ci.cancel();
     }
 
     /** Con el dock abierto, 1-9 y 0 abren el apartado con ese número en vez de cambiar de slot. */
-    @Inject(method = "onKey", at = @At("HEAD"), cancellable = true)
-    private void carpet428$dockHotkeys(long window, int key, int scancode, int action, int modifiers, CallbackInfo ci) {
-        if (key < GLFW.GLFW_KEY_0 || key > GLFW.GLFW_KEY_9 || action == GLFW.GLFW_RELEASE) return;
-        if (window != this.client.getWindow().getHandle() || this.client.currentScreen != null || !DockOverlay428.isVisible()) return;
-        if (action == GLFW.GLFW_PRESS) DockOverlay428.handleHotkey(this.client, key - GLFW.GLFW_KEY_0);
+    @Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
+    private void carpet428$dockHotkeys(long window, int action, KeyEvent event, CallbackInfo ci) {
+        int key = event.key();
+        if (key < InputConstants.KEY_0 || key > InputConstants.KEY_9 || action == InputConstants.RELEASE) return;
+        if (window != this.minecraft.getWindow().handle() || this.minecraft.gui.screen() != null || !DockOverlay428.isVisible()) return;
+        if (action == InputConstants.PRESS) DockOverlay428.handleHotkey(this.minecraft, key - InputConstants.KEY_0);
         ci.cancel();
     }
 
@@ -50,14 +55,15 @@ public abstract class KeyboardMixin {
      * Si se abrió una pantalla desde el dock con Tab aún pulsado, ese Tab no llega a la pantalla
      * (si no, la autorrepetición va saltando entre botones). Vuelve a contar al soltarlo y pulsarlo otra vez.
      */
-    @Inject(method = "onKey", at = @At("HEAD"), cancellable = true)
-    private void carpet428$ignoreHeldDockKey(long window, int key, int scancode, int action, int modifiers, CallbackInfo ci) {
-        if (!DockOverlay428.ignoringHeldKey() || window != this.client.getWindow().getHandle()) return;
-        if (!this.client.options.playerListKey.matchesKey(key, scancode)) return;
-        if (action == GLFW.GLFW_RELEASE) {
+    @Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
+    private void carpet428$ignoreHeldDockKey(long window, int action, KeyEvent event, CallbackInfo ci) {
+        int key = event.key();
+        if (!DockOverlay428.ignoringHeldKey() || window != this.minecraft.getWindow().handle()) return;
+        if (!this.minecraft.options.keyPlayerList.matches(event)) return;
+        if (action == InputConstants.RELEASE) {
             DockOverlay428.releaseHeldKey();
             return;
         }
-        if (this.client.currentScreen != null) ci.cancel();
+        if (this.minecraft.gui.screen() != null) ci.cancel();
     }
 }

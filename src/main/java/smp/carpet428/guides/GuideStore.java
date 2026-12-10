@@ -1,7 +1,7 @@
 package smp.carpet428.guides;
 
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.level.storage.LevelResource;
 import smp.carpet428.Carpet428;
 
 import java.io.IOException;
@@ -38,7 +38,7 @@ public final class GuideStore {
 	private GuideStore() {}
 
 	public static void load(MinecraftServer server) {
-		baseDir = server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("carpet428_guides");
+		baseDir = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_guides");
 		stores.clear();
 		for (String lang : LANGS) stores.put(lang, new LangStore(baseDir.resolve(lang)));
 		reload();

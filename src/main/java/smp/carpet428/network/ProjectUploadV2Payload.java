@@ -1,8 +1,8 @@
 package smp.carpet428.network;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import smp.carpet428.Carpet428;
 
 public record ProjectUploadV2Payload(
@@ -16,37 +16,37 @@ public record ProjectUploadV2Payload(
 	String rotation,
 	String mirror,
 	String subregionsJson
-) implements CustomPayload {
-	public static final Id<ProjectUploadV2Payload> ID = new Id<>(Carpet428.id("project_upload_v2"));
-	public static final PacketCodec<RegistryByteBuf, ProjectUploadV2Payload> CODEC = PacketCodec.of(
+) implements CustomPacketPayload {
+	public static final Type<ProjectUploadV2Payload> ID = new Type<>(Carpet428.id("project_upload_v2"));
+	public static final StreamCodec<RegistryFriendlyByteBuf, ProjectUploadV2Payload> CODEC = StreamCodec.ofMember(
 		(p, b) -> {
-			b.writeString(p.name, 64);
+			b.writeUtf(p.name, 64);
 			b.writeByteArray(p.bytes);
 			b.writeBoolean(p.hasPlacement);
-			b.writeString(p.dimension, 128);
+			b.writeUtf(p.dimension, 128);
 			b.writeInt(p.x);
 			b.writeInt(p.y);
 			b.writeInt(p.z);
-			b.writeString(p.rotation, 32);
-			b.writeString(p.mirror, 32);
-			b.writeString(p.subregionsJson != null ? p.subregionsJson : "[]", 262144);
+			b.writeUtf(p.rotation, 32);
+			b.writeUtf(p.mirror, 32);
+			b.writeUtf(p.subregionsJson != null ? p.subregionsJson : "[]", 262144);
 		},
 		b -> new ProjectUploadV2Payload(
-			b.readString(64),
+			b.readUtf(64),
 			b.readByteArray(1_048_576),
 			b.readBoolean(),
-			b.readString(128),
+			b.readUtf(128),
 			b.readInt(),
 			b.readInt(),
 			b.readInt(),
-			b.readString(32),
-			b.readString(32),
-			b.readString(262144)
+			b.readUtf(32),
+			b.readUtf(32),
+			b.readUtf(262144)
 		)
 	);
 
 	@Override
-	public Id<? extends CustomPayload> getId() {
+	public Type<? extends CustomPacketPayload> type() {
 		return ID;
 	}
 }

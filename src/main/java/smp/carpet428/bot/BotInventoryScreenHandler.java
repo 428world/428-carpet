@@ -1,28 +1,28 @@
 package smp.carpet428.bot;
 
 import carpet.patches.EntityPlayerMPFake;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.inventory.Inventory;
-import net.minecraft.inventory.SimpleInventory;
-import net.minecraft.item.ItemStack;
-import net.minecraft.screen.ArrayPropertyDelegate;
-import net.minecraft.screen.PlayerScreenHandler;
-import net.minecraft.screen.PropertyDelegate;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.screen.ScreenHandlerType;
-import net.minecraft.screen.slot.Slot;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.world.GameMode;
-import net.minecraft.world.World;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Container;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerData;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.inventory.SimpleContainerData;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 
 /** Player-inventory-style ScreenHandler with side-by-side Ender Chest for bots, online players, and offline .dat files. */
-public final class BotInventoryScreenHandler extends ScreenHandler {
+public final class BotInventoryScreenHandler extends AbstractContainerMenu {
     public static final int MODE_SURVIVAL = 0;
     public static final int MODE_CREATIVE = 1;
     public static final int MODE_SPECTATOR = 2;
@@ -35,34 +35,34 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
     private static final int ENDER_SLOTS = 27;
     private static final int TOTAL_TARGET_SLOTS = TARGET_INV_SLOTS + ENDER_SLOTS;
     private static final Identifier[] ARMOR_SPRITES = {
-        PlayerScreenHandler.EMPTY_HELMET_SLOT_TEXTURE,
-        PlayerScreenHandler.EMPTY_CHESTPLATE_SLOT_TEXTURE,
-        PlayerScreenHandler.EMPTY_LEGGINGS_SLOT_TEXTURE,
-        PlayerScreenHandler.EMPTY_BOOTS_SLOT_TEXTURE
+        InventoryMenu.EMPTY_ARMOR_SLOT_HELMET,
+        InventoryMenu.EMPTY_ARMOR_SLOT_CHESTPLATE,
+        InventoryMenu.EMPTY_ARMOR_SLOT_LEGGINGS,
+        InventoryMenu.EMPTY_ARMOR_SLOT_BOOTS
     };
 
-    private final Inventory targetInventory;
-    private final ServerPlayerEntity serverTarget;
+    private final Container targetInventory;
+    private final ServerPlayer serverTarget;
     private final OfflinePlayerSession offlineSession;
     private final int targetEntityId;
-    private final World clientWorld;
+    private final Level clientWorld;
     private LivingEntity clientTarget;
-    private final PropertyDelegate properties;
+    private final ContainerData properties;
     private final String statusLabel;
 
     /** Client constructor invoked via ExtendedScreenHandlerType. */
-    public BotInventoryScreenHandler(int syncId, PlayerInventory viewerInventory, BotOpenData data) {
+    public BotInventoryScreenHandler(int syncId, Inventory viewerInventory, BotOpenData data) {
         this(
             syncId,
             viewerInventory,
-            new SimpleInventory(TARGET_INV_SLOTS),
-            new SimpleInventory(ENDER_SLOTS),
+            new SimpleContainer(TARGET_INV_SLOTS),
+            new SimpleContainer(ENDER_SLOTS),
             null,
             null,
             data.entityId(),
-            viewerInventory.player != null ? viewerInventory.player.getWorld() : null,
+            viewerInventory.player != null ? viewerInventory.player.level() : null,
             resolveClientEntity(viewerInventory, data.entityId()),
-            new ArrayPropertyDelegate(4),
+            new SimpleContainerData(4),
             data.statusLabel()
         );
         this.properties.set(0, Math.max(0, Math.min(8, data.selectedSlot())));
@@ -71,7 +71,7 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
     }
 
     /** Server constructor backed by an online player or Carpet fake player. */
-    public BotInventoryScreenHandler(int syncId, PlayerInventory viewerInventory, ServerPlayerEntity target, boolean canSetCreative) {
+    public BotInventoryScreenHandler(int syncId, Inventory viewerInventory, ServerPlayer target, boolean canSetCreative) {
         this(
             syncId,
             viewerInventory,
@@ -88,7 +88,7 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
     }
 
     /** Server constructor backed by an offline playerdata/<uuid>.dat session. */
-    public BotInventoryScreenHandler(int syncId, PlayerInventory viewerInventory, OfflinePlayerSession session, boolean canSetCreative) {
+    public BotInventoryScreenHandler(int syncId, Inventory viewerInventory, OfflinePlayerSession session, boolean canSetCreative) {
         this(
             syncId,
             viewerInventory,
@@ -106,18 +106,18 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
 
     private BotInventoryScreenHandler(
         int syncId,
-        PlayerInventory viewerInventory,
-        Inventory targetInventory,
-        Inventory enderInventory,
-        ServerPlayerEntity serverTarget,
+        Inventory viewerInventory,
+        Container targetInventory,
+        Container enderInventory,
+        ServerPlayer serverTarget,
         OfflinePlayerSession offlineSession,
         int targetEntityId,
-        World clientWorld,
+        Level clientWorld,
         LivingEntity clientTarget,
-        PropertyDelegate properties,
+        ContainerData properties,
         String statusLabel
     ) {
-        super(ScreenHandlerType.GENERIC_9X6, syncId);
+        super(MenuType.GENERIC_9x6, syncId);
         this.targetInventory = targetInventory;
         this.serverTarget = serverTarget;
         this.offlineSession = offlineSession;
@@ -126,24 +126,24 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
         this.clientTarget = clientTarget;
         this.properties = properties;
         this.statusLabel = statusLabel != null ? statusLabel : "Bot";
-        this.addProperties(properties);
+        this.addDataSlots(properties);
 
         // Armor column (slots 0..3 -> target inventory 39..36)
         for (int i = 0; i < 4; i++) {
             final Identifier sprite = ARMOR_SPRITES[i];
             this.addSlot(new Slot(targetInventory, 39 - i, 67 + i * 18, 49) {
                 @Override
-                public Identifier getBackgroundSprite() {
+                public Identifier getNoItemIcon() {
                     return sprite;
                 }
             });
         }
 
         // Offhand (slot 4 -> target inventory 40)
-        this.addSlot(new Slot(targetInventory, PlayerInventory.OFF_HAND_SLOT, 145, 49) {
+        this.addSlot(new Slot(targetInventory, Inventory.SLOT_OFFHAND, 145, 49) {
             @Override
-            public Identifier getBackgroundSprite() {
-                return PlayerScreenHandler.EMPTY_OFF_HAND_SLOT_TEXTURE;
+            public Identifier getNoItemIcon() {
+                return InventoryMenu.EMPTY_ARMOR_SLOT_SHIELD;
             }
         });
 
@@ -179,13 +179,13 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
         }
     }
 
-    private static LivingEntity resolveClientEntity(PlayerInventory viewerInventory, int entityId) {
-        if (entityId < 0 || viewerInventory.player == null || viewerInventory.player.getWorld() == null) return null;
-        Entity entity = viewerInventory.player.getWorld().getEntityById(entityId);
+    private static LivingEntity resolveClientEntity(Inventory viewerInventory, int entityId) {
+        if (entityId < 0 || viewerInventory.player == null || viewerInventory.player.level() == null) return null;
+        Entity entity = viewerInventory.player.level().getEntity(entityId);
         return entity instanceof LivingEntity living ? living : null;
     }
 
-    public static int toModeCode(GameMode mode) {
+    public static int toModeCode(GameType mode) {
         if (mode == null) return -1;
         return switch (mode) {
             case SURVIVAL -> MODE_SURVIVAL;
@@ -195,24 +195,24 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
         };
     }
 
-    private static GameMode fromModeCode(int code) {
+    private static GameType fromModeCode(int code) {
         return switch (code) {
-            case MODE_SURVIVAL -> GameMode.SURVIVAL;
-            case MODE_CREATIVE -> GameMode.CREATIVE;
-            case MODE_SPECTATOR -> GameMode.SPECTATOR;
+            case MODE_SURVIVAL -> GameType.SURVIVAL;
+            case MODE_CREATIVE -> GameType.CREATIVE;
+            case MODE_SPECTATOR -> GameType.SPECTATOR;
             default -> null;
         };
     }
 
-    private static PropertyDelegate createOnlineProperties(ServerPlayerEntity target, boolean canSetCreative) {
-        return new PropertyDelegate() {
+    private static ContainerData createOnlineProperties(ServerPlayer target, boolean canSetCreative) {
+        return new ContainerData() {
             @Override
             public int get(int index) {
                 return switch (index) {
                     case 0 -> target.getInventory().getSelectedSlot();
-                    case 1 -> toModeCode(target.interactionManager.getGameMode());
+                    case 1 -> toModeCode(target.gameMode.getGameModeForPlayer());
                     case 2 -> canSetCreative ? 1 : 0;
-                    case 3 -> target.getServer() != null && target.getServer().getPlayerManager().isOperator(target.getGameProfile()) ? 1 : 0;
+                    case 3 -> target.level().getServer() != null && target.level().getServer().getPlayerList().isOp(target.nameAndId()) ? 1 : 0;
                     default -> 0;
                 };
             }
@@ -222,20 +222,20 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
                 if (index == 0) {
                     target.getInventory().setSelectedSlot(Math.max(0, Math.min(8, value)));
                 } else if (index == 1) {
-                    GameMode mode = fromModeCode(value);
-                    if (mode != null) target.changeGameMode(mode);
+                    GameType mode = fromModeCode(value);
+                    if (mode != null) target.setGameMode(mode);
                 }
             }
 
             @Override
-            public int size() {
+            public int getCount() {
                 return 4;
             }
         };
     }
 
-    private static PropertyDelegate createOfflineProperties(OfflinePlayerSession session, boolean canSetCreative) {
-        return new PropertyDelegate() {
+    private static ContainerData createOfflineProperties(OfflinePlayerSession session, boolean canSetCreative) {
+        return new ContainerData() {
             @Override
             public int get(int index) {
                 return switch (index) {
@@ -251,13 +251,13 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
                 if (index == 0) {
                     session.selectedSlot = Math.max(0, Math.min(8, value));
                 } else if (index == 1) {
-                    GameMode mode = fromModeCode(value);
+                    GameType mode = fromModeCode(value);
                     if (mode != null) session.gameMode = mode;
                 }
             }
 
             @Override
-            public int size() {
+            public int getCount() {
                 return 4;
             }
         };
@@ -265,7 +265,7 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
 
     public LivingEntity getClientBot() {
         if (targetEntityId >= 0 && (clientTarget == null || clientTarget.isRemoved()) && clientWorld != null) {
-            Entity entity = clientWorld.getEntityById(targetEntityId);
+            Entity entity = clientWorld.getEntity(targetEntityId);
             if (entity instanceof LivingEntity living) {
                 clientTarget = living;
             }
@@ -294,46 +294,46 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
     }
 
     @Override
-    public boolean onButtonClick(PlayerEntity player, int id) {
+    public boolean clickMenuButton(Player player, int id) {
         if (serverTarget == null && offlineSession == null) return false;
         if (id == KICK_BUTTON_ID) {
             if (serverTarget == null) return false;
             if (serverTarget instanceof EntityPlayerMPFake bot) {
-                MinecraftServer server = bot.getServer();
+                MinecraftServer server = bot.level().getServer();
                 if (server != null) {
-                    server.getCommandManager().executeWithPrefix(
-                        server.getCommandSource().withSilent(),
+                    server.getCommands().performPrefixedCommand(
+                        server.createCommandSourceStack().withSuppressedOutput(),
                         "player " + bot.getName().getString() + " kill"
                     );
                 }
             } else {
-                if (!player.hasPermissionLevel(2)) return false;
-                serverTarget.networkHandler.disconnect(Text.literal("Expulsado por un administrador."));
+                if (!player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return false;
+                serverTarget.connection.disconnect(Component.literal("Expulsado por un administrador."));
             }
-            if (player instanceof ServerPlayerEntity viewer) {
-                viewer.closeHandledScreen();
+            if (player instanceof ServerPlayer viewer) {
+                viewer.closeContainer();
             }
             return true;
         }
         if (id == BRING_BUTTON_ID) {
             // Traer aquí: solo bots, y solo OP.
-            if (!(serverTarget instanceof EntityPlayerMPFake bot) || !player.hasPermissionLevel(2)) return false;
-            MinecraftServer server = bot.getServer();
+            if (!(serverTarget instanceof EntityPlayerMPFake bot) || !player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return false;
+            MinecraftServer server = bot.level().getServer();
             if (server == null) return false;
-            server.getCommandManager().executeWithPrefix(server.getCommandSource().withSilent(),
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
                 "tp " + bot.getName().getString() + " " + player.getName().getString());
             FakePlayerReloadManager.markDirty();
             return true;
         }
         if (id == OP_BUTTON_ID) {
             // Dar / quitar OP con los permisos del propio OP que mira (el comando vanilla pide nivel 3).
-            if (serverTarget == null || !(player instanceof ServerPlayerEntity viewer) || !viewer.hasPermissionLevel(3)) return false;
-            MinecraftServer server = serverTarget.getServer();
+            if (serverTarget == null || !(player instanceof ServerPlayer viewer) || !viewer.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN)) return false;
+            MinecraftServer server = serverTarget.level().getServer();
             if (server == null) return false;
-            boolean op = server.getPlayerManager().isOperator(serverTarget.getGameProfile());
-            server.getCommandManager().executeWithPrefix(viewer.getCommandSource(),
+            boolean op = server.getPlayerList().isOp(serverTarget.nameAndId());
+            server.getCommands().performPrefixedCommand(viewer.createCommandSourceStack(),
                 (op ? "deop " : "op ") + serverTarget.getName().getString());
-            sendContentUpdates();
+            broadcastChanges();
             return true;
         }
         if (id >= 0 && id < 9) {
@@ -343,21 +343,21 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
                 offlineSession.selectedSlot = id;
             }
             properties.set(0, id);
-            sendContentUpdates();
+            broadcastChanges();
             return true;
         }
         int modeCode = id - MODE_BUTTON_BASE;
-        GameMode target = fromModeCode(modeCode);
+        GameType target = fromModeCode(modeCode);
         if (target != null) {
-            if (target == GameMode.CREATIVE && !player.hasPermissionLevel(2)) {
+            if (target == GameType.CREATIVE && !player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) {
                 return false;
             }
             if (serverTarget != null) {
-                if (serverTarget.interactionManager.getGameMode() == GameMode.SPECTATOR
-                    && (target == GameMode.SURVIVAL || target == GameMode.CREATIVE)) {
-                    serverTarget.requestTeleport(serverTarget.getX(), serverTarget.getY() + 0.20, serverTarget.getZ());
+                if (serverTarget.gameMode.getGameModeForPlayer() == GameType.SPECTATOR
+                    && (target == GameType.SURVIVAL || target == GameType.CREATIVE)) {
+                    serverTarget.teleportTo(serverTarget.getX(), serverTarget.getY() + 0.20, serverTarget.getZ());
                 }
-                serverTarget.changeGameMode(target);
+                serverTarget.setGameMode(target);
                 if (serverTarget instanceof EntityPlayerMPFake) {
                     FakePlayerReloadManager.markDirty();
                 }
@@ -365,49 +365,49 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
                 offlineSession.gameMode = target;
             }
             properties.set(1, modeCode);
-            sendContentUpdates();
+            broadcastChanges();
             return true;
         }
         return false;
     }
 
     @Override
-    public void onClosed(PlayerEntity player) {
-        super.onClosed(player);
+    public void removed(Player player) {
+        super.removed(player);
         if (offlineSession != null) {
             offlineSession.save();
         }
     }
 
     @Override
-    public boolean canUse(PlayerEntity player) {
+    public boolean stillValid(Player player) {
         if (offlineSession != null) {
             return offlineSession.canUse(player);
         }
-        return targetInventory.canPlayerUse(player);
+        return targetInventory.stillValid(player);
     }
 
     @Override
-    public ItemStack quickMove(PlayerEntity player, int slotIndex) {
+    public ItemStack quickMoveStack(Player player, int slotIndex) {
         Slot slot = this.slots.get(slotIndex);
-        if (slot == null || !slot.hasStack()) {
+        if (slot == null || !slot.hasItem()) {
             return ItemStack.EMPTY;
         }
-        ItemStack original = slot.getStack();
+        ItemStack original = slot.getItem();
         ItemStack copy = original.copy();
         if (slotIndex < TOTAL_TARGET_SLOTS) {
-            if (!this.insertItem(original, TOTAL_TARGET_SLOTS, this.slots.size(), true)) {
+            if (!this.moveItemStackTo(original, TOTAL_TARGET_SLOTS, this.slots.size(), true)) {
                 return ItemStack.EMPTY;
             }
         } else {
-            if (!this.insertItem(original, 5, TARGET_INV_SLOTS, false)) {
+            if (!this.moveItemStackTo(original, 5, TARGET_INV_SLOTS, false)) {
                 return ItemStack.EMPTY;
             }
         }
         if (original.isEmpty()) {
-            slot.setStack(ItemStack.EMPTY);
+            slot.setByPlayer(ItemStack.EMPTY);
         } else {
-            slot.markDirty();
+            slot.setChanged();
         }
         return copy;
     }

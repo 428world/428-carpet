@@ -1,8 +1,8 @@
 package smp.carpet428.mixin;
 
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.util.ActionResult;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -11,15 +11,15 @@ import smp.carpet428.stats.ScoreboardConfigStore;
 
 @Mixin(BlockItem.class)
 public abstract class BlockItemMixin {
-    @Inject(method = "place(Lnet/minecraft/item/ItemPlacementContext;)Lnet/minecraft/util/ActionResult;", at = @At("HEAD"))
-    private void carpet428$beforePlace(ItemPlacementContext context, CallbackInfoReturnable<ActionResult> cir) {
-        if (context != null && context.getWorld() != null && !context.getWorld().isClient) {
-            ScoreboardConfigStore.setBlockPos(context.getBlockPos());
+    @Inject(method = "place(Lnet/minecraft/world/item/context/BlockPlaceContext;)Lnet/minecraft/world/InteractionResult;", at = @At("HEAD"))
+    private void carpet428$beforePlace(BlockPlaceContext context, CallbackInfoReturnable<InteractionResult> cir) {
+        if (context != null && context.getLevel() != null && !context.getLevel().isClientSide()) {
+            ScoreboardConfigStore.setBlockPos(context.getClickedPos());
         }
     }
 
-    @Inject(method = "place(Lnet/minecraft/item/ItemPlacementContext;)Lnet/minecraft/util/ActionResult;", at = @At("RETURN"))
-    private void carpet428$afterPlace(ItemPlacementContext context, CallbackInfoReturnable<ActionResult> cir) {
+    @Inject(method = "place(Lnet/minecraft/world/item/context/BlockPlaceContext;)Lnet/minecraft/world/InteractionResult;", at = @At("RETURN"))
+    private void carpet428$afterPlace(BlockPlaceContext context, CallbackInfoReturnable<InteractionResult> cir) {
         ScoreboardConfigStore.clearBlockPos();
     }
 }

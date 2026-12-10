@@ -13,12 +13,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.text.Text;
-import net.minecraft.util.BlockMirror;
-import net.minecraft.util.BlockRotation;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import smp.carpet428.Carpet428;
 import smp.carpet428.materials.LitematicParser;
 import smp.carpet428.network.ProjectDownloadDataPayload;
@@ -77,8 +77,8 @@ public final class LitematicaBridge {
         List<ActivePlacement> result = new ArrayList<>();
         if (!isLitematicaLoaded()) return result;
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        String fallbackDim = client.world != null ? client.world.getRegistryKey().getValue().toString() : "minecraft:overworld";
+        Minecraft client = Minecraft.getInstance();
+        String fallbackDim = client.level != null ? client.level.dimension().identifier().toString() : "minecraft:overworld";
 
         try {
             Class<?> dataManagerCls = Class.forName("fi.dy.masa.litematica.data.DataManager");
@@ -95,10 +95,10 @@ public final class LitematicaBridge {
                 if (name == null || name.isBlank()) name = file.getFileName().toString();
 
                 BlockPos origin = invokeTyped(p, "getOrigin", BlockPos.class);
-                if (origin == null) origin = BlockPos.ORIGIN;
+                if (origin == null) origin = BlockPos.ZERO;
 
-                BlockRotation rot = invokeTyped(p, "getRotation", BlockRotation.class);
-                BlockMirror mirror = invokeTyped(p, "getMirror", BlockMirror.class);
+                Rotation rot = invokeTyped(p, "getRotation", Rotation.class);
+                Mirror mirror = invokeTyped(p, "getMirror", Mirror.class);
                 List<SubRegionState> subregions = readSubregions(p);
 
                 result.add(new ActivePlacement(
@@ -129,8 +129,8 @@ public final class LitematicaBridge {
                 Boolean enabledObj = invokeTyped(sub, "isEnabled", Boolean.class);
                 Boolean renderObj = invokeTyped(sub, "isRenderingEnabled", Boolean.class);
                 BlockPos pos = invokeTyped(sub, "getPos", BlockPos.class);
-                BlockRotation rot = invokeTyped(sub, "getRotation", BlockRotation.class);
-                BlockMirror mir = invokeTyped(sub, "getMirror", BlockMirror.class);
+                Rotation rot = invokeTyped(sub, "getRotation", Rotation.class);
+                Mirror mir = invokeTyped(sub, "getMirror", Mirror.class);
                 out.add(new SubRegionState(
                     sName,
                     enabledObj == null || enabledObj,
@@ -201,7 +201,7 @@ public final class LitematicaBridge {
     }
 
     public static void handleDownload(ProjectDownloadDataPayload payload) {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         Path targetDir = schematicsRoot().resolve("428");
         Path file = targetDir.resolve(payload.projectName() + ".litematic");
         try {
@@ -209,30 +209,30 @@ public final class LitematicaBridge {
             Files.write(file, payload.bytes());
         } catch (IOException e) {
             Carpet428.LOGGER.error("Could not save downloaded schematic {}", file, e);
-            notifyPlayer(client, "[Proyectos] Error guardando archivo: " + e.getMessage(), Formatting.RED);
+            notifyPlayer(client, "[Proyectos] Error guardando archivo: " + e.getMessage(), ChatFormatting.RED);
             return;
         }
 
         if (!payload.loadInLitematica()) {
-            notifyPlayer(client, "[Proyectos] Descargado en schematics/428/" + payload.projectName() + ".litematic", Formatting.GREEN);
+            notifyPlayer(client, "[Proyectos] Descargado en schematics/428/" + payload.projectName() + ".litematic", ChatFormatting.GREEN);
             return;
         }
 
         if (!isLitematicaLoaded()) {
-            notifyPlayer(client, "[Proyectos] Guardado en schematics/428/" + payload.projectName() + ".litematic (Litematica no instalado).", Formatting.YELLOW);
+            notifyPlayer(client, "[Proyectos] Guardado en schematics/428/" + payload.projectName() + ".litematic (Litematica no instalado).", ChatFormatting.YELLOW);
             return;
         }
 
         try {
             boolean placed = loadIntoLitematica(file, payload);
             if (placed) {
-                notifyPlayer(client, "[Syncmatica] Plano '" + payload.projectName() + "' cargado y alineado en Litematica.", Formatting.GREEN);
+                notifyPlayer(client, "[Syncmatica] Plano '" + payload.projectName() + "' cargado y alineado en Litematica.", ChatFormatting.GREEN);
             } else {
-                notifyPlayer(client, "[Syncmatica] Archivo guardado, pero no se pudo crear el placement automático.", Formatting.YELLOW);
+                notifyPlayer(client, "[Syncmatica] Archivo guardado, pero no se pudo crear el placement automático.", ChatFormatting.YELLOW);
             }
         } catch (Throwable t) {
             Carpet428.LOGGER.warn("Litematica auto-placement failed", t);
-            notifyPlayer(client, "[Syncmatica] Guardado en schematics/428/, error al conectar con Litematica: " + t.getMessage(), Formatting.YELLOW);
+            notifyPlayer(client, "[Syncmatica] Guardado en schematics/428/, error al conectar con Litematica: " + t.getMessage(), ChatFormatting.YELLOW);
         }
     }
 
@@ -249,7 +249,7 @@ public final class LitematicaBridge {
         Class<?> placementCls = Class.forName("fi.dy.masa.litematica.schematic.placement.SchematicPlacement");
         BlockPos origin = payload.hasPlacement()
             ? new BlockPos(payload.x(), payload.y(), payload.z())
-            : (MinecraftClient.getInstance().player != null ? MinecraftClient.getInstance().player.getBlockPos() : BlockPos.ORIGIN);
+            : (Minecraft.getInstance().player != null ? Minecraft.getInstance().player.blockPosition() : BlockPos.ZERO);
 
         Object placement = createPlacement(placementCls, schematic, origin, payload.projectName());
         if (placement == null) return false;
@@ -262,10 +262,10 @@ public final class LitematicaBridge {
 
         if (payload.hasPlacement()) {
             Object msgConsumer = createNoOpProxy("fi.dy.masa.malilib.gui.interfaces.IMessageConsumer");
-            BlockRotation rotation = LitematicParser.parseRotation(payload.rotation());
-            BlockMirror mirror = LitematicParser.parseMirror(payload.mirror());
-            invokeTransform(placementCls, placement, "setRotation", BlockRotation.class, rotation, msgConsumer);
-            invokeTransform(placementCls, placement, "setMirror", BlockMirror.class, mirror, msgConsumer);
+            Rotation rotation = LitematicParser.parseRotation(payload.rotation());
+            Mirror mirror = LitematicParser.parseMirror(payload.mirror());
+            invokeTransform(placementCls, placement, "setRotation", Rotation.class, rotation, msgConsumer);
+            invokeTransform(placementCls, placement, "setMirror", Mirror.class, mirror, msgConsumer);
             List<SubRegionState> subs = parseSubregions(payload.subregionsJson());
             int applied = applySubregions(placementCls, placementManager, placement, subs, msgConsumer);
             Carpet428.LOGGER.info("LitematicaBridge loaded '{}' rot={} mirror={} subregions={} appliedChanges={}",
@@ -321,17 +321,17 @@ public final class LitematicaBridge {
                     changes++;
                 }
 
-                BlockRotation targetRot = LitematicParser.parseRotation(sub.rotation());
-                BlockRotation curRot = invokeTyped(current, "getRotation", BlockRotation.class);
+                Rotation targetRot = LitematicParser.parseRotation(sub.rotation());
+                Rotation curRot = invokeTyped(current, "getRotation", Rotation.class);
                 if (curRot != targetRot) {
-                    invokeSubregionMethod(placementCls, placement, "setSubRegionRotation", String.class, sub.name(), BlockRotation.class, targetRot, msgConsumer);
+                    invokeSubregionMethod(placementCls, placement, "setSubRegionRotation", String.class, sub.name(), Rotation.class, targetRot, msgConsumer);
                     changes++;
                 }
 
-                BlockMirror targetMirror = LitematicParser.parseMirror(sub.mirror());
-                BlockMirror curMirror = invokeTyped(current, "getMirror", BlockMirror.class);
+                Mirror targetMirror = LitematicParser.parseMirror(sub.mirror());
+                Mirror curMirror = invokeTyped(current, "getMirror", Mirror.class);
                 if (curMirror != targetMirror) {
-                    invokeSubregionMethod(placementCls, placement, "setSubRegionMirror", String.class, sub.name(), BlockMirror.class, targetMirror, msgConsumer);
+                    invokeSubregionMethod(placementCls, placement, "setSubRegionMirror", String.class, sub.name(), Mirror.class, targetMirror, msgConsumer);
                     changes++;
                 }
 
@@ -481,9 +481,9 @@ public final class LitematicaBridge {
         }
     }
 
-    private static void notifyPlayer(MinecraftClient client, String text, Formatting color) {
+    private static void notifyPlayer(Minecraft client, String text, ChatFormatting color) {
         if (client.player != null) {
-            client.player.sendMessage(Text.literal(text).formatted(color), false);
+            client.player.sendSystemMessage(Component.literal(text).withStyle(color));
         }
     }
 }

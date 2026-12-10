@@ -17,14 +17,14 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.GameMode;
-import net.minecraft.world.World;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Carpet428Settings;
 
@@ -67,7 +67,7 @@ public final class FakePlayerReloadManager {
     }
 
     public static void load(MinecraftServer server) {
-        file = server.getSavePath(WorldSavePathAccess.root()).resolve("data").resolve("carpet428_fake_players.json");
+        file = server.getWorldPath(WorldSavePathAccess.root()).resolve("data").resolve("carpet428_fake_players.json");
         pendingReload = List.of();
         pendingAttach.clear();
         reloadTicksRemaining = 0;
@@ -159,16 +159,16 @@ public final class FakePlayerReloadManager {
     private static void respawnBots(MinecraftServer server, List<SavedBot> bots) {
         for (SavedBot bot : bots) {
             if (bot.name == null || bot.name.isBlank()) continue;
-            if (server.getPlayerManager().getPlayer(bot.name) != null) continue;
+            if (server.getPlayerList().getPlayerByName(bot.name) != null) continue;
             Identifier dimId = bot.dimension == null ? null : Identifier.tryParse(bot.dimension);
-            RegistryKey<World> dimKey = dimId == null ? World.OVERWORLD : RegistryKey.of(RegistryKeys.WORLD, dimId);
-            if (server.getWorld(dimKey) == null) dimKey = World.OVERWORLD;
-            GameMode mode = bot.gameMode == null ? GameMode.SURVIVAL : GameMode.byId(bot.gameMode, GameMode.SURVIVAL);
+            ResourceKey<Level> dimKey = dimId == null ? Level.OVERWORLD : ResourceKey.create(Registries.DIMENSION, dimId);
+            if (server.getLevel(dimKey) == null) dimKey = Level.OVERWORLD;
+            GameType mode = bot.gameMode == null ? GameType.SURVIVAL : GameType.byName(bot.gameMode, GameType.SURVIVAL);
 
             String key = bot.name.toLowerCase(java.util.Locale.ROOT);
             pendingAttach.put(key, bot);
             boolean spawned = EntityPlayerMPFake.createFake(
-                bot.name, server, new Vec3d(bot.x, bot.y, bot.z), bot.yaw, bot.pitch, dimKey, mode, bot.flying
+                bot.name, server, new Vec3(bot.x, bot.y, bot.z), bot.yaw, bot.pitch, dimKey, mode, bot.flying
             );
             if (!spawned) {
                 pendingAttach.remove(key);
@@ -176,7 +176,7 @@ public final class FakePlayerReloadManager {
                 continue;
             }
 
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(bot.name);
+            ServerPlayer player = server.getPlayerList().getPlayerByName(bot.name);
             if (player != null) {
                 pendingAttach.remove(key);
                 if (bot.selectedSlot >= 0 && bot.selectedSlot < 9) {
@@ -194,17 +194,17 @@ public final class FakePlayerReloadManager {
     private static void saveCurrentBots(MinecraftServer server, boolean ignoreEmpty) {
         if (file == null) return;
         List<SavedBot> snapshot = new ArrayList<>();
-        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             if (!(p instanceof EntityPlayerMPFake bot)) continue;
             SavedBot entry = new SavedBot();
             entry.name = bot.getName().getString();
-            entry.dimension = bot.getWorld().getRegistryKey().getValue().toString();
+            entry.dimension = bot.level().dimension().identifier().toString();
             entry.x = bot.getX();
             entry.y = bot.getY();
             entry.z = bot.getZ();
-            entry.yaw = bot.getYaw();
-            entry.pitch = bot.getPitch();
-            entry.gameMode = bot.interactionManager.getGameMode().getId();
+            entry.yaw = bot.getYRot();
+            entry.pitch = bot.getXRot();
+            entry.gameMode = bot.gameMode.getGameModeForPlayer().getName();
             entry.flying = bot.getAbilities().flying;
             entry.selectedSlot = bot.getInventory().getSelectedSlot();
 
@@ -247,7 +247,7 @@ public final class FakePlayerReloadManager {
         }
     }
 
-    private static void applyActionPack(ServerPlayerEntity player, SavedBot bot) {
+    private static void applyActionPack(ServerPlayer player, SavedBot bot) {
         EntityPlayerActionPack pack = ((ServerPlayerInterface) player).getActionPack();
         if (bot.sneaking) pack.setSneaking(true);
         if (bot.sprinting) pack.setSprinting(true);
@@ -280,8 +280,8 @@ public final class FakePlayerReloadManager {
     }
 
     private static final class WorldSavePathAccess {
-        static net.minecraft.util.WorldSavePath root() {
-            return net.minecraft.util.WorldSavePath.ROOT;
+        static net.minecraft.world.level.storage.LevelResource root() {
+            return net.minecraft.world.level.storage.LevelResource.ROOT;
         }
     }
 

@@ -5,7 +5,7 @@ import carpet.api.settings.RuleCategory;
 
 public class Carpet428Settings {
     @Rule(categories = {"CARPET428", RuleCategory.COMMAND})
-    public static boolean explorationManager = false;
+    public static boolean explorationManager = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE})
     public static boolean allowPlayerExploration = true;
@@ -26,60 +26,60 @@ public class Carpet428Settings {
     public static String endermanGriefing = "vanilla";
 
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE})
-    public static boolean todoList = false;
+    public static boolean todoList = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.COMMAND})
-    public static boolean commandPerimeters = false;
+    public static boolean commandPerimeters = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.COMMAND})
-    public static boolean commandFinder = false;
+    public static boolean commandFinder = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.COMMAND})
-    public static boolean commandActions = false;
+    public static boolean commandActions = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE})
-    public static boolean joinMotd = false;
+    public static boolean joinMotd = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE})
-    public static boolean quickDock = false;
+    public static boolean quickDock = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.COMMAND})
-    public static boolean commandGuide = false;
+    public static boolean commandGuide = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.COMMAND})
-    public static boolean commandProjects = false;
+    public static boolean commandProjects = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.COMMAND})
-    public static boolean commandDimension = false;
+    public static boolean commandDimension = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE})
-    public static boolean editBotInventory = false;
+    public static boolean editBotInventory = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE}, options = {"off", "on", "restrictive"})
-    public static String cameraMode = "off";
+    public static String cameraMode = "on";
 
     @Rule(categories = {"CARPET428", RuleCategory.COMMAND})
-    public static boolean commandHat = false;
+    public static boolean commandHat = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE, RuleCategory.COMMAND})
-    public static boolean carefulBreak = false;
+    public static boolean carefulBreak = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE})
-    public static boolean reloadFakePlayers = false;
+    public static boolean reloadFakePlayers = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE}, options = {"false", "true", "silence"})
     public static String updateSuppressionCrashFix = "false";
 
     @Rule(categories = {"CARPET428", RuleCategory.COMMAND})
-    public static boolean commandViewInventory = false;
+    public static boolean commandViewInventory = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.COMMAND})
-    public static boolean commandStats = false;
+    public static boolean commandStats = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE})
     public static boolean aeStackableShulkersFixes = false;
 
     @Rule(categories = {"CARPET428", RuleCategory.COMMAND})
-    public static boolean commandWaypoints = false;
+    public static boolean commandWaypoints = true;
 
 }

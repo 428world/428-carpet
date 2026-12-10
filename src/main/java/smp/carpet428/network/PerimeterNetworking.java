@@ -8,10 +8,10 @@ import java.util.List;
 import java.util.Map;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.server.level.ServerPlayer;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.perimeters.BlockCluster;
 import smp.carpet428.perimeters.BotGridManager;
@@ -28,22 +28,22 @@ public final class PerimeterNetworking {
     private PerimeterNetworking() {}
 
     public static void registerPayloads() {
-        PayloadTypeRegistry.playS2C().register(PerimeterDataPayload.ID, PerimeterDataPayload.CODEC);
-        PayloadTypeRegistry.playS2C().register(PerimeterHudPayload.ID, PerimeterHudPayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(PerimeterActionPayload.ID, PerimeterActionPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(PerimeterDataPayload.ID, PerimeterDataPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(PerimeterHudPayload.ID, PerimeterHudPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(PerimeterActionPayload.ID, PerimeterActionPayload.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(PerimeterActionPayload.ID, (payload, context) ->
             context.server().execute(() -> handleAction(context.player(), context.server(), payload)));
     }
 
-    private static void handleAction(ServerPlayerEntity player, MinecraftServer server, PerimeterActionPayload payload) {
+    private static void handleAction(ServerPlayer player, MinecraftServer server, PerimeterActionPayload payload) {
         if (!Carpet428Settings.commandPerimeters) return;
         Perimeter p = PerimeterStore.get(payload.perimeterId());
         switch (payload.action()) {
             case "update" -> {
                 if (p == null) return;
-                if (!PerimeterScanner.start(server, p, player.getUuidAsString())) {
-                    player.sendMessage(Text.literal("[Perimeters] No se pudo iniciar el escaneo (dimensión inválida).").formatted(Formatting.RED), false);
+                if (!PerimeterScanner.start(server, p, player.getStringUUID())) {
+                    player.sendSystemMessage(Component.literal("[Perimeters] No se pudo iniciar el escaneo (dimensión inválida).").withStyle(ChatFormatting.RED));
                 }
             }
             case "cancel" -> {
@@ -99,14 +99,14 @@ public final class PerimeterNetworking {
             case "pin_hud" -> {
                 String targetId = (payload.perimeterId() == null || payload.perimeterId().isBlank()) ? null : payload.perimeterId();
                 if (targetId != null && PerimeterStore.get(targetId) == null) targetId = null;
-                PerimeterStore.setPinnedHud(player.getUuid(), targetId);
+                PerimeterStore.setPinnedHud(player.getUUID(), targetId);
                 sendSnapshot(player, false);
                 sendHud(player);
             }
             case "delete" -> {
                 if (p == null) return;
-                boolean isOwner = p.requestedBy != null && p.requestedBy.equals(player.getUuidAsString());
-                if (!player.hasPermissionLevel(2) && !isOwner) return;
+                boolean isOwner = p.requestedBy != null && p.requestedBy.equals(player.getStringUUID());
+                if (!player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER) && !isOwner) return;
                 if (PerimeterStore.remove(p.id)) {
                     PerimeterScanner.cancel(p.id);
                     broadcastAll(server);
@@ -120,14 +120,14 @@ public final class PerimeterNetworking {
                 if (p == null) return;
                 int count = BotGridManager.spawnGrid(server, p);
                 p.weActiveBots = BotGridManager.countActiveGridBots(server, p);
-                player.sendMessage(Text.literal("[Perimeters] Bots de grilla solicitados: " + count + ".").formatted(Formatting.AQUA), false);
+                player.sendSystemMessage(Component.literal("[Perimeters] Bots de grilla solicitados: " + count + ".").withStyle(ChatFormatting.AQUA));
                 broadcastAll(server);
             }
             case "we_kill_bots" -> {
                 if (p == null) return;
                 int killed = BotGridManager.killGrid(server, p);
                 p.weActiveBots = 0;
-                player.sendMessage(Text.literal("[Perimeters] Bots de grilla retirados: " + killed + ".").formatted(Formatting.GRAY), false);
+                player.sendSystemMessage(Component.literal("[Perimeters] Bots de grilla retirados: " + killed + ".").withStyle(ChatFormatting.GRAY));
                 broadcastAll(server);
             }
             case "we_config" -> {
@@ -145,7 +145,7 @@ public final class PerimeterNetworking {
                 } catch (NumberFormatException ignored) {}
             }
             case "set_bounds" -> {
-                if (p == null || !player.hasPermissionLevel(2)) return;
+                if (p == null || !player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
                 String[] parts = payload.arg1().split(",");
                 if (parts.length != 6) return;
                 try {
@@ -157,7 +157,7 @@ public final class PerimeterNetworking {
                     int z2 = Integer.parseInt(parts[5].trim());
                     long area = (long) (Math.abs(x2 - x1) + 1) * (long) (Math.abs(z2 - z1) + 1);
                     if (area > 200_000_000L) {
-                        player.sendMessage(Text.literal("[Perimeters] El área supera el límite de 200.000.000 bloques.").formatted(Formatting.RED), false);
+                        player.sendSystemMessage(Component.literal("[Perimeters] El área supera el límite de 200.000.000 bloques.").withStyle(ChatFormatting.RED));
                         return;
                     }
                     p.ensureOrigBounds();
@@ -175,7 +175,7 @@ public final class PerimeterNetworking {
                 } catch (NumberFormatException ignored) {}
             }
             case "reset_bounds" -> {
-                if (p == null || !player.hasPermissionLevel(2)) return;
+                if (p == null || !player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
                 p.ensureOrigBounds();
                 p.minX = p.origMinX;
                 p.minY = p.origMinY;
@@ -192,20 +192,20 @@ public final class PerimeterNetworking {
         }
     }
 
-    public static void sendSnapshot(ServerPlayerEntity player, boolean openScreen) {
+    public static void sendSnapshot(ServerPlayer player, boolean openScreen) {
         if (!ServerPlayNetworking.canSend(player, PerimeterDataPayload.ID)) return;
-        String pinned = PerimeterStore.getPinnedHud(player.getUuid());
-        String json = buildDataSnapshot(player.getServer(), pinned);
-        ServerPlayNetworking.send(player, new PerimeterDataPayload(json, openScreen, player.hasPermissionLevel(2)));
+        String pinned = PerimeterStore.getPinnedHud(player.getUUID());
+        String json = buildDataSnapshot(player.level().getServer(), pinned);
+        ServerPlayNetworking.send(player, new PerimeterDataPayload(json, openScreen, player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)));
     }
 
-    public static void sendHud(ServerPlayerEntity player) {
+    public static void sendHud(ServerPlayer player) {
         if (!ServerPlayNetworking.canSend(player, PerimeterHudPayload.ID)) return;
         if (!Carpet428Settings.commandPerimeters) {
             ServerPlayNetworking.send(player, new PerimeterHudPayload(""));
             return;
         }
-        String pinnedId = PerimeterStore.getPinnedHud(player.getUuid());
+        String pinnedId = PerimeterStore.getPinnedHud(player.getUUID());
         Perimeter p = pinnedId != null ? PerimeterStore.get(pinnedId) : null;
         if (p == null) {
             ServerPlayNetworking.send(player, new PerimeterHudPayload(""));
@@ -236,19 +236,19 @@ public final class PerimeterNetworking {
     }
 
     public static void broadcastSnapshot(MinecraftServer server) {
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             sendSnapshot(player, false);
         }
     }
 
     public static void broadcastHud(MinecraftServer server) {
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             sendHud(player);
         }
     }
 
     public static void broadcastAll(MinecraftServer server) {
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             sendSnapshot(player, false);
             sendHud(player);
         }

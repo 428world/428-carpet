@@ -2,8 +2,7 @@ package smp.carpet428.network;
 
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.server.network.ServerPlayerEntity;
-
+import net.minecraft.server.level.ServerPlayer;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -19,22 +18,22 @@ public final class ProtocolHandshake {
     private ProtocolHandshake() {}
 
     public static void registerPayloads() {
-        PayloadTypeRegistry.playC2S().register(ClientHelloPayload.ID, ClientHelloPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ClientHelloPayload.ID, ClientHelloPayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(ClientHelloPayload.ID, (payload, context) ->
             context.server().execute(() ->
-                CLIENT_PROTOCOLS.put(context.player().getUuid(), payload.protocolVersion())
+                CLIENT_PROTOCOLS.put(context.player().getUUID(), payload.protocolVersion())
             )
         );
     }
 
-    public static boolean hasVersion(ServerPlayerEntity player, int minVersion) {
+    public static boolean hasVersion(ServerPlayer player, int minVersion) {
         if (player == null) return false;
-        return CLIENT_PROTOCOLS.getOrDefault(player.getUuid(), 1) >= minVersion;
+        return CLIENT_PROTOCOLS.getOrDefault(player.getUUID(), 1) >= minVersion;
     }
 
-    public static void onPlayerDisconnect(ServerPlayerEntity player) {
+    public static void onPlayerDisconnect(ServerPlayer player) {
         if (player != null) {
-            CLIENT_PROTOCOLS.remove(player.getUuid());
+            CLIENT_PROTOCOLS.remove(player.getUUID());
         }
     }
 

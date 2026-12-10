@@ -6,14 +6,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.text.ClickEvent;
-import net.minecraft.text.HoverEvent;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.Font;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -33,7 +33,7 @@ final class GuideMarkdown {
 
     enum Kind { TEXT, BLANK, HEADING, RULE, CODE, TABLE }
 
-    record Seg(int x, OrderedText text) {}
+    record Seg(int x, FormattedCharSequence text) {}
 
     record Heading(String title, int line, int level) {}
 
@@ -108,14 +108,14 @@ final class GuideMarkdown {
 
     // ---------------------------------------------------------------- bloques
 
-    static Result render(TextRenderer tr, String markdown, int width, String query, int chipW, boolean en) {
+    static Result render(Font tr, String markdown, int width, String query, int chipW, boolean en) {
         Builder b = new Builder(tr, width, query, chipW, en);
         b.run(markdown == null ? "" : markdown);
         return new Result(b.out, b.headings, b.firstMatch);
     }
 
     private static final class Builder {
-        final TextRenderer tr;
+        final Font tr;
         final int width, chipW;
         final String query;
         final boolean en;
@@ -124,7 +124,7 @@ final class GuideMarkdown {
         int firstMatch = -1;
         int alertColor;
 
-        Builder(TextRenderer tr, int width, String query, int chipW, boolean en) {
+        Builder(Font tr, int width, String query, int chipW, boolean en) {
             this.tr = tr;
             this.width = width;
             this.query = query;
@@ -180,7 +180,7 @@ final class GuideMarkdown {
                     String type = alert.group(1).toUpperCase(Locale.ROOT);
                     alertColor = alertColor(type);
                     quoteColor = alertColor;
-                    MutableText label = Text.literal(alertIcon(type) + " " + alertLabel(type)).setStyle(Style.EMPTY.withColor(alertColor & 0xFFFFFF).withBold(true));
+                    MutableComponent label = Component.literal(alertIcon(type) + " " + alertLabel(type)).setStyle(Style.EMPTY.withColor(alertColor & 0xFFFFFF).withBold(true));
                     wrap(label, src, baseX, 0, Kind.TEXT, depth, quoteColor, match, null);
                     if (!alert.group(2).isBlank()) block(alert.group(2), src, depth, match);
                     return;
@@ -250,8 +250,8 @@ final class GuideMarkdown {
                     bullet = switch (level % 3) { case 0 -> "•"; case 1 -> "◦"; default -> "▪"; };
                 }
                 int x = baseX + level * INDENT;
-                MutableText mark = Text.literal(bullet).setStyle(Style.EMPTY.withColor(MUTED & 0xFFFFFF));
-                int hang = Math.max(tr.getWidth(bullet) + 4, 10);
+                MutableComponent mark = Component.literal(bullet).setStyle(Style.EMPTY.withColor(MUTED & 0xFFFFFF));
+                int hang = Math.max(tr.width(bullet) + 4, 10);
                 String cmd = command(body);
                 wrapWithMarker(mark, inline(text, base), src, x, hang, depth, quoteColor, match, cmd);
                 return;
@@ -264,10 +264,10 @@ final class GuideMarkdown {
             wrap(inline(body.substring(lead), base), src, x, 0, Kind.TEXT, depth, quoteColor, match, cmd);
         }
 
-        void wrap(Text text, int src, int x, int hang, Kind kind, int depth, int quoteColor, boolean match, @Nullable String cmd) {
+        void wrap(Component text, int src, int x, int hang, Kind kind, int depth, int quoteColor, boolean match, @Nullable String cmd) {
             int avail = Math.max(30, width - x - (cmd != null ? chipW + 4 : 0));
-            List<OrderedText> wrapped = tr.wrapLines(text, avail);
-            if (wrapped.isEmpty()) wrapped = List.of(OrderedText.EMPTY);
+            List<FormattedCharSequence> wrapped = tr.split(text, avail);
+            if (wrapped.isEmpty()) wrapped = List.of(FormattedCharSequence.EMPTY);
             for (int i = 0; i < wrapped.size(); i++) {
                 Line l = new Line(kind, src);
                 l.segs.add(new Seg(x + (i == 0 ? 0 : hang), wrapped.get(i)));
@@ -281,13 +281,13 @@ final class GuideMarkdown {
             }
         }
 
-        void wrapWithMarker(Text marker, Text text, int src, int x, int hang, int depth, int quoteColor, boolean match, @Nullable String cmd) {
+        void wrapWithMarker(Component marker, Component text, int src, int x, int hang, int depth, int quoteColor, boolean match, @Nullable String cmd) {
             int avail = Math.max(30, width - x - hang - (cmd != null ? chipW + 4 : 0));
-            List<OrderedText> wrapped = tr.wrapLines(text, avail);
-            if (wrapped.isEmpty()) wrapped = List.of(OrderedText.EMPTY);
+            List<FormattedCharSequence> wrapped = tr.split(text, avail);
+            if (wrapped.isEmpty()) wrapped = List.of(FormattedCharSequence.EMPTY);
             for (int i = 0; i < wrapped.size(); i++) {
                 Line l = new Line(Kind.TEXT, src);
-                if (i == 0) l.segs.add(new Seg(x, marker.asOrderedText()));
+                if (i == 0) l.segs.add(new Seg(x, marker.getVisualOrderText()));
                 l.segs.add(new Seg(x + hang, wrapped.get(i)));
                 l.indent = depth * 8;
                 l.quote = depth;
@@ -314,9 +314,9 @@ final class GuideMarkdown {
             if (code.isEmpty()) code.add("");
             for (int k = 0; k < code.size(); k++) {
                 String text = code.get(k).replace("\t", "    ");
-                List<OrderedText> wrapped = tr.wrapLines(Text.literal(text).setStyle(style), avail);
-                if (wrapped.isEmpty()) wrapped = List.of(OrderedText.EMPTY);
-                for (OrderedText t : wrapped) {
+                List<FormattedCharSequence> wrapped = tr.split(Component.literal(text).setStyle(style), avail);
+                if (wrapped.isEmpty()) wrapped = List.of(FormattedCharSequence.EMPTY);
+                for (FormattedCharSequence t : wrapped) {
                     Line l = new Line(Kind.CODE, start + 1 + k);
                     l.segs.add(new Seg(6, t));
                     l.match = matches(code.get(k));
@@ -342,15 +342,15 @@ final class GuideMarkdown {
                 align[c] = d.startsWith(":") && d.endsWith(":") ? 'c' : d.endsWith(":") ? 'r' : 'l';
             }
 
-            List<MutableText[]> texts = new ArrayList<>();
+            List<MutableComponent[]> texts = new ArrayList<>();
             int[] natural = new int[cols];
             for (int r = 0; r < rows.size(); r++) {
-                MutableText[] row = new MutableText[cols];
+                MutableComponent[] row = new MutableComponent[cols];
                 Style base = r == 0 ? Style.EMPTY.withColor(0xFFFFFF).withBold(true) : Style.EMPTY.withColor(BODY & 0xFFFFFF);
                 for (int c = 0; c < cols; c++) {
                     String cell = c < rows.get(r).length ? rows.get(r)[c].trim() : "";
                     row[c] = inline(cell, base);
-                    natural[c] = Math.max(natural[c], tr.getWidth(row[c]));
+                    natural[c] = Math.max(natural[c], tr.width(row[c]));
                 }
                 texts.add(row);
             }
@@ -362,10 +362,10 @@ final class GuideMarkdown {
             for (int c = 0; c < cols; c++) bounds[c + 1] = bounds[c] + w[c] + CELL_PAD * 2;
 
             for (int r = 0; r < texts.size(); r++) {
-                List<List<OrderedText>> wrapped = new ArrayList<>();
+                List<List<FormattedCharSequence>> wrapped = new ArrayList<>();
                 int height = 1;
                 for (int c = 0; c < cols; c++) {
-                    List<OrderedText> cellLines = tr.wrapLines(texts.get(r)[c], Math.max(10, w[c]));
+                    List<FormattedCharSequence> cellLines = tr.split(texts.get(r)[c], Math.max(10, w[c]));
                     wrapped.add(cellLines);
                     height = Math.max(height, cellLines.size());
                 }
@@ -380,10 +380,10 @@ final class GuideMarkdown {
                     l.level = r == texts.size() - 1 && k == height - 1 ? 1 : 0;
                     l.match = match;
                     for (int c = 0; c < cols; c++) {
-                        List<OrderedText> cellLines = wrapped.get(c);
+                        List<FormattedCharSequence> cellLines = wrapped.get(c);
                         if (k >= cellLines.size()) continue;
-                        OrderedText t = cellLines.get(k);
-                        int tw = tr.getWidth(t);
+                        FormattedCharSequence t = cellLines.get(k);
+                        int tw = tr.width(t);
                         int x = bounds[c] + CELL_PAD + switch (align[c]) {
                             case 'c' -> (w[c] - tw) / 2;
                             case 'r' -> w[c] - tw;
@@ -464,14 +464,14 @@ final class GuideMarkdown {
     // ---------------------------------------------------------------- en línea
 
     /** Negrita, cursiva, tachado, código, enlaces, imágenes, escapes y tokens del MOTD dentro de una línea. */
-    static MutableText inline(String s, Style base) {
+    static MutableComponent inline(String s, Style base) {
         return new Inline(s, base).parse();
     }
 
     private static final class Inline {
         final String s;
         final Style base;
-        final MutableText out = Text.empty();
+        final MutableComponent out = Component.empty();
         final StringBuilder buf = new StringBuilder();
         Style motd = Style.EMPTY;
         boolean bold, italic, strike;
@@ -486,12 +486,12 @@ final class GuideMarkdown {
             if (bold) st = st.withBold(true);
             if (italic) st = st.withItalic(true);
             if (strike) st = st.withStrikethrough(true);
-            return st.withParent(base);
+            return st.applyTo(base);
         }
 
         void flush() {
             if (buf.isEmpty()) return;
-            out.append(Text.literal(buf.toString()).setStyle(style()));
+            out.append(Component.literal(buf.toString()).setStyle(style()));
             buf.setLength(0);
         }
 
@@ -500,7 +500,7 @@ final class GuideMarkdown {
             return at > from;
         }
 
-        MutableText parse() {
+        MutableComponent parse() {
             int i = 0;
             while (i < s.length()) {
                 char c = s.charAt(i);
@@ -529,7 +529,7 @@ final class GuideMarkdown {
                         flush();
                         String code = s.substring(i + run, close);
                         if (code.length() > 1 && code.startsWith(" ") && code.endsWith(" ")) code = code.substring(1, code.length() - 1);
-                        out.append(Text.literal(code).setStyle(Style.EMPTY.withColor(CODE & 0xFFFFFF).withParent(style())));
+                        out.append(Component.literal(code).setStyle(Style.EMPTY.withColor(CODE & 0xFFFFFF).applyTo(style())));
                         i = close + run;
                         continue;
                     }
@@ -569,8 +569,8 @@ final class GuideMarkdown {
                         String url = m.group(2);
                         if (image) {
                             String alt = label.isBlank() ? "imagen" : label;
-                            out.append(Text.literal("[" + alt + "]").setStyle(Style.EMPTY.withColor(MUTED & 0xFFFFFF).withItalic(true)
-                                .withParent(style())));
+                            out.append(Component.literal("[" + alt + "]").setStyle(Style.EMPTY.withColor(MUTED & 0xFFFFFF).withItalic(true)
+                                .applyTo(style())));
                         } else {
                             out.append(link(inline(label.isEmpty() ? url : label, style()), url));
                         }
@@ -583,7 +583,7 @@ final class GuideMarkdown {
                     if (close > 0) {
                         flush();
                         String url = s.substring(i + 1, close);
-                        out.append(link(Text.literal(url).setStyle(style()), url));
+                        out.append(link(Component.literal(url).setStyle(style()), url));
                         i = close + 1;
                         continue;
                     }
@@ -594,7 +594,7 @@ final class GuideMarkdown {
                     while (end > i && ".,;:)!?".indexOf(s.charAt(end - 1)) >= 0) end--;
                     flush();
                     String url = s.substring(i, end);
-                    out.append(link(Text.literal(url).setStyle(style()), url));
+                    out.append(link(Component.literal(url).setStyle(style()), url));
                     i = end;
                     continue;
                 }
@@ -618,28 +618,28 @@ final class GuideMarkdown {
                 case "reset" -> motd = Style.EMPTY;
                 case "bold" -> motd = motd.withBold(true);
                 case "italic" -> motd = motd.withItalic(true);
-                case "underline" -> motd = motd.withUnderline(true);
+                case "underline" -> motd = motd.withUnderlined(true);
                 case "strikethrough" -> motd = motd.withStrikethrough(true);
                 case "obfuscated" -> motd = motd.withObfuscated(true);
                 default -> {
-                    Formatting f = Formatting.byName(token);
-                    if (f != null) motd = motd.withFormatting(f);
+                    net.minecraft.network.chat.TextColor tc = net.minecraft.network.chat.TextColor.parseColor(token).result().orElse(null);
+                    if (tc != null) motd = motd.withColor(tc);
                 }
             }
         }
     }
 
-    private static MutableText link(MutableText label, String url) {
-        Style st = Style.EMPTY.withColor(LINK & 0xFFFFFF).withUnderline(true);
+    private static MutableComponent link(MutableComponent label, String url) {
+        Style st = Style.EMPTY.withColor(LINK & 0xFFFFFF).withUnderlined(true);
         try {
             URI uri = new URI(url);
             if ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme())) {
-                st = st.withClickEvent(new ClickEvent.OpenUrl(uri)).withHoverEvent(new HoverEvent.ShowText(Text.literal(url)));
+                st = st.withClickEvent(new ClickEvent.OpenUrl(uri)).withHoverEvent(new HoverEvent.ShowText(Component.literal(url)));
             }
         } catch (Exception ignored) {
             // Enlace no válido: se muestra como texto subrayado sin acción.
         }
         Style linkStyle = st;
-        return Text.empty().append(label).styled(s -> linkStyle.withParent(s));
+        return Component.empty().append(label).withStyle(s -> linkStyle.applyTo(s));
     }
 }

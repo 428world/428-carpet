@@ -1,4 +1,7 @@
 package smp.carpet428.client;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
@@ -17,9 +20,9 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.network.ServerInfo;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.multiplayer.ServerData;
 import org.jetbrains.annotations.Nullable;
 import smp.carpet428.actions.CommandPack;
 import smp.carpet428.actions.CommandStep;
@@ -139,12 +142,12 @@ public final class CommandPacksScreen extends MenuSubScreen {
     @Override
     protected void init() {
         layout();
-        String prev = filter != null ? filter.getText() : "";
-        filter = new UiTextField(textRenderer, panelX + 12, bodyTop() + 10, 200, 20, "Filtrar…");
+        String prev = filter != null ? filter.getValue() : "";
+        filter = new UiTextField(font, panelX + 12, bodyTop() + 10, 200, 20, "Filtrar…");
         filter.setMaxLength(80);
-        filter.setText(prev);
-        filter.setChangedListener(t -> scroll = 0);
-        addSelectableChild(filter);
+        filter.setValue(prev);
+        filter.setResponder(t -> scroll = 0);
+        addWidget(filter);
     }
 
     // ---------------------------------------------------------------- datos
@@ -205,7 +208,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
     }
 
     private List<Row> rows(List<Entry> all) {
-        String q = filter == null ? "" : filter.getText().strip().toLowerCase(Locale.ROOT);
+        String q = filter == null ? "" : filter.getValue().strip().toLowerCase(Locale.ROOT);
         List<Entry> shown = new ArrayList<>();
         for (Entry e : all) {
             if (!e.matches(q)) continue;
@@ -253,7 +256,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
 
     private void edit(CommandPack p) {
         closeMenu();
-        client.setScreen(new CommandPackEditorScreen(this, packs, p, canEdit));
+        minecraft.gui.setScreen(new CommandPackEditorScreen(this, packs, p, canEdit));
     }
 
     private void create() {
@@ -261,7 +264,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
         p.name = uniqueName("Nuevo paquete");
         packs.add(p);
         closeMenu();
-        client.setScreen(new CommandPackEditorScreen(this, packs, p, canEdit, true));
+        minecraft.gui.setScreen(new CommandPackEditorScreen(this, packs, p, canEdit, true));
     }
 
     private void duplicate(Entry e) {
@@ -329,8 +332,8 @@ public final class CommandPacksScreen extends MenuSubScreen {
     // ---------------------------------------------------------------- render
 
     @Override
-    public void render(DrawContext c, int mx, int my, float delta) {
-        super.render(c, mx, my, delta);
+    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
+        super.extractRenderState(c, mx, my, delta);
         hits.clear();
         menuHits.clear();
         layout();
@@ -351,14 +354,14 @@ public final class CommandPacksScreen extends MenuSubScreen {
         String[] chipText = {"Todos", "Granjas", "Bots", "★"};
         Scope[] chipScope = {Scope.ALL, Scope.FARMS, Scope.BOTS, Scope.FAV};
         int chipsW = 0;
-        for (String t : chipText) chipsW += textRenderer.getWidth(t) + 14 + 4;
+        for (String t : chipText) chipsW += font.width(t) + 14 + 4;
         int fieldW = w - chipsW;
         filter.setBoxBounds(x, py, fieldW, 20);
         filter.renderBox(c, x, py, fieldW, 20, mx, my, delta);
         int cx = x + fieldW + 4;
         for (int i = 0; i < chipText.length; i++) {
             Scope s = chipScope[i];
-            int bw = textRenderer.getWidth(chipText[i]) + 14;
+            int bw = font.width(chipText[i]) + 14;
             button(c, cx, py + 2, bw, 16, chipText[i], scope == s, mx, my, () -> {
                 scope = s;
                 scroll = 0;
@@ -370,7 +373,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
         // "+ Nuevo paquete" en el pie, a la derecha (solo quien puede editar)
         if (canEdit) {
             String nt = "+ Nuevo paquete";
-            int nw = textRenderer.getWidth(nt) + 16;
+            int nw = font.width(nt) + 16;
             int nx = panelX + panelW - 12 - nw;
             int ny = bodyBottom() + 2;
             greenButton(c, nx, ny, nw, FOOTER_H - 4, nt, mx, my, this::create);
@@ -387,9 +390,9 @@ public final class CommandPacksScreen extends MenuSubScreen {
 
         if (rows.isEmpty()) {
             String msg = packs.isEmpty() ? (canEdit ? "Aún no hay paquetes  ·  crea uno con «+ Nuevo paquete»" : "Aún no hay paquetes.")
-                : scope == Scope.FAV && filter.getText().isBlank() ? "Sin favoritos  ·  ⋯ › Añadir a favoritos"
+                : scope == Scope.FAV && filter.getValue().isBlank() ? "Sin favoritos  ·  ⋯ › Añadir a favoritos"
                 : "Nada coincide con el filtro.";
-            c.drawCenteredTextWithShadow(textRenderer, msg, panelX + panelW / 2, listTop + view / 2 - 4, Theme428.TEXT_SECONDARY);
+            c.centeredText(font, msg, panelX + panelW / 2, listTop + view / 2 - 4, Theme428.TEXT_SECONDARY);
         } else {
             boolean inList = my >= listTop && my < listBottom;
             int rowW = contentH > view ? w - 8 : w;
@@ -414,7 +417,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
         }
     }
 
-    private void drawEntry(DrawContext c, Entry e, int x, int y, int w, boolean inList, int mx, int my) {
+    private void drawEntry(GuiGraphicsExtractor c, Entry e, int x, int y, int w, boolean inList, int mx, int my) {
         boolean fullyVisible = y >= listTop && y + ROW_H <= listBottom;
         boolean hoverRow = inList && menuFor == null && over(x, y, w, ROW_H, mx, my);
         Theme428.drawCard(c, x, y, w, ROW_H, hoverRow ? Theme428.CARD_HOVER : Theme428.CARD_BG, hoverRow ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
@@ -437,7 +440,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
         }
         bx -= 4;
         for (String l : labels) {
-            int bw = l.equals("▶") ? 22 : textRenderer.getWidth(l) + 14;
+            int bw = l.equals("▶") ? 22 : font.width(l) + 14;
             bx -= bw;
             spots.add(new int[] {bx, bw});
             bx -= 4;
@@ -454,7 +457,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
             boolean open = e.key().equals(menuFor);
             boolean hm = over(moreX, by, 16, bh, mx, my);
             if (open || hm) Theme428.drawCard(c, moreX, by, 16, bh, Theme428.CARD_HOVER, Theme428.BORDER_SUBTLE);
-            c.drawText(textRenderer, "⋯", moreX + (16 - textRenderer.getWidth("⋯")) / 2, by + 4, open || hm ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+            c.text(font, "⋯", moreX + (16 - font.width("⋯")) / 2, by + 4, open || hm ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
             hits.add(new Hit(moreX, by, 16, bh, () -> {
                 if (open) closeMenu();
                 else {
@@ -471,19 +474,19 @@ public final class CommandPacksScreen extends MenuSubScreen {
         int ty = y + (ROW_H - 8) / 2;
         int limit = buttonsLeft - 6;
         if (Favorites.has(e.key())) {
-            c.drawText(textRenderer, "★", tx, ty, Theme428.TEXT_PRIMARY, false);
-            tx += textRenderer.getWidth("★") + 4;
+            c.text(font, "★", tx, ty, Theme428.TEXT_PRIMARY, false);
+            tx += font.width("★") + 4;
         }
-        String shownTitle = Theme428.ellipsize(textRenderer, e.title, Math.max(20, (limit - tx) * 2 / 3));
-        c.drawText(textRenderer, shownTitle, tx, ty, Theme428.TEXT_PRIMARY, true);
-        tx += textRenderer.getWidth(shownTitle) + 5;
+        String shownTitle = Theme428.ellipsize(font, e.title, Math.max(20, (limit - tx) * 2 / 3));
+        c.text(font, shownTitle, tx, ty, Theme428.TEXT_PRIMARY, true);
+        tx += font.width(shownTitle) + 5;
         if (state != null) {
             String chip = state ? "ON" : "OFF";
-            int cw = textRenderer.getWidth(chip) + 8;
+            int cw = font.width(chip) + 8;
             if (tx + cw <= limit) {
                 int bc = state ? 0xFF2F6B45 : Theme428.BORDER_BRIGHT;
                 Theme428.drawCard(c, tx, ty - 2, cw, 11, state ? 0xFF16261C : Theme428.CARD_BG, bc);
-                c.drawText(textRenderer, chip, tx + 4, ty, state ? 0xFF5FD38A : Theme428.TEXT_SECONDARY, false);
+                c.text(font, chip, tx + 4, ty, state ? 0xFF5FD38A : Theme428.TEXT_SECONDARY, false);
                 tx += cw + 5;
             }
         }
@@ -518,7 +521,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
             meta.append("nunca ejecutado");
         }
         if (meta.length() > 0 && limit - tx > 20) {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, meta.toString(), limit - tx), tx, ty, Theme428.TEXT_MUTED, false);
+            c.text(font, Theme428.ellipsize(font, meta.toString(), limit - tx), tx, ty, Theme428.TEXT_MUTED, false);
         }
 
         // Clic en el resto de la fila: abrir (el On en los pares)
@@ -526,23 +529,23 @@ public final class CommandPacksScreen extends MenuSubScreen {
     }
 
     /** Botón principal de la propuesta: fondo verde oscuro, borde y texto verdes. */
-    private void greenButton(DrawContext c, int x, int y, int w, int h, String text, int mx, int my, Runnable action) {
+    private void greenButton(GuiGraphicsExtractor c, int x, int y, int w, int h, String text, int mx, int my, Runnable action) {
         boolean hover = over(x, y, w, h, mx, my) && menuFor == null;
         Theme428.drawCard(c, x, y, w, h, hover ? 0xFF28503A : 0xFF1F3A2A, 0xFF5FD38A);
-        c.drawText(textRenderer, text, x + (w - textRenderer.getWidth(text)) / 2, y + (h - 7) / 2, 0xFFC8F5D8, false);
+        c.text(font, text, x + (w - font.width(text)) / 2, y + (h - 7) / 2, 0xFFC8F5D8, false);
         hits.add(new Hit(x, y, w, h, action));
     }
 
-    private void drawMenu(DrawContext c, Entry e, int mx, int my) {
+    private void drawMenu(GuiGraphicsExtractor c, Entry e, int mx, int my) {
         List<MenuItem> items = menuItems(e);
         int mw = 0;
-        for (MenuItem it : items) mw = Math.max(mw, textRenderer.getWidth(it.text));
+        for (MenuItem it : items) mw = Math.max(mw, font.width(it.text));
         mw += 16;
         int mh = items.size() * MENU_ROW_H + 4;
         int x = Math.max(panelX + 6, menuX - mw);
         int y = menuY;
         if (y + mh > panelY + panelH - 4) y = Math.max(panelY + 4, menuY - 24 - mh);
-        c.createNewRootLayer();
+        c.nextStratum();
         Theme428.drawCard(c, x, y, mw, mh, Theme428.HEADER_BG, Theme428.BORDER_BRIGHT);
         for (int i = 0; i < items.size(); i++) {
             MenuItem it = items.get(i);
@@ -552,7 +555,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
             else if (hover) c.fill(x + 1, ry, x + mw - 1, ry + MENU_ROW_H, Theme428.CARD_SELECTED);
             if (it.danger && i > 0) c.fill(x + 4, ry, x + mw - 4, ry + 1, Theme428.BORDER_SUBTLE);
             int color = it.danger ? 0xFFFCA5A5 : hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY;
-            c.drawText(textRenderer, it.text, x + 8, ry + 4, color, false);
+            c.text(font, it.text, x + 8, ry + 4, color, false);
             menuHits.add(new Hit(x, ry, mw, MENU_ROW_H, it.action));
         }
         menuHits.add(new Hit(x, y, mw, mh, () -> {}));
@@ -572,7 +575,8 @@ public final class CommandPacksScreen extends MenuSubScreen {
     // ---------------------------------------------------------------- entrada
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (menuFor != null) {
             if (button == 0) {
                 for (Hit h : List.copyOf(menuHits)) {
@@ -591,25 +595,27 @@ public final class CommandPacksScreen extends MenuSubScreen {
             dragTo(my);
             return true;
         }
-        return super.mouseClicked(mx, my, button);
+        return super.mouseClicked(event428, doubleClick428);
     }
 
     @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+    public boolean mouseDragged(MouseButtonEvent event428, double dx, double dy) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (draggingBar && button == 0) {
             dragTo(my);
             return true;
         }
-        return super.mouseDragged(mx, my, button, dx, dy);
+        return super.mouseDragged(event428, dx, dy);
     }
 
     @Override
-    public boolean mouseReleased(double mx, double my, int button) {
+    public boolean mouseReleased(MouseButtonEvent event428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (button == 0 && draggingBar) {
             draggingBar = false;
             return true;
         }
-        return super.mouseReleased(mx, my, button);
+        return super.mouseReleased(event428);
     }
 
     private void dragTo(double my) {
@@ -632,12 +638,13 @@ public final class CommandPacksScreen extends MenuSubScreen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE && menuFor != null) {
+    public boolean keyPressed(KeyEvent event428) {
+        int keyCode = event428.key(), scanCode = event428.keycode(), modifiers = event428.modifiers();
+        if (keyCode == InputConstants.KEY_ESCAPE && menuFor != null) {
             closeMenu();
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event428);
     }
 
     private static List<CommandPack> decode(String json) {
@@ -654,8 +661,8 @@ public final class CommandPacksScreen extends MenuSubScreen {
         private static Map<String, List<String>> data;
 
         private static String serverKey() {
-            ServerInfo info = MinecraftClient.getInstance().getCurrentServerEntry();
-            if (info != null && info.address != null) return info.address.toLowerCase(Locale.ROOT);
+            ServerData info = Minecraft.getInstance().getCurrentServer();
+            if (info != null && info.ip != null) return info.ip.toLowerCase(Locale.ROOT);
             return "local";
         }
 

@@ -6,12 +6,12 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.Optional;
-import net.minecraft.command.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.command.CommandManager;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
+import net.minecraft.server.level.ServerPlayer;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.bot.BotInventoryOpener;
 import smp.carpet428.bot.OfflinePlayerSession;
@@ -19,45 +19,45 @@ import smp.carpet428.bot.OfflinePlayerSession;
 public final class ViewInventoryCommand {
     private ViewInventoryCommand() {}
 
-    public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
-        dispatcher.register(CommandManager.literal("viewinv")
-            .requires(src -> Carpet428Settings.commandViewInventory && src.hasPermissionLevel(2))
-            .then(CommandManager.argument("player", StringArgumentType.word())
-                .suggests((ctx, builder) -> CommandSource.suggestMatching(ctx.getSource().getServer().getPlayerNames(), builder))
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        dispatcher.register(Commands.literal("viewinv")
+            .requires(src -> Carpet428Settings.commandViewInventory && src.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
+            .then(Commands.argument("player", StringArgumentType.word())
+                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(ctx.getSource().getServer().getPlayerNames(), builder))
                 .executes(ViewInventoryCommand::execute)));
     }
 
-    private static int execute(CommandContext<ServerCommandSource> ctx) throws CommandSyntaxException {
-        ServerCommandSource source = ctx.getSource();
-        ServerPlayerEntity viewer = source.getPlayerOrThrow();
+    private static int execute(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        CommandSourceStack source = ctx.getSource();
+        ServerPlayer viewer = source.getPlayerOrException();
         String targetName = StringArgumentType.getString(ctx, "player");
         MinecraftServer server = source.getServer();
 
-        ServerPlayerEntity online = findOnlinePlayer(server, targetName);
+        ServerPlayer online = findOnlinePlayer(server, targetName);
         if (online != null) {
             BotInventoryOpener.openOnline(viewer, online);
             return 1;
         }
 
-        if (server.getUserCache() != null) {
-            Optional<GameProfile> profile = server.getUserCache().findByName(targetName);
+        if (server.services().nameToIdCache() != null) {
+            Optional<GameProfile> profile = server.services().nameToIdCache().get(targetName).map(n -> new GameProfile(n.id(), n.name()));
             if (profile.isPresent()) {
                 OfflinePlayerSession session = OfflinePlayerSession.load(server, profile.get());
                 if (session != null) {
-                    BotInventoryOpener.openOffline(viewer, profile.get().getName(), session);
+                    BotInventoryOpener.openOffline(viewer, profile.get().name(), session);
                     return 1;
                 }
             }
         }
 
-        source.sendError(Text.literal("No se encontró jugador online ni datos offline para: " + targetName));
+        source.sendFailure(Component.literal("No se encontró jugador online ni datos offline para: " + targetName));
         return 0;
     }
 
-    private static ServerPlayerEntity findOnlinePlayer(MinecraftServer server, String name) {
-        ServerPlayerEntity exact = server.getPlayerManager().getPlayer(name);
+    private static ServerPlayer findOnlinePlayer(MinecraftServer server, String name) {
+        ServerPlayer exact = server.getPlayerList().getPlayerByName(name);
         if (exact != null) return exact;
-        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
             if (p.getName().getString().equalsIgnoreCase(name)) {
                 return p;
             }

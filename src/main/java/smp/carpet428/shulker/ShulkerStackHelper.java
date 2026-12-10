@@ -1,10 +1,10 @@
 package smp.carpet428.shulker;
 
-import net.minecraft.block.ShulkerBoxBlock;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.ContainerComponent;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.ItemStack;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemContainerContents;
+import net.minecraft.world.level.block.ShulkerBoxBlock;
 
 public final class ShulkerStackHelper {
     private ShulkerStackHelper() {
@@ -21,7 +21,7 @@ public final class ShulkerStackHelper {
         if (!isShulkerBox(stack)) {
             return false;
         }
-        ContainerComponent container = stack.get(DataComponentTypes.CONTAINER);
-        return container == null || !container.iterateNonEmpty().iterator().hasNext();
+        ItemContainerContents container = stack.get(DataComponents.CONTAINER);
+        return container == null || !container.nonEmptyItems().iterator().hasNext();
     }
 }

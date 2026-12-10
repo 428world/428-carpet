@@ -1,8 +1,8 @@
 package smp.carpet428.mixin.client;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayNetworkHandler;
-import net.minecraft.network.packet.s2c.play.OpenScreenS2CPacket;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -12,24 +12,24 @@ import smp.carpet428.bot.BotOpenData;
 import smp.carpet428.client.Carpet428Client;
 import smp.carpet428.client.BotInventoryScreen;
 
-@Mixin(ClientPlayNetworkHandler.class)
+@Mixin(ClientPacketListener.class)
 public abstract class ClientPlayNetworkHandlerMixin {
     @Inject(
-        method = "onOpenScreen",
+        method = "handleOpenScreen",
         at = @At(
             value = "INVOKE",
-            target = "Lnet/minecraft/client/gui/screen/ingame/HandledScreens;open(Lnet/minecraft/screen/ScreenHandlerType;Lnet/minecraft/client/MinecraftClient;ILnet/minecraft/text/Text;)V"
+            target = "Lnet/minecraft/client/gui/screens/MenuScreens;create(Lnet/minecraft/world/inventory/MenuType;Lnet/minecraft/client/Minecraft;ILnet/minecraft/network/chat/Component;)V"
         ),
         cancellable = true
     )
-    private void carpet428$openBotInventoryScreen(OpenScreenS2CPacket packet, CallbackInfo ci) {
-        BotOpenData data = Carpet428Client.consumePendingBotOpen(packet.getSyncId());
+    private void carpet428$openBotInventoryScreen(ClientboundOpenScreenPacket packet, CallbackInfo ci) {
+        BotOpenData data = Carpet428Client.consumePendingBotOpen(packet.getContainerId());
         if (data == null) return;
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         if (client.player == null) return;
-        BotInventoryScreenHandler handler = new BotInventoryScreenHandler(packet.getSyncId(), client.player.getInventory(), data);
-        client.player.currentScreenHandler = handler;
-        client.setScreen(new BotInventoryScreen(handler, client.player.getInventory(), packet.getName()));
+        BotInventoryScreenHandler handler = new BotInventoryScreenHandler(packet.getContainerId(), client.player.getInventory(), data);
+        client.player.containerMenu = handler;
+        client.gui.setScreen(new BotInventoryScreen(handler, client.player.getInventory(), packet.getTitle()));
         ci.cancel();
     }
 }

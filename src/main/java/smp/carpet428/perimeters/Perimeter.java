@@ -4,9 +4,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 
 /** Persistent perimeter region with block palette, cluster results, and World Eater monitor settings. */
 public final class Perimeter {
@@ -57,7 +57,7 @@ public final class Perimeter {
 
     public Perimeter() {}
 
-    public Perimeter(String id, String name, RegistryKey<World> dimension, BlockPos first, BlockPos second) {
+    public Perimeter(String id, String name, ResourceKey<Level> dimension, BlockPos first, BlockPos second) {
         this.id = id;
         this.name = name;
         this.createdAt = System.currentTimeMillis();
@@ -75,8 +75,8 @@ public final class Perimeter {
         return weTargetLowY == Integer.MIN_VALUE ? defaultLowYFor(dimension) : weTargetLowY;
     }
 
-    public void setBounds(RegistryKey<World> dimension, BlockPos first, BlockPos second) {
-        this.dimension = dimension.getValue().toString();
+    public void setBounds(ResourceKey<Level> dimension, BlockPos first, BlockPos second) {
+        this.dimension = dimension.identifier().toString();
         this.minX = Math.min(first.getX(), second.getX());
         this.minY = Math.min(first.getY(), second.getY());
         this.minZ = Math.min(first.getZ(), second.getZ());
@@ -123,7 +123,7 @@ public final class Perimeter {
             * (Math.floorDiv(maxZ, 16) - Math.floorDiv(minZ, 16) + 1);
     }
 
-    public boolean belongsTo(World world) {
-        return dimension != null && dimension.equals(world.getRegistryKey().getValue().toString());
+    public boolean belongsTo(Level world) {
+        return dimension != null && dimension.equals(world.dimension().identifier().toString());
     }
 }

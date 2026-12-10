@@ -1,12 +1,13 @@
 package smp.carpet428.client;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiScreen;
@@ -40,7 +41,7 @@ public final class DockConfigScreen extends UiScreen {
     private int rowH = 20;
 
     public DockConfigScreen(@Nullable Screen parent) {
-        super(Text.literal("Dock de Tab"));
+        super(Component.literal("Dock de Tab"));
         this.parent = parent;
     }
 
@@ -50,8 +51,8 @@ public final class DockConfigScreen extends UiScreen {
     }
 
     @Override
-    public void close() {
-        if (client != null) client.setScreen(parent);
+    public void onClose() {
+        if (minecraft != null) minecraft.gui.setScreen(parent);
     }
 
     private static List<Group> groups(DockState s) {
@@ -80,7 +81,7 @@ public final class DockConfigScreen extends UiScreen {
         List<Option> panels = new ArrayList<>();
         if (s.joinMotd) panels.add(new Option("tasks", "Tareas", "Tareas del servidor (MOTD)", new ItemStack(Items.WRITABLE_BOOK)));
         if (s.todoList) panels.add(new Option("notes", "Mis notas", "Notas personales", new ItemStack(Items.PAPER)));
-        if (s.waypoints) panels.add(new Option("waypoints", "Waypoints fijados", "Los que fijas en la pantalla de Waypoints", new ItemStack(Items.RECOVERY_COMPASS)));
+        if (s.waypoints) panels.add(new Option("waypoints", "Waypoints fijados", "Los que fijas en la pantalla de Waypoints", new ItemStack(Items.LODESTONE)));
         if (!panels.isEmpty()) out.add(new Group("PANELES", panels));
         return out;
     }
@@ -96,8 +97,8 @@ public final class DockConfigScreen extends UiScreen {
     }
 
     @Override
-    public void render(DrawContext c, int mx, int my, float delta) {
-        super.render(c, mx, my, delta);
+    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
+        super.extractRenderState(c, mx, my, delta);
         hits.clear();
         hoverDesc = null;
         List<Group> groups = groups(DockOverlay428.state());
@@ -115,7 +116,7 @@ public final class DockConfigScreen extends UiScreen {
         computePanel(500, chrome + Math.max(columnH(left), columnH(right)));
         drawWindowFrame(c, "Dock de Tab", "Elige qué quieres ver al mantener Tab");
         drawCloseButton(c, mx, my);
-        hits.add(new Hit(panelX + panelW - 28, panelY + 10, 20, 20, this::close));
+        hits.add(new Hit(panelX + panelW - 28, panelY + 10, 20, 20, this::onClose));
 
         int top = panelY + 44 + 12;
         int colW = (panelW - 24 - COL_GAP) / 2;
@@ -127,20 +128,20 @@ public final class DockConfigScreen extends UiScreen {
         int footY = panelY + panelH - 22;
         Theme428.drawFooter(c, panelX, footY, panelW, panelY + panelH);
         String reset = "Mostrar todo";
-        int rw = textRenderer.getWidth(reset) + 12;
+        int rw = font.width(reset) + 12;
         int rx = panelX + panelW - 10 - rw;
         boolean overReset = mx >= rx && mx < rx + rw && my >= footY + 4 && my < footY + 18;
         Theme428.drawCard(c, rx, footY + 4, rw, 14, overReset ? Theme428.CARD_HOVER : Theme428.CARD_BG,
             overReset ? Theme428.TEXT_PRIMARY : Theme428.BORDER_SUBTLE);
-        c.drawText(textRenderer, reset, rx + 6, footY + 7, overReset ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+        c.text(font, reset, rx + 6, footY + 7, overReset ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
         hits.add(new Hit(rx, footY + 4, rw, 14, DockConfig428::showAll));
         if (overReset) hoverDesc = "Enciende todas las piezas, también Menú 428";
         String text = hoverDesc != null ? hoverDesc : "Se guarda en tu cliente y vale para todos los servidores";
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, text, rx - panelX - 20), panelX + 12, footY + 7,
+        c.text(font, Theme428.ellipsize(font, text, rx - panelX - 20), panelX + 12, footY + 7,
             hoverDesc != null ? Theme428.TEXT_SECONDARY : Theme428.TEXT_MUTED, false);
     }
 
-    private void drawColumn(DrawContext c, List<Group> groups, int x, int y, int w, int mx, int my) {
+    private void drawColumn(GuiGraphicsExtractor c, List<Group> groups, int x, int y, int w, int mx, int my) {
         int py = y;
         for (Group g : groups) {
             int h = cardH(g);
@@ -149,15 +150,15 @@ public final class DockConfigScreen extends UiScreen {
             // Cabecera: título, cuántas están encendidas y todas/ninguna.
             int on = 0;
             for (Option o : g.options) if (DockConfig428.shows(o.key)) on++;
-            c.drawText(textRenderer, g.title, x + 8, py + 7, Theme428.TEXT_MUTED, false);
+            c.text(font, g.title, x + 8, py + 7, Theme428.TEXT_MUTED, false);
             String count = on + "/" + g.options.size();
-            c.drawText(textRenderer, count, x + 14 + textRenderer.getWidth(g.title), py + 7, Theme428.BORDER_BRIGHT, false);
+            c.text(font, count, x + 14 + font.width(g.title), py + 7, Theme428.BORDER_BRIGHT, false);
             boolean all = on == g.options.size();
             String link = all ? "Ninguno" : "Todos";
-            int lw = textRenderer.getWidth(link);
+            int lw = font.width(link);
             int lx = x + w - 8 - lw;
             boolean overLink = mx >= lx - 3 && mx < lx + lw + 3 && my >= py + 3 && my < py + 17;
-            c.drawText(textRenderer, link, lx, py + 7, overLink ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            c.text(font, link, lx, py + 7, overLink ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             if (overLink) hoverDesc = (all ? "Oculta" : "Muestra") + " todo lo de " + g.title.toLowerCase();
             hits.add(new Hit(lx - 3, py + 3, lw + 6, 14, () -> {
                 for (Option o : g.options) DockConfig428.set(o.key, !all);
@@ -184,25 +185,25 @@ public final class DockConfigScreen extends UiScreen {
         }
     }
 
-    private void drawRow(DrawContext c, Option o, @Nullable String key, int x, int y, int w, int mx, int my) {
+    private void drawRow(GuiGraphicsExtractor c, Option o, @Nullable String key, int x, int y, int w, int mx, int my) {
         boolean on = DockConfig428.shows(o.key);
         int h = rowH;
         boolean hover = mx >= x && mx < x + w && my >= y && my < y + h;
         if (hover) c.fill(x, y, x + w, y + h, Theme428.CARD_HOVER);
 
-        c.drawItem(o.icon, x + 4, y + (h - 16) / 2);
+        c.item(o.icon, x + 4, y + (h - 16) / 2);
         int textY = y + (h - 8) / 2 + 1;
         int textColor = on ? (hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY) : Theme428.TEXT_MUTED;
         int swX = x + w - SW_W - 5;
         int labelMax = swX - (x + 24) - (key != null ? 18 : 4);
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, o.label, labelMax), x + 24, textY, textColor, false);
+        c.text(font, Theme428.ellipsize(font, o.label, labelMax), x + 24, textY, textColor, false);
 
         // Tecla que tendrá en el dock, como en las fichas.
         if (key != null) {
             int kx = swX - 15;
             int ky = y + (h - 11) / 2;
             Theme428.drawCard(c, kx, ky, 10, 11, Theme428.INPUT_BG, Theme428.BORDER_SUBTLE);
-            c.drawText(textRenderer, key, kx + (10 - textRenderer.getWidth(key)) / 2 + 1, ky + 2, Theme428.TEXT_MUTED, false);
+            c.text(font, key, kx + (10 - font.width(key)) / 2 + 1, ky + 2, Theme428.TEXT_MUTED, false);
         }
 
         drawSwitch(c, swX, y + (h - SW_H) / 2, on, hover);
@@ -211,7 +212,7 @@ public final class DockConfigScreen extends UiScreen {
     }
 
     /** Interruptor de esquinas recortadas: encendido claro con bola oscura a la derecha; apagado hueco con bola gris. */
-    private static void drawSwitch(DrawContext c, int x, int y, boolean on, boolean hover) {
+    private static void drawSwitch(GuiGraphicsExtractor c, int x, int y, boolean on, boolean hover) {
         int outer = on ? 0xFFE6E6EC : hover ? Theme428.BORDER_BRIGHT : Theme428.INPUT_BORDER;
         pill(c, x, y, SW_W, SW_H, outer);
         if (!on) pill(c, x + 1, y + 1, SW_W - 2, SW_H - 2, Theme428.INPUT_BG);
@@ -220,17 +221,18 @@ public final class DockConfigScreen extends UiScreen {
         pill(c, kx, y + 2, k, k, on ? 0xFF16161B : hover ? Theme428.TEXT_SECONDARY : Theme428.TEXT_MUTED);
     }
 
-    private static void pill(DrawContext c, int x, int y, int w, int h, int color) {
+    private static void pill(GuiGraphicsExtractor c, int x, int y, int w, int h, int color) {
         c.fill(x + 1, y, x + w - 1, y + h, color);
         c.fill(x, y + 1, x + 1, y + h - 1, color);
         c.fill(x + w - 1, y + 1, x + w, y + h - 1, color);
     }
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (button == 0) {
             if (isMenuBackHit(mx, my)) {
-                close();
+                onClose();
                 return true;
             }
             for (Hit hit : List.copyOf(hits)) {
@@ -240,6 +242,6 @@ public final class DockConfigScreen extends UiScreen {
                 }
             }
         }
-        return super.mouseClicked(mx, my, button);
+        return super.mouseClicked(event428, doubleClick428);
     }
 }

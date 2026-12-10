@@ -11,7 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.level.storage.LevelResource;
 import smp.carpet428.Carpet428;
 
 /** Persists per-player return positions and gamemode while using /cs. */
@@ -25,7 +25,7 @@ public final class CameraModeStore {
     private CameraModeStore() {}
 
     public static synchronized void load(MinecraftServer server) {
-        file = server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("carpet428_camera.json");
+        file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_camera.json");
         saved = new LinkedHashMap<>();
         if (Files.isRegularFile(file)) {
             try {

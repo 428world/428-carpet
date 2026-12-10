@@ -1,4 +1,6 @@
 package smp.carpet428.client;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
@@ -15,20 +17,17 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.entity.EntityType;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.SpawnEggItem;
-import net.minecraft.registry.Registries;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.SpawnEggItem;
+import com.mojang.blaze3d.platform.InputConstants;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiButton;
 import smp.carpet428.client.ui.UiScreen;
@@ -196,7 +195,7 @@ public final class RegistryScreen extends UiScreen {
         UiButton b = active
             ? UiButton.primary(x, panelY + 12, w, 20, label, btn -> switchView(Tab.REGISTRY))
             : UiButton.secondary(x, panelY + 12, w, 20, label, btn -> switchView(tab));
-        addDrawableChild(b);
+        addRenderableWidget(b);
         return b;
     }
 
@@ -259,13 +258,13 @@ public final class RegistryScreen extends UiScreen {
     private String lastJson = "{}";
 
     public RegistryScreen(String json) {
-        super(Text.literal("Registro"));
+        super(Component.literal("Registro"));
         applySnapshot(json);
     }
 
     private void openStats() {
-        if (client == null) return;
-        client.setScreen(new StatsScreen(lastJson));
+        if (minecraft == null) return;
+        minecraft.gui.setScreen(new StatsScreen(lastJson));
         ClientPlayNetworking.send(new ScreenOpenRequestPayload("stats"));
     }
 
@@ -380,8 +379,8 @@ public final class RegistryScreen extends UiScreen {
 
     @Override
     protected void init() {
-        String prevQuery = searchField != null ? searchField.getText() : "";
-        clearChildren();
+        String prevQuery = searchField != null ? searchField.getValue() : "";
+        clearWidgets();
         computeStandardPanel();
 
         int contentTop = panelY + 44 + TAB_BAR_H;
@@ -395,14 +394,14 @@ public final class RegistryScreen extends UiScreen {
 
         // Cabecera: [?] [Consulta] [Archivos (n)] [Stats]  ×
         int hx = panelX + panelW - 34;
-        int statsW = textRenderer.getWidth("Stats") + 20;
+        int statsW = font.width("Stats") + 20;
         hx -= statsW;
-        addDrawableChild(UiButton.secondary(hx, panelY + 12, statsW, 20, "Stats", b -> openStats()));
-        int filesW = textRenderer.getWidth("Archivos (9999)") + 16;
+        addRenderableWidget(UiButton.secondary(hx, panelY + 12, statsW, 20, "Stats", b -> openStats()));
+        int filesW = font.width("Archivos (9999)") + 16;
         hx -= filesW + 4;
         archivosButton = viewButton(hx, filesW, "Archivos (" + unexpectedFiles.size() + ")", Tab.UNEXPECTED);
         archivosButton.visible = !unexpectedFiles.isEmpty() || activeTab == Tab.UNEXPECTED;
-        int lookW = textRenderer.getWidth("Consulta") + 20;
+        int lookW = font.width("Consulta") + 20;
         hx -= lookW + 4;
         viewButton(hx, lookW, "Consulta", Tab.LOOKUP);
         hx -= 20 + 4;
@@ -412,8 +411,8 @@ public final class RegistryScreen extends UiScreen {
             int contentX = panelX + SIDEBAR_W + 10;
             int contentW = panelW - SIDEBAR_W - 22;
             if (inspectingPlayerUuid != null) {
-                addDrawableChild(UiButton.secondary(contentX, contentTop + 6, 62, 18, "\u2190 Volver", b -> closePlayerDetail()));
-                addDrawableChild(
+                addRenderableWidget(UiButton.secondary(contentX, contentTop + 6, 62, 18, "\u2190 Volver", b -> closePlayerDetail()));
+                addRenderableWidget(
                     "STATS".equals(playerDetailSubtab)
                         ? UiButton.primary(contentX + 66, contentTop + 6, 78, 18, "Estadísticas", b -> {})
                         : UiButton.secondary(contentX + 66, contentTop + 6, 78, 18, "Estadísticas", b -> {
@@ -422,7 +421,7 @@ public final class RegistryScreen extends UiScreen {
                             init();
                         })
                 );
-                addDrawableChild(
+                addRenderableWidget(
                     "INVENTORY".equals(playerDetailSubtab)
                         ? UiButton.primary(contentX + 148, contentTop + 6, 106, 18, "Inventario / Ender", b -> {})
                         : UiButton.secondary(contentX + 148, contentTop + 6, 106, 18, "Inventario / Ender", b -> {
@@ -431,7 +430,7 @@ public final class RegistryScreen extends UiScreen {
                             init();
                         })
                 );
-                addDrawableChild(
+                addRenderableWidget(
                     "MIGRATE".equals(playerDetailSubtab)
                         ? UiButton.primary(contentX + 258, contentTop + 6, 54, 18, "Migrar", b -> {})
                         : UiButton.secondary(contentX + 258, contentTop + 6, 54, 18, "Migrar", b -> {
@@ -448,34 +447,34 @@ public final class RegistryScreen extends UiScreen {
                     ? UiButton.danger(contentX + contentW - 210, contentTop + 6, 98, 18, "Confirmar TP", b -> handleTpLastPosClick())
                     : UiButton.secondary(contentX + contentW - 210, contentTop + 6, 98, 18, "TP última pos.", b -> handleTpLastPosClick());
                 tpLastPosButton.visible = inspectingPlayerDetail != null && inspectingPlayerDetail.hasLastPos;
-                addDrawableChild(tpLastPosButton);
-                addDrawableChild(UiButton.primary(contentX + contentW - 108, contentTop + 6, 108, 18, "Abrir editor inv.", b -> {
+                addRenderableWidget(tpLastPosButton);
+                addRenderableWidget(UiButton.primary(contentX + contentW - 108, contentTop + 6, 108, 18, "Abrir editor inv.", b -> {
                     statusMessage = "Abriendo editor de inventario…";
                     statusError = false;
                     ClientPlayNetworking.send(new StatsRegistryActionPayload("open_player_inventory", inspectingPlayerUuid, ""));
                 }));
                 if ("STATS".equals(playerDetailSubtab)) {
-                    playerStatSearchField = new UiTextField(textRenderer, contentX, contentTop + 28, contentW, 18, "Buscar estadística…");
+                    playerStatSearchField = new UiTextField(font, contentX, contentTop + 28, contentW, 18, "Buscar estadística…");
                     playerStatSearchField.setMaxLength(64);
-                    playerStatSearchField.setChangedListener(s -> {
+                    playerStatSearchField.setResponder(s -> {
                         targetPlayerDetailScroll = 0;
                         playerDetailScroll = 0;
                     });
-                    addDrawableChild(playerStatSearchField);
+                    addRenderableWidget(playerStatSearchField);
                 } else if ("MIGRATE".equals(playerDetailSubtab)) {
                     initMigrateSubtabWidgets(contentX, contentW, contentTop);
                 }
             } else {
                 int sortW = 132;
                 int searchW = Math.max(100, contentW - sortW - 6);
-                searchField = new UiTextField(textRenderer, contentX, contentTop + 8, searchW, 20, "Buscar nombre o UUID…");
+                searchField = new UiTextField(font, contentX, contentTop + 8, searchW, 20, "Buscar nombre o UUID…");
                 searchField.setMaxLength(80);
-                searchField.setText(prevQuery);
-                searchField.setChangedListener(s -> {
+                searchField.setValue(prevQuery);
+                searchField.setResponder(s -> {
                     targetListScroll = 0;
                     listScroll = 0;
                 });
-                addDrawableChild(searchField);
+                addRenderableWidget(searchField);
 
                 sortButton = UiButton.secondary(contentX + searchW + 6, contentTop + 8, sortW, 20, "Orden: " + activeSort.label, b -> {
                     activeSort = activeSort.next();
@@ -484,14 +483,14 @@ public final class RegistryScreen extends UiScreen {
                     targetListScroll = 0;
                     listScroll = 0;
                 });
-                addDrawableChild(sortButton);
+                addRenderableWidget(sortButton);
             }
 
             // Pie: [Re-escanear] [Consultar online] [Subsanar N…]
             int fby = panelY + panelH - 28;
-            int healW = textRenderer.getWidth("Subsanar 9999…") + 16;
-            int lookAllW = textRenderer.getWidth("Consultar online") + 20;
-            int rescanW = textRenderer.getWidth("Re-escanear") + 20;
+            int healW = font.width("Subsanar 9999…") + 16;
+            int lookAllW = font.width("Consultar online") + 20;
+            int rescanW = font.width("Re-escanear") + 20;
             int fbx = panelX + panelW - 12 - healW;
             int lookAllX = fbx - 4 - lookAllW;
             int rescanX = lookAllX - 4 - rescanW;
@@ -503,7 +502,7 @@ public final class RegistryScreen extends UiScreen {
                         ClientPlayNetworking.send(new StatsRegistryActionPayload("lookup_all_online", "", ""));
                     }
                 });
-            addDrawableChild(lookupAllButton);
+            addRenderableWidget(lookupAllButton);
 
             rescanButton = UiButton.secondary(rescanX, fby, rescanW, 20, "Re-escanear", b -> {
                 statusMessage = "Re-escaneando archivos…";
@@ -512,7 +511,7 @@ public final class RegistryScreen extends UiScreen {
                 recomputeOrderOnNextSnapshot = true;
                 ClientPlayNetworking.send(new StatsRegistryActionPayload("rescan", "", ""));
             });
-            addDrawableChild(rescanButton);
+            addRenderableWidget(rescanButton);
 
             int anomalies = countFor(Filter.ANOMALY);
             healAnomaliesButton = UiButton.primary(fbx, fby, healW, 20, "Subsanar " + anomalies + "…", b -> {
@@ -520,7 +519,7 @@ public final class RegistryScreen extends UiScreen {
                 healConfirmOpen = true;
             });
             healAnomaliesButton.visible = anomalies > 0;
-            addDrawableChild(healAnomaliesButton);
+            addRenderableWidget(healAnomaliesButton);
         } else if (activeTab == Tab.UNEXPECTED) {
             deleteAllButton = UiButton.danger(panelX + panelW - 216, contentTop + 8, 98, 20, "Borrar todo", b -> {
                 if (unexpectedFiles.isEmpty()) return;
@@ -537,21 +536,21 @@ public final class RegistryScreen extends UiScreen {
                 ClientPlayNetworking.send(new StatsRegistryActionPayload("delete_all_unexpected", "", ""));
             });
             deleteAllButton.visible = !unexpectedFiles.isEmpty();
-            addDrawableChild(deleteAllButton);
+            addRenderableWidget(deleteAllButton);
 
             rescanButton = UiButton.secondary(panelX + panelW - 114, contentTop + 8, 102, 20, "Re-escanear", b -> {
                 statusMessage = "Re-escaneando archivos…";
                 statusError = false;
                 ClientPlayNetworking.send(new StatsRegistryActionPayload("rescan", "", ""));
             });
-            addDrawableChild(rescanButton);
+            addRenderableWidget(rescanButton);
         } else if (activeTab == Tab.LOOKUP) {
             initLookupTabWidgets(contentTop);
         }
     }
 
     private List<RegistryEntrySnapshot> filteredEntries() {
-        String q = searchField != null ? searchField.getText().trim().toLowerCase(Locale.ROOT) : "";
+        String q = searchField != null ? searchField.getValue().trim().toLowerCase(Locale.ROOT) : "";
         List<RegistryEntrySnapshot> out = new ArrayList<>();
         for (String uuid : displayOrder) {
             RegistryEntrySnapshot e = entriesByUuid.get(uuid);
@@ -631,7 +630,7 @@ public final class RegistryScreen extends UiScreen {
     }
 
     @Override
-    public void render(DrawContext c, int mx, int my, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
         hoveredUnexpectedDelete = null;
         hoveredRowDeleteUuid = null;
         hoveredRowHealUuid = null;
@@ -650,7 +649,7 @@ public final class RegistryScreen extends UiScreen {
             mx = -10000;
             my = -10000;
         }
-        renderBackground(c, mx, my, delta);
+        extractBackground(c, mx, my, delta);
 
         long anomalyCount = entries.stream().filter(e -> e.anomaly).count();
         String title = switch (activeTab) {
@@ -660,22 +659,22 @@ public final class RegistryScreen extends UiScreen {
             case GUIDE -> "Registro · Guía";
         };
         drawWindowFrame(c, title, "");
-        int subX = Menu428Screen.isMenuChild(this) ? panelX + 10 + textRenderer.getWidth("← Menú") + 14 + 10 : panelX + 14;
+        int subX = Menu428Screen.isMenuChild(this) ? panelX + 10 + font.width("← Menú") + 14 + 10 : panelX + 14;
         int subY = panelY + 25;
         String subA = entries.size() + " UUIDs";
-        c.drawText(textRenderer, subA, subX, subY, Theme428.TEXT_SECONDARY, false);
-        subX += textRenderer.getWidth(subA);
+        c.text(font, subA, subX, subY, Theme428.TEXT_SECONDARY, false);
+        subX += font.width(subA);
         if (anomalyCount > 0) {
             String sep = "  ·  ";
-            c.drawText(textRenderer, sep, subX, subY, Theme428.TEXT_MUTED, false);
-            subX += textRenderer.getWidth(sep);
+            c.text(font, sep, subX, subY, Theme428.TEXT_MUTED, false);
+            subX += font.width(sep);
             String subB = anomalyCount + (anomalyCount == 1 ? " anomalía" : " anomalías");
-            c.drawText(textRenderer, subB, subX, subY, DANGER, false);
-            subX += textRenderer.getWidth(subB);
+            c.text(font, subB, subX, subY, DANGER, false);
+            subX += font.width(subB);
         }
         if (activeTab != Tab.REGISTRY) {
             String back = "  ·  Esc o el botón activo para volver";
-            c.drawText(textRenderer, back, subX, subY, Theme428.TEXT_MUTED, false);
+            c.text(font, back, subX, subY, Theme428.TEXT_MUTED, false);
         }
         drawCloseButton(c, mx, my);
 
@@ -706,11 +705,11 @@ public final class RegistryScreen extends UiScreen {
             float ratio = (float) lookupDone / Math.max(1, lookupTotal);
             int pct = Math.round(ratio * 100f);
             String progTxt = "Mojang: " + lookupDone + "/" + lookupTotal + " (" + pct + "%) · " + lookupResolved + " ok";
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, progTxt, textMaxW), panelX + 14, footerY + 9, Theme428.TEXT_PRIMARY, false);
+            c.text(font, Theme428.ellipsize(font, progTxt, textMaxW), panelX + 14, footerY + 9, Theme428.TEXT_PRIMARY, false);
             Theme428.drawProgressBar(c, panelX + 14, footerY + 22, Math.min(textMaxW, 220), 5, ratio, Theme428.ACCENT_GOLD);
         } else if (!statusMessage.isEmpty()) {
             int col = statusError ? DANGER : Theme428.TEXT_SECONDARY;
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, statusMessage, textMaxW), panelX + 14, footerY + 14, col, false);
+            c.text(font, Theme428.ellipsize(font, statusMessage, textMaxW), panelX + 14, footerY + 14, col, false);
         } else {
             String hint = switch (activeTab) {
                 case GUIDE -> "Guía rápida de administración del registro";
@@ -720,7 +719,7 @@ public final class RegistryScreen extends UiScreen {
                 case UNEXPECTED -> "Archivos fuera de formato <uuid>.dat / <uuid>.json";
                 case LOOKUP -> "Busca un nick para ver su UUID Online (v4) y Offline (v3)";
             };
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, hint, textMaxW), panelX + 14, footerY + 14, Theme428.TEXT_MUTED, false);
+            c.text(font, Theme428.ellipsize(font, hint, textMaxW), panelX + 14, footerY + 14, Theme428.TEXT_MUTED, false);
         }
 
         if (lookupAllButton != null) {
@@ -744,7 +743,7 @@ public final class RegistryScreen extends UiScreen {
             deleteAllButton.setLabel(System.currentTimeMillis() < armedDeleteAllUntilMs ? "¿Confirmar?" : "Borrar todo");
         }
 
-        super.render(c, mx, my, delta);
+        super.extractRenderState(c, mx, my, delta);
         if (searchField != null) {
             searchField.renderBox(c, searchField.boxX(), searchField.boxY(), searchField.getWidth() + 12, 20, mx, my, delta);
         }
@@ -758,36 +757,36 @@ public final class RegistryScreen extends UiScreen {
         }
 
         if (isCloseButtonHit(mx, my)) {
-            c.drawTooltip(textRenderer, Text.literal("Cerrar"), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal("Cerrar"), mx, my);
         } else if (guideButton != null && guideButton.isHovered()) {
-            c.drawTooltip(textRenderer, Text.literal("Guía"), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal("Guía"), mx, my);
         } else if (sortButton != null && sortButton.isHovered()) {
-            c.drawTooltip(textRenderer, Text.literal("Cambiar orden"), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal("Cambiar orden"), mx, my);
         } else if (lookupAllButton != null && lookupAllButton.visible && lookupAllButton.isHovered()) {
             String tip = lookupRunning
                 ? "Cancelar consulta masiva en curso"
                 : ("Consultar en Mojang los " + countUnnamedOnline() + " UUIDs online sin nombre");
-            c.drawTooltip(textRenderer, Text.literal(tip), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal(tip), mx, my);
         } else if (deleteAllButton != null && deleteAllButton.visible && deleteAllButton.isHovered()) {
-            c.drawTooltip(textRenderer, Text.literal("Borra todos los archivos raros (pide confirmación)"), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal("Borra todos los archivos raros (pide confirmación)"), mx, my);
         } else if (activeTab == Tab.REGISTRY && hoveredRowHealUuid != null) {
-            List<Text> tip = List.of(
-                Text.literal("Clic para subsanar esta UUID:"),
-                Text.literal("• Restaura .dat_old si falta .dat"),
-                Text.literal("• Crea stats y advancements vacíos si existe .dat"),
-                Text.literal("• No inventa inventarios ni .dat desde cero"),
-                Text.literal("• No aplica si el jugador o bot está conectado")
+            List<Component> tip = List.of(
+                Component.literal("Clic para subsanar esta UUID:"),
+                Component.literal("• Restaura .dat_old si falta .dat"),
+                Component.literal("• Crea stats y advancements vacíos si existe .dat"),
+                Component.literal("• No inventa inventarios ni .dat desde cero"),
+                Component.literal("• No aplica si el jugador o bot está conectado")
             );
-            c.drawTooltip(textRenderer, tip, mx, my);
+            c.setComponentTooltipForNextFrame(font, tip, mx, my);
         } else if (activeTab == Tab.REGISTRY && hoveredRowDeleteUuid != null) {
             String tip = hoveredRowDeleteUuid.equals(armedDeleteUuid)
                 ? "Clic de nuevo para BORRAR la entrada y sus archivos"
                 : "Borrar entrada y archivos (pide confirmación)";
-            c.drawTooltip(textRenderer, Text.literal(tip), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal(tip), mx, my);
         } else if (activeTab == Tab.REGISTRY && hoveredRowUuidTip != null) {
-            c.drawTooltip(textRenderer, Text.literal(hoveredRowUuidTip).formatted(Formatting.GRAY), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal(hoveredRowUuidTip).withStyle(ChatFormatting.GRAY), mx, my);
         } else if (activeTab == Tab.UNEXPECTED && hoveredUnexpectedDelete != null) {
-            c.drawTooltip(textRenderer, Text.literal("Borrar " + hoveredUnexpectedDelete), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal("Borrar " + hoveredUnexpectedDelete), mx, my);
         }
     }
 
@@ -809,14 +808,14 @@ public final class RegistryScreen extends UiScreen {
         return out;
     }
 
-    private void renderHealConfirm(DrawContext c, int mx, int my) {
-        c.createNewRootLayer();
+    private void renderHealConfirm(GuiGraphicsExtractor c, int mx, int my) {
+        c.nextStratum();
         c.fill(panelX, panelY, panelX + panelW, panelY + panelH, 0x88000000);
         int[] b = healConfirmBox();
         int x = b[0], y = b[1], w = b[2], h = b[3];
         Theme428.drawCard(c, x, y, w, h, Theme428.HEADER_BG, Theme428.BORDER_BRIGHT);
         List<RegistryEntrySnapshot> list = anomalyEntries();
-        c.drawTextWithShadow(textRenderer, "Subsanar " + list.size() + (list.size() == 1 ? " anomalía" : " anomalías"), x + 10, y + 10, Theme428.TEXT_PRIMARY);
+        c.text(font, "Subsanar " + list.size() + (list.size() == 1 ? " anomalía" : " anomalías"), x + 10, y + 10, Theme428.TEXT_PRIMARY);
         int ty = y + 26;
         String[] rules = {
             "• Restaura .dat_old si falta .dat",
@@ -825,7 +824,7 @@ public final class RegistryScreen extends UiScreen {
             "• Omite jugadores o bots conectados"
         };
         for (String r : rules) {
-            c.drawText(textRenderer, r, x + 10, ty, Theme428.TEXT_SECONDARY, false);
+            c.text(font, r, x + 10, ty, Theme428.TEXT_SECONDARY, false);
             ty += 11;
         }
         ty += 6;
@@ -834,24 +833,24 @@ public final class RegistryScreen extends UiScreen {
             RegistryEntrySnapshot e = list.get(i);
             String who = (e.name != null && !e.name.isEmpty()) ? e.name : e.uuid.substring(0, Math.min(8, e.uuid.length())) + "…";
             String chip = anomalyChip(e);
-            int chipW = textRenderer.getWidth(chip);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, who, w - 30 - chipW), x + 14, ty, Theme428.TEXT_PRIMARY, false);
-            c.drawText(textRenderer, chip, x + w - 12 - chipW, ty, DANGER, false);
+            int chipW = font.width(chip);
+            c.text(font, Theme428.ellipsize(font, who, w - 30 - chipW), x + 14, ty, Theme428.TEXT_PRIMARY, false);
+            c.text(font, chip, x + w - 12 - chipW, ty, DANGER, false);
             ty += 11;
         }
         if (list.size() > shown) {
-            c.drawText(textRenderer, "… y " + (list.size() - shown) + " más", x + 14, ty, Theme428.TEXT_MUTED, false);
+            c.text(font, "… y " + (list.size() - shown) + " más", x + 14, ty, Theme428.TEXT_MUTED, false);
         }
         drawPopupButton(c, x + w - 10 - 84, y + h - 28, 84, "Subsanar", true, mx, my);
         drawPopupButton(c, x + w - 10 - 84 - 6 - 72, y + h - 28, 72, "Cancelar", false, mx, my);
     }
 
-    private void drawPopupButton(DrawContext c, int x, int y, int w, String label, boolean primary, int mx, int my) {
+    private void drawPopupButton(GuiGraphicsExtractor c, int x, int y, int w, String label, boolean primary, int mx, int my) {
         boolean hover = mx >= x && mx < x + w && my >= y && my < y + 20;
         int bg = primary ? (hover ? 0xFFFFFFFF : 0xFFE6E6E6) : (hover ? Theme428.CARD_HOVER : Theme428.CARD_BG);
         int fg = primary ? 0xFF111111 : Theme428.TEXT_PRIMARY;
         Theme428.drawCard(c, x, y, w, 20, bg, primary ? 0xFFFFFFFF : Theme428.BORDER_BRIGHT);
-        c.drawText(textRenderer, label, x + (w - textRenderer.getWidth(label)) / 2, y + 6, fg, false);
+        c.text(font, label, x + (w - font.width(label)) / 2, y + 6, fg, false);
     }
 
     /** Clic con el diálogo de subsanar abierto; siempre consume el clic. */
@@ -881,7 +880,7 @@ public final class RegistryScreen extends UiScreen {
         return true;
     }
 
-    private void renderRegistryTab(DrawContext c, int mx, int my, float delta) {
+    private void renderRegistryTab(GuiGraphicsExtractor c, int mx, int my, float delta) {
         int topY = tabBarY() + TAB_BAR_H;
         int footerY = panelY + panelH - 36;
 
@@ -890,7 +889,7 @@ public final class RegistryScreen extends UiScreen {
         c.fill(panelX + SIDEBAR_W, topY, panelX + SIDEBAR_W + 1, footerY, Theme428.BORDER_SUBTLE);
         for (int g = 0; g < SIDEBAR_GROUPS.length; g++) {
             int gy = sidebarRowY(SIDEBAR_GROUPS[g][0]) - 11;
-            c.drawText(textRenderer, SIDEBAR_GROUP_LABELS[g].toUpperCase(Locale.ROOT), panelX + 10, gy, Theme428.TEXT_MUTED, false);
+            c.text(font, SIDEBAR_GROUP_LABELS[g].toUpperCase(Locale.ROOT), panelX + 10, gy, Theme428.TEXT_MUTED, false);
             for (Filter f : SIDEBAR_GROUPS[g]) {
                 int ry = sidebarRowY(f);
                 boolean sel = f == activeFilter;
@@ -904,27 +903,27 @@ public final class RegistryScreen extends UiScreen {
                 int cnt = countFor(f);
                 boolean alert = f == Filter.ANOMALY && cnt > 0;
                 String countStr = String.valueOf(cnt);
-                int countW = textRenderer.getWidth(countStr);
+                int countW = font.width(countStr);
                 int labelCol = alert ? DANGER : (sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
-                c.drawText(textRenderer, f.label, panelX + 12, ry + 5, labelCol, false);
-                c.drawText(textRenderer, countStr, panelX + SIDEBAR_W - 10 - countW, ry + 5, alert ? DANGER : Theme428.TEXT_MUTED, false);
+                c.text(font, f.label, panelX + 12, ry + 5, labelCol, false);
+                c.text(font, countStr, panelX + SIDEBAR_W - 10 - countW, ry + 5, alert ? DANGER : Theme428.TEXT_MUTED, false);
             }
         }
 
         if (inspectingPlayerUuid != null) {
             renderPlayerDetail(c, mx, my, delta);
             if (tpLastPosButton != null && tpLastPosButton.visible && tpLastPosButton.isHovered() && inspectingPlayerDetail != null && inspectingPlayerDetail.hasLastPos) {
-                List<Text> tip = new ArrayList<>();
-                tip.add(Text.literal("Última posición registrada").formatted(Formatting.AQUA));
-                tip.add(Text.literal(String.format(Locale.ROOT, "%s · %.1f, %.1f, %.1f",
+                List<Component> tip = new ArrayList<>();
+                tip.add(Component.literal("Última posición registrada").withStyle(ChatFormatting.AQUA));
+                tip.add(Component.literal(String.format(Locale.ROOT, "%s · %.1f, %.1f, %.1f",
                     inspectingPlayerDetail.lastDimension,
                     inspectingPlayerDetail.lastX,
                     inspectingPlayerDetail.lastY,
-                    inspectingPlayerDetail.lastZ)).formatted(Formatting.GRAY));
-                if (client != null && client.player != null && !client.player.isCreative() && !client.player.isSpectator()) {
-                    tip.add(Text.literal("Estás en Survival: pedirá confirmación.").formatted(Formatting.YELLOW));
+                    inspectingPlayerDetail.lastZ)).withStyle(ChatFormatting.GRAY));
+                if (minecraft != null && minecraft.player != null && !minecraft.player.isCreative() && !minecraft.player.isSpectator()) {
+                    tip.add(Component.literal("Estás en Survival: pedirá confirmación.").withStyle(ChatFormatting.YELLOW));
                 }
-                c.drawTooltip(textRenderer, tip, mx, my);
+                c.setComponentTooltipForNextFrame(font, tip, mx, my);
             }
             return;
         }
@@ -945,15 +944,15 @@ public final class RegistryScreen extends UiScreen {
         // Cabecera de columnas
         int hy = lTop - 12;
         int hc = Theme428.TEXT_MUTED;
-        c.drawText(textRenderer, "JUGADOR", cols.nameX, hy, hc, false);
+        c.text(font, "JUGADOR", cols.nameX, hy, hc, false);
         drawRight(c, "TIEMPO", cols.timeR, hy, hc);
         drawRight(c, "MINADOS", cols.minedR, hy, hc);
         drawRight(c, "CRAFTEOS", cols.craftR, hy, hc);
-        c.drawText(textRenderer, "TIPO", cols.typeX + 6, hy, hc, false);
+        c.text(font, "TIPO", cols.typeX + 6, hy, hc, false);
         c.fill(cardX, lTop - 3, cardX + cardW, lTop - 2, Theme428.BORDER_SUBTLE);
 
         if (shown.isEmpty()) {
-            c.drawCenteredTextWithShadow(textRenderer, "Sin registros para este filtro.", cardX + cardW / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
+            c.centeredText(font, "Sin registros para este filtro.", cardX + cardW / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
             return;
         }
 
@@ -977,7 +976,7 @@ public final class RegistryScreen extends UiScreen {
 
             // Cuenta: ● verde = online (v4), ○ gris = offline (v3)
             int dotCol = item.uuidVersion == 4 ? 0xFF7AD694 : (item.uuidVersion == 3 ? 0xFF6B6B78 : AMBER);
-            c.drawText(textRenderer, item.uuidVersion == 3 ? "○" : "●", cols.nameX, ty, dotCol, false);
+            c.text(font, item.uuidVersion == 3 ? "○" : "●", cols.nameX, ty, dotCol, false);
 
             boolean hasName = item.name != null && !item.name.isEmpty();
             PlayerFaces.draw(c, item.name, item.uuid, cols.nameX + 10, ty - 1, 10);
@@ -986,13 +985,13 @@ public final class RegistryScreen extends UiScreen {
             String chip = item.anomaly ? anomalyChip(item) : null;
             boolean showLookup = item.uuidVersion == 4 && !hasName;
             String lookLbl = "Consultar";
-            int chipW = chip != null ? textRenderer.getWidth(chip) + 10 : 0;
-            int lookW = showLookup ? textRenderer.getWidth(lookLbl) + 10 : 0;
+            int chipW = chip != null ? font.width(chip) + 10 : 0;
+            int lookW = showLookup ? font.width(lookLbl) + 10 : 0;
             int reserved = (chip != null ? chipW + 4 : 0) + (showLookup ? lookW + 4 : 0);
             String label = hasName ? item.name : item.uuid.substring(0, Math.min(13, item.uuid.length())) + "…";
-            String nameShown = Theme428.ellipsize(textRenderer, label, Math.max(30, nameMax - reserved));
-            c.drawText(textRenderer, nameShown, nx, ty, hasName ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
-            int nameW = textRenderer.getWidth(nameShown);
+            String nameShown = Theme428.ellipsize(font, label, Math.max(30, nameMax - reserved));
+            c.text(font, nameShown, nx, ty, hasName ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+            int nameW = font.width(nameShown);
             if (overRow && mx >= nx && mx < nx + nameW) {
                 hoveredRowUuidTip = item.uuid;
             }
@@ -1000,12 +999,12 @@ public final class RegistryScreen extends UiScreen {
             if (chip != null) {
                 boolean overChip = inArea && mx >= cx && mx < cx + chipW && my >= cy + 3 && my < cy + 16;
                 if (overChip) hoveredRowHealUuid = item.uuid;
-                Theme428.drawBadge(c, textRenderer, cx, cy + 3, chip, overChip ? 0xFF4A1E22 : 0xFF2A1416, DANGER);
+                Theme428.drawBadge(c, font, cx, cy + 3, chip, overChip ? 0xFF4A1E22 : 0xFF2A1416, DANGER);
                 cx += chipW + 4;
             }
             if (showLookup) {
                 boolean overLook = inArea && mx >= cx && mx < cx + lookW && my >= cy + 3 && my < cy + 16;
-                Theme428.drawBadge(c, textRenderer, cx, cy + 3, lookLbl, overLook ? 0xFF33333D : 0xFF1E1E24, Theme428.TEXT_PRIMARY);
+                Theme428.drawBadge(c, font, cx, cy + 3, lookLbl, overLook ? 0xFF33333D : 0xFF1E1E24, Theme428.TEXT_PRIMARY);
             }
 
             String time = item.stats && item.playTimeTicks >= 0 ? formatPlayTime(item.playTimeTicks) : "—";
@@ -1027,7 +1026,7 @@ public final class RegistryScreen extends UiScreen {
             };
             Theme428.drawCard(c, cols.typeX, cy + 2, COL_TYPE_W, 16, overType ? Theme428.CARD_HOVER : 0xFF15151A, overType ? Theme428.BORDER_BRIGHT : typeBorder);
             String tl = typeLabel(item.type) + " ▾";
-            c.drawText(textRenderer, tl, cols.typeX + (COL_TYPE_W - textRenderer.getWidth(tl)) / 2, cy + 6, typeFg, false);
+            c.text(font, tl, cols.typeX + (COL_TYPE_W - font.width(tl)) / 2, cy + 6, typeFg, false);
 
             // Borrar: solo al pasar el ratón (o armado)
             if (overRow || armed) {
@@ -1038,7 +1037,7 @@ public final class RegistryScreen extends UiScreen {
                 if (armed || overDel) {
                     Theme428.drawCard(c, dx, cy + 2, COL_DEL_W - 2, 16, bg, armed ? 0xFFFF6B6B : Theme428.withAlpha(DANGER, 0xA0));
                 }
-                c.drawText(textRenderer, armed ? "!" : "×", dx + (armed ? 6 : 5), cy + 6, armed ? 0xFFFFFFFF : DANGER, false);
+                c.text(font, armed ? "!" : "×", dx + (armed ? 6 : 5), cy + 6, armed ? 0xFFFFFFFF : DANGER, false);
             }
         }
         c.disableScissor();
@@ -1061,8 +1060,8 @@ public final class RegistryScreen extends UiScreen {
         return new RowCols(cardX + 8, timeR, minedR, craftR, typeX, delX);
     }
 
-    private void drawRight(DrawContext c, String s, int right, int y, int color) {
-        c.drawText(textRenderer, s, right - textRenderer.getWidth(s), y, color, false);
+    private void drawRight(GuiGraphicsExtractor c, String s, int right, int y, int color) {
+        c.text(font, s, right - font.width(s), y, color, false);
     }
 
     private static String formatPlayTime(long ticks) {
@@ -1146,7 +1145,7 @@ public final class RegistryScreen extends UiScreen {
         )
     );
 
-    private void renderGuideTab(DrawContext c, float delta) {
+    private void renderGuideTab(GuiGraphicsExtractor c, float delta) {
         int lTop = listTop();
         int lBottom = listBottom();
         int viewH = Math.max(1, lBottom - lTop);
@@ -1169,20 +1168,20 @@ public final class RegistryScreen extends UiScreen {
                 c.fill(cardX + 1, curY + 1, cardX + 3, curY + cardH - 1, Theme428.ACCENT_GOLD);
 
                 int titleX = cardX + 12;
-                c.drawTextWithShadow(textRenderer, section.title, titleX, curY + 8, Theme428.TEXT_PRIMARY);
-                int badgeX = titleX + textRenderer.getWidth(section.title) + 8;
+                c.text(font, section.title, titleX, curY + 8, Theme428.TEXT_PRIMARY);
+                int badgeX = titleX + font.width(section.title) + 8;
                 for (GuideBadge badge : section.badges) {
-                    int bw = textRenderer.getWidth(badge.text) + 10;
+                    int bw = font.width(badge.text) + 10;
                     if (badgeX + bw <= cardX + cardW - 8) {
-                        Theme428.drawBadge(c, textRenderer, badgeX, curY + 6, badge.text, badge.bg, badge.fg);
+                        Theme428.drawBadge(c, font, badgeX, curY + 6, badge.text, badge.bg, badge.fg);
                         badgeX += bw + 4;
                     }
                 }
 
                 int lineY = curY + 24;
                 for (String para : section.lines) {
-                    for (var ordered : textRenderer.wrapLines(Text.literal(para), wrapW)) {
-                        c.drawText(textRenderer, ordered, cardX + 12, lineY, Theme428.TEXT_SECONDARY, false);
+                    for (var ordered : font.split(Component.literal(para), wrapW)) {
+                        c.text(font, ordered, cardX + 12, lineY, Theme428.TEXT_SECONDARY, false);
                         lineY += 10;
                     }
                     lineY += 4;
@@ -1200,7 +1199,7 @@ public final class RegistryScreen extends UiScreen {
     private int measureGuideCardHeight(GuideSection section, int wrapW) {
         int h = 24;
         for (String para : section.lines) {
-            h += textRenderer.wrapLines(Text.literal(para), wrapW).size() * 10 + 4;
+            h += font.split(Component.literal(para), wrapW).size() * 10 + 4;
         }
         return h + 6;
     }
@@ -1235,9 +1234,9 @@ public final class RegistryScreen extends UiScreen {
         }
     }
 
-    private void renderUnexpectedTab(DrawContext c, int mx, int my, float delta) {
+    private void renderUnexpectedTab(GuiGraphicsExtractor c, int mx, int my, float delta) {
         int topY = tabBarY() + TAB_BAR_H;
-        c.drawText(textRenderer,
+        c.text(font,
             "Archivos fuera de formato esperado:",
             panelX + 14, topY + 13, Theme428.TEXT_SECONDARY, false);
 
@@ -1253,7 +1252,7 @@ public final class RegistryScreen extends UiScreen {
         int cardW = panelW - 28;
 
         if (unexpectedFiles.isEmpty()) {
-            c.drawCenteredTextWithShadow(textRenderer,
+            c.centeredText(font,
                 "Sin archivos inesperados. Las 3 carpetas están limpias.",
                 cardX + cardW / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
             return;
@@ -1279,26 +1278,26 @@ public final class RegistryScreen extends UiScreen {
             int delX = cardX + cardW - 20;
             int delY = cy + 3;
             String meta = formatUnexpectedMeta(detail);
-            int metaW = meta.isEmpty() ? 0 : textRenderer.getWidth(meta) + 8;
+            int metaW = meta.isEmpty() ? 0 : font.width(meta) + 8;
             if (!meta.isEmpty()) {
                 boolean badDat = detail != null && detail.path != null && detail.path.startsWith("playerdata/")
                     && detail.path.endsWith(".dat") && !detail.validNbt;
                 int metaColor = (detail != null && (detail.sizeBytes == 0L || badDat))
                     ? Theme428.ACCENT_RED
                     : Theme428.TEXT_SECONDARY;
-                c.drawText(textRenderer, meta, delX - metaW + 2, cy + 5, metaColor, false);
+                c.text(font, meta, delX - metaW + 2, cy + 5, metaColor, false);
             }
             int pathMaxW = Math.max(60, delX - metaW - (cardX + 12));
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, path, pathMaxW), cardX + 8, cy + 5, 0xFFE59B53, false);
+            c.text(font, Theme428.ellipsize(font, path, pathMaxW), cardX + 8, cy + 5, 0xFFE59B53, false);
 
             boolean inArea = my >= lTop && my < lBottom;
             boolean overDel = inArea && mx >= delX && mx < delX + 16 && my >= delY && my < delY + 16;
             if (overDel) {
                 hoveredUnexpectedDelete = path;
                 c.fill(delX, delY, delX + 16, delY + 16, 0x45E55353);
-                c.drawBorder(delX, delY, 16, 16, Theme428.withAlpha(Theme428.ACCENT_RED, 0x90));
+                c.outline(delX, delY, 16, 16, Theme428.withAlpha(Theme428.ACCENT_RED, 0x90));
             }
-            c.drawTextWithShadow(textRenderer, "\u00D7", delX + 5, delY + 4, overDel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
+            c.text(font, "\u00D7", delX + 5, delY + 4, overDel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
 
             int btnRight = cardX + cardW - 8;
             int btnY = cy + 19;
@@ -1306,31 +1305,31 @@ public final class RegistryScreen extends UiScreen {
             if (detail != null && !detail.linkedUuid.isEmpty() && !detail.hasOfficialDat && detail.validNbt) {
                 boolean armed = path.equals(armedPromotePath);
                 String promLabel = armed ? "\u00BFConfirmar?" : "Hacer oficial";
-                int promW = textRenderer.getWidth(promLabel) + 10;
+                int promW = font.width(promLabel) + 10;
                 int promX = btnRight - promW;
                 boolean overProm = inArea && mx >= promX && mx < promX + promW && my >= btnY && my < btnY + btnH;
                 int fill = armed ? 0x604ADE80 : (overProm ? 0x454ADE80 : 0x254ADE80);
                 int bdr = armed ? 0xFF4ADE80 : 0x904ADE80;
                 c.fill(promX, btnY, promX + promW, btnY + btnH, fill);
-                c.drawBorder(promX, btnY, promW, btnH, bdr);
-                c.drawText(textRenderer, promLabel, promX + 5, btnY + 3, armed ? 0xFFFFFFFF : 0xFF86EFAC, false);
+                c.outline(promX, btnY, promW, btnH, bdr);
+                c.text(font, promLabel, promX + 5, btnY + 3, armed ? 0xFFFFFFFF : 0xFF86EFAC, false);
                 btnRight = promX - 4;
             }
             if (detail != null && detail.validNbt) {
                 String invLabel = "Ver inv.";
-                int invW = textRenderer.getWidth(invLabel) + 10;
+                int invW = font.width(invLabel) + 10;
                 int invX = btnRight - invW;
                 boolean overInv = inArea && mx >= invX && mx < invX + invW && my >= btnY && my < btnY + btnH;
                 c.fill(invX, btnY, invX + invW, btnY + btnH, overInv ? 0x4538BDF8 : 0x2538BDF8);
-                c.drawBorder(invX, btnY, invW, btnH, 0x8038BDF8);
-                c.drawText(textRenderer, invLabel, invX + 5, btnY + 3, overInv ? 0xFFFFFFFF : 0xFF7DD3FC, false);
+                c.outline(invX, btnY, invW, btnH, 0x8038BDF8);
+                c.text(font, invLabel, invX + 5, btnY + 3, overInv ? 0xFFFFFFFF : 0xFF7DD3FC, false);
                 btnRight = invX - 6;
             }
 
             String crossText = buildUnexpectedCrossRef(detail);
             int crossMaxW = Math.max(40, btnRight - (cardX + 8));
             int crossColor = missingOfficial ? 0xFFFCA5A5 : Theme428.TEXT_SECONDARY;
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, crossText, crossMaxW), cardX + 8, cy + 22, crossColor, false);
+            c.text(font, Theme428.ellipsize(font, crossText, crossMaxW), cardX + 8, cy + 22, crossColor, false);
         }
         c.disableScissor();
 
@@ -1341,12 +1340,13 @@ public final class RegistryScreen extends UiScreen {
     }
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (healConfirmOpen) {
             return clickHealConfirm(mx, my);
         }
         if (button == 0 && isCloseButtonHit(mx, my)) {
-            close();
+            onClose();
             return true;
         }
         if (button == 0) {
@@ -1414,11 +1414,11 @@ public final class RegistryScreen extends UiScreen {
                     int nameMax = cols.timeR() - COL_TIME_W - nx;
                     String chip = item.anomaly ? anomalyChip(item) : null;
                     boolean showLookup = item.uuidVersion == 4 && !hasName;
-                    int chipW = chip != null ? textRenderer.getWidth(chip) + 10 : 0;
-                    int lookW = showLookup ? textRenderer.getWidth("Consultar") + 10 : 0;
+                    int chipW = chip != null ? font.width(chip) + 10 : 0;
+                    int lookW = showLookup ? font.width("Consultar") + 10 : 0;
                     int reserved = (chip != null ? chipW + 4 : 0) + (showLookup ? lookW + 4 : 0);
                     String label = hasName ? item.name : item.uuid.substring(0, Math.min(13, item.uuid.length())) + "…";
-                    int cx = nx + textRenderer.getWidth(Theme428.ellipsize(textRenderer, label, Math.max(30, nameMax - reserved))) + 6;
+                    int cx = nx + font.width(Theme428.ellipsize(font, label, Math.max(30, nameMax - reserved))) + 6;
                     if (chip != null) {
                         if (mx >= cx && mx < cx + chipW) {
                             statusMessage = "Subsanando " + (hasName ? item.name : item.uuid) + "…";
@@ -1446,7 +1446,7 @@ public final class RegistryScreen extends UiScreen {
                 if (my >= chipY && my < chipY + 16) {
                     int cx = contentX;
                     for (String[] cat : PLAYER_STAT_CATEGORIES) {
-                        int cw = textRenderer.getWidth(cat[1]) + 10;
+                        int cw = font.width(cat[1]) + 10;
                         if (mx >= cx && mx < cx + cw) {
                             playerStatCategory = cat[0];
                             playerDetailScroll = targetPlayerDetailScroll = 0;
@@ -1484,7 +1484,7 @@ public final class RegistryScreen extends UiScreen {
                     if (detail != null && !detail.linkedUuid.isEmpty() && !detail.hasOfficialDat && detail.validNbt) {
                         boolean armed = path.equals(armedPromotePath) && nowMs <= armedPromoteUntilMs;
                         String promLabel = armed ? "\u00BFConfirmar?" : "Hacer oficial";
-                        int promW = textRenderer.getWidth(promLabel) + 10;
+                        int promW = font.width(promLabel) + 10;
                         int promX = btnRight - promW;
                         if (mx >= promX && mx < promX + promW && my >= btnY && my < btnY + btnH) {
                             if (armed) {
@@ -1504,7 +1504,7 @@ public final class RegistryScreen extends UiScreen {
                     }
                     if (detail != null && detail.validNbt) {
                         String invLabel = "Ver inv.";
-                        int invW = textRenderer.getWidth(invLabel) + 10;
+                        int invW = font.width(invLabel) + 10;
                         int invX = btnRight - invW;
                         if (mx >= invX && mx < invX + invW && my >= btnY && my < btnY + btnH) {
                             statusMessage = "Abriendo inventario de " + path + "…";
@@ -1528,7 +1528,7 @@ public final class RegistryScreen extends UiScreen {
             return true;
         }
 
-        return super.mouseClicked(mx, my, button);
+        return super.mouseClicked(event428, doubleClick428);
     }
 
     private String formatUnexpectedMeta(UnexpectedFileSnapshot detail) {
@@ -1578,8 +1578,9 @@ public final class RegistryScreen extends UiScreen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+    public boolean keyPressed(KeyEvent event428) {
+        int keyCode = event428.key(), scanCode = event428.keycode(), modifiers = event428.modifiers();
+        if (keyCode == InputConstants.KEY_ESCAPE) {
             if (healConfirmOpen) {
                 healConfirmOpen = false;
                 return true;
@@ -1594,18 +1595,19 @@ public final class RegistryScreen extends UiScreen {
             }
         }
         if (activeTab == Tab.LOOKUP && lookupQueryField != null && lookupQueryField.isFocused()) {
-            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+            if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
                 triggerNameLookup();
                 return true;
             }
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event428);
     }
 
     @Override
-    public boolean mouseReleased(double mx, double my, int button) {
+    public boolean mouseReleased(MouseButtonEvent event428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         draggingScrollbar = false;
-        return super.mouseReleased(mx, my, button);
+        return super.mouseReleased(event428);
     }
 
     private int maxActiveScrollPx() {
@@ -1704,8 +1706,8 @@ public final class RegistryScreen extends UiScreen {
         if (inspectingPlayerUuid == null || inspectingPlayerDetail == null || !inspectingPlayerDetail.hasLastPos) {
             return;
         }
-        boolean inSurvival = client != null && client.player != null
-            && !client.player.isCreative() && !client.player.isSpectator();
+        boolean inSurvival = minecraft != null && minecraft.player != null
+            && !minecraft.player.isCreative() && !minecraft.player.isSpectator();
         if (inSurvival && System.currentTimeMillis() > armedTpLastPosUntilMs) {
             armedTpLastPosUntilMs = System.currentTimeMillis() + 5000L;
             statusMessage = "Estás en Survival: clic de nuevo en 'Confirmar TP' para teletransportarte.";
@@ -1715,17 +1717,17 @@ public final class RegistryScreen extends UiScreen {
         }
         armedTpLastPosUntilMs = 0L;
         ClientPlayNetworking.send(new StatsRegistryActionPayload("tp_player_last_pos", inspectingPlayerUuid, ""));
-        close();
+        onClose();
     }
 
     private static ItemStack buildClientStack(ItemSlotSnapshot s) {
         if (s == null || s.itemId == null) return ItemStack.EMPTY;
         Identifier id = Identifier.tryParse(s.itemId);
-        if (id == null || !Registries.ITEM.containsId(id)) return ItemStack.EMPTY;
-        Item item = Registries.ITEM.get(id);
+        if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) return ItemStack.EMPTY;
+        Item item = BuiltInRegistries.ITEM.getValue(id);
         ItemStack stack = new ItemStack(item, Math.max(1, s.count));
         if (s.maxDamage > 0 && s.damage > 0) {
-            stack.setDamage(s.damage);
+            stack.setDamageValue(s.damage);
         }
         return stack;
     }
@@ -1765,7 +1767,7 @@ public final class RegistryScreen extends UiScreen {
         if (inspectingPlayerDetail == null || inspectingPlayerDetail.stats == null) {
             return List.of();
         }
-        String q = playerStatSearchField != null ? playerStatSearchField.getText().trim().toLowerCase(Locale.ROOT) : "";
+        String q = playerStatSearchField != null ? playerStatSearchField.getValue().trim().toLowerCase(Locale.ROOT) : "";
         List<PlayerStatSnapshot> out = new ArrayList<>();
         for (PlayerStatSnapshot s : inspectingPlayerDetail.stats) {
             if (!playerStatCategory.equals(s.category)) continue;
@@ -1795,14 +1797,14 @@ public final class RegistryScreen extends UiScreen {
         return Math.max(0, contentH - viewH);
     }
 
-    private void renderPlayerDetail(DrawContext c, int mx, int my, float delta) {
+    private void renderPlayerDetail(GuiGraphicsExtractor c, int mx, int my, float delta) {
         int topY = tabBarY() + TAB_BAR_H;
         int contentX = panelX + SIDEBAR_W + 10;
         int contentW = panelW - SIDEBAR_W - 22;
         int lBottom = listBottom();
 
         if (inspectingPlayerDetail == null) {
-            c.drawCenteredTextWithShadow(textRenderer, "Cargando datos de " + inspectingPlayerUuid + "…",
+            c.centeredText(font, "Cargando datos de " + inspectingPlayerUuid + "…",
                 contentX + contentW / 2, topY + 120, Theme428.TEXT_SECONDARY);
             return;
         }
@@ -1813,20 +1815,20 @@ public final class RegistryScreen extends UiScreen {
         String headerInfo = title + "  \u00B7  " + inspectingPlayerDetail.type
             + (inspectingPlayerDetail.online ? "  \u00B7  ONLINE" : "  \u00B7  OFFLINE");
         int headerY = topY + ("STATS".equals(playerDetailSubtab) ? 52 : 32);
-        c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, headerInfo, contentW),
+        c.text(font, Theme428.ellipsize(font, headerInfo, contentW),
             contentX, headerY, Theme428.TEXT_PRIMARY);
 
         if ("STATS".equals(playerDetailSubtab)) {
             int chipY = topY + 68;
             int cx = contentX;
             for (String[] cat : PLAYER_STAT_CATEGORIES) {
-                int cw = textRenderer.getWidth(cat[1]) + 10;
+                int cw = font.width(cat[1]) + 10;
                 boolean sel = cat[0].equals(playerStatCategory);
                 boolean over = mx >= cx && mx < cx + cw && my >= chipY && my < chipY + 16;
                 Theme428.drawCard(c, cx, chipY, cw, 16,
                     sel ? Theme428.CARD_SELECTED : (over ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG),
                     sel ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE);
-                c.drawText(textRenderer, cat[1], cx + 5, chipY + 4, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                c.text(font, cat[1], cx + 5, chipY + 4, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
                 cx += cw + 4;
             }
 
@@ -1839,7 +1841,7 @@ public final class RegistryScreen extends UiScreen {
             playerDetailScroll = Math.max(0, Math.min(playerDetailScroll, maxL));
 
             if (shown.isEmpty()) {
-                c.drawCenteredTextWithShadow(textRenderer,
+                c.centeredText(font,
                     inspectingPlayerDetail.hasStats ? "Sin registros en esta categoría." : "Sin archivo stats/*.json.",
                     contentX + contentW / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
                 return;
@@ -1854,18 +1856,18 @@ public final class RegistryScreen extends UiScreen {
                     (i % 2 == 0) ? Theme428.CARD_BG : Theme428.CARD_ALT_BG,
                     Theme428.BORDER_SUBTLE);
                 String valStr = formatStatValue(st.category, st.key, st.value);
-                int vw = textRenderer.getWidth(valStr);
+                int vw = font.width(valStr);
                 int vx = contentX + contentW - 14 - vw;
-                c.drawTextWithShadow(textRenderer, valStr, vx, ry + 6, Theme428.ACCENT_GOLD);
+                c.text(font, valStr, vx, ry + 6, Theme428.ACCENT_GOLD);
 
                 ItemStack icon = resolveStatIconStack(st.category, st.key);
                 int labelX = contentX + 8;
                 if (!icon.isEmpty()) {
-                    c.drawItem(icon, contentX + 5, ry + 2);
+                    c.item(icon, contentX + 5, ry + 2);
                     labelX = contentX + 26;
                 }
                 String label = resolveStatDisplayName(st.category, st.key);
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, label, Math.max(40, vx - labelX - 8)),
+                c.text(font, Theme428.ellipsize(font, label, Math.max(40, vx - labelX - 8)),
                     labelX, ry + 6, Theme428.TEXT_PRIMARY, false);
             }
             c.disableScissor();
@@ -1885,7 +1887,7 @@ public final class RegistryScreen extends UiScreen {
         int premW = 92;
         int noPremW = 104;
         int checkW = 80;
-        addDrawableChild(
+        addRenderableWidget(
             "PREMIUM".equals(migrateMode)
                 ? UiButton.primary(contentX, rowY, premW, 18, "Premium (v4)", b -> {})
                 : UiButton.secondary(contentX, rowY, premW, 18, "Premium (v4)", b -> {
@@ -1894,7 +1896,7 @@ public final class RegistryScreen extends UiScreen {
                     init();
                 })
         );
-        addDrawableChild(
+        addRenderableWidget(
             "NON_PREMIUM".equals(migrateMode)
                 ? UiButton.primary(contentX + premW + 4, rowY, noPremW, 18, "No Premium (v3)", b -> {})
                 : UiButton.secondary(contentX + premW + 4, rowY, noPremW, 18, "No Premium (v3)", b -> {
@@ -1905,16 +1907,16 @@ public final class RegistryScreen extends UiScreen {
         );
         int fieldX = contentX + premW + noPremW + 10;
         int fieldW = Math.max(80, contentW - (premW + noPremW + 10 + checkW + 6));
-        migrateNameField = new UiTextField(textRenderer, fieldX, rowY, fieldW, 18, "Nombre destino…");
+        migrateNameField = new UiTextField(font, fieldX, rowY, fieldW, 18, "Nombre destino…");
         migrateNameField.setMaxLength(16);
-        migrateNameField.setText(migrateTargetNameInput);
-        migrateNameField.setChangedListener(s -> migrateTargetNameInput = s);
-        addDrawableChild(migrateNameField);
+        migrateNameField.setValue(migrateTargetNameInput);
+        migrateNameField.setResponder(s -> migrateTargetNameInput = s);
+        addRenderableWidget(migrateNameField);
 
         UiButton checkBtn = UiButton.primary(contentX + contentW - checkW, rowY, checkW, 18,
             migrationChecking ? "…" : "Comprobar", b -> triggerMigrationCheck());
         checkBtn.visible = !migrationChecking;
-        addDrawableChild(checkBtn);
+        addRenderableWidget(checkBtn);
 
         if (migrationCheck == null || !migrationCheck.ok || migrationCheck.source == null || migrationCheck.target == null) {
             return;
@@ -1923,7 +1925,7 @@ public final class RegistryScreen extends UiScreen {
         AccountSideSnapshot dst = migrationCheck.target;
         if (!migrationCheck.hasCollision) {
             int execY = contentTop + 178;
-            addDrawableChild(UiButton.primary(contentX, execY, 150, 20, "Ejecutar migración", b -> executeMigration()));
+            addRenderableWidget(UiButton.primary(contentX, execY, 150, 20, "Ejecutar migración", b -> executeMigration()));
             return;
         }
 
@@ -1935,13 +1937,13 @@ public final class RegistryScreen extends UiScreen {
             ? UiButton.primary(optX, optStartY, 92, 16, "Conservar A", b -> {})
             : UiButton.secondary(optX, optStartY, 92, 16, "Conservar A", b -> { migrateDataChoice = "KEEP_A"; init(); });
         dataA.visible = src.hasData;
-        addDrawableChild(dataA);
+        addRenderableWidget(dataA);
 
         UiButton dataB = "KEEP_B".equals(migrateDataChoice)
             ? UiButton.primary(optX + 96, optStartY, 92, 16, "Conservar B", b -> {})
             : UiButton.secondary(optX + 96, optStartY, 92, 16, "Conservar B", b -> { migrateDataChoice = "KEEP_B"; init(); });
         dataB.visible = dst.hasData;
-        addDrawableChild(dataB);
+        addRenderableWidget(dataB);
 
         // 2. Stats (stats)
         int statsY = optStartY + 22;
@@ -1949,19 +1951,19 @@ public final class RegistryScreen extends UiScreen {
             ? UiButton.primary(optX, statsY, 96, 16, "Fusionar (A+B)", b -> {})
             : UiButton.secondary(optX, statsY, 96, 16, "Fusionar (A+B)", b -> { migrateStatsChoice = "MERGE"; init(); });
         statsM.visible = src.hasStats && dst.hasStats;
-        addDrawableChild(statsM);
+        addRenderableWidget(statsM);
 
         UiButton statsA = "KEEP_A".equals(migrateStatsChoice)
             ? UiButton.primary(optX + 100, statsY, 92, 16, "Conservar A", b -> {})
             : UiButton.secondary(optX + 100, statsY, 92, 16, "Conservar A", b -> { migrateStatsChoice = "KEEP_A"; init(); });
         statsA.visible = src.hasStats;
-        addDrawableChild(statsA);
+        addRenderableWidget(statsA);
 
         UiButton statsB = "KEEP_B".equals(migrateStatsChoice)
             ? UiButton.primary(optX + 196, statsY, 92, 16, "Conservar B", b -> {})
             : UiButton.secondary(optX + 196, statsY, 92, 16, "Conservar B", b -> { migrateStatsChoice = "KEEP_B"; init(); });
         statsB.visible = dst.hasStats;
-        addDrawableChild(statsB);
+        addRenderableWidget(statsB);
 
         // 3. Advancements (adv)
         int advY = optStartY + 44;
@@ -1969,27 +1971,27 @@ public final class RegistryScreen extends UiScreen {
             ? UiButton.primary(optX, advY, 96, 16, "Fusionar (A+B)", b -> {})
             : UiButton.secondary(optX, advY, 96, 16, "Fusionar (A+B)", b -> { migrateAdvChoice = "MERGE"; init(); });
         advM.visible = src.hasAdv && dst.hasAdv;
-        addDrawableChild(advM);
+        addRenderableWidget(advM);
 
         UiButton advA = "KEEP_A".equals(migrateAdvChoice)
             ? UiButton.primary(optX + 100, advY, 92, 16, "Conservar A", b -> {})
             : UiButton.secondary(optX + 100, advY, 92, 16, "Conservar A", b -> { migrateAdvChoice = "KEEP_A"; init(); });
         advA.visible = src.hasAdv;
-        addDrawableChild(advA);
+        addRenderableWidget(advA);
 
         UiButton advB = "KEEP_B".equals(migrateAdvChoice)
             ? UiButton.primary(optX + 196, advY, 92, 16, "Conservar B", b -> {})
             : UiButton.secondary(optX + 196, advY, 92, 16, "Conservar B", b -> { migrateAdvChoice = "KEEP_B"; init(); });
         advB.visible = dst.hasAdv;
-        addDrawableChild(advB);
+        addRenderableWidget(advB);
 
         int execY = advY + 26;
-        addDrawableChild(UiButton.primary(contentX, execY, 150, 20, "Ejecutar migración", b -> executeMigration()));
+        addRenderableWidget(UiButton.primary(contentX, execY, 150, 20, "Ejecutar migración", b -> executeMigration()));
     }
 
     private void triggerMigrationCheck() {
         if (inspectingPlayerUuid == null || migrationChecking) return;
-        String name = migrateNameField != null ? migrateNameField.getText().trim() : migrateTargetNameInput.trim();
+        String name = migrateNameField != null ? migrateNameField.getValue().trim() : migrateTargetNameInput.trim();
         if (name.isEmpty()) {
             statusMessage = "Escribe el nombre destino antes de comprobar.";
             statusError = true;
@@ -2017,21 +2019,21 @@ public final class RegistryScreen extends UiScreen {
         closePlayerDetail();
     }
 
-    private void renderMigrateSubtab(DrawContext c, int contentX, int y, int contentW, int lBottom) {
+    private void renderMigrateSubtab(GuiGraphicsExtractor c, int contentX, int y, int contentW, int lBottom) {
         if (migrationChecking) {
-            c.drawTextWithShadow(textRenderer, "Comprobando cuenta destino y archivos en disco…",
+            c.text(font, "Comprobando cuenta destino y archivos en disco…",
                 contentX, y + 8, Theme428.TEXT_SECONDARY);
             return;
         }
         if (migrationCheck == null) {
-            c.drawText(textRenderer, "Elige Premium (v4) o No Premium (v3), escribe el nombre destino y pulsa Comprobar.",
+            c.text(font, "Elige Premium (v4) o No Premium (v3), escribe el nombre destino y pulsa Comprobar.",
                 contentX, y + 8, Theme428.TEXT_SECONDARY, false);
             return;
         }
         if (!migrationCheck.ok) {
             Theme428.drawCard(c, contentX, y, contentW, 34, 0xFF28181A, 0xFFD96B6B);
-            c.drawTextWithShadow(textRenderer, "No se puede migrar:", contentX + 10, y + 6, 0xFFF29A9A);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, migrationCheck.error, contentW - 20),
+            c.text(font, "No se puede migrar:", contentX + 10, y + 6, 0xFFF29A9A);
+            c.text(font, Theme428.ellipsize(font, migrationCheck.error, contentW - 20),
                 contentX + 10, y + 19, Theme428.TEXT_PRIMARY, false);
             return;
         }
@@ -2044,62 +2046,62 @@ public final class RegistryScreen extends UiScreen {
 
         int infoY = y + cardH + 8;
         if (!migrationCheck.hasCollision) {
-            c.drawTextWithShadow(textRenderer, "Sin colisiones en B. Se moverán todos los archivos existentes de A hacia B.",
+            c.text(font, "Sin colisiones en B. Se moverán todos los archivos existentes de A hacia B.",
                 contentX, infoY, 0xFF8BE0B2);
             return;
         }
 
-        c.drawTextWithShadow(textRenderer, "Colisión detectada en B. Elige qué conservar o fusionar en cada campo:",
+        c.text(font, "Colisión detectada en B. Elige qué conservar o fusionar en cada campo:",
             contentX, infoY, 0xFFE59B53);
         int optStartY = infoY + 18;
-        c.drawText(textRenderer, "Playerdata (data):", contentX, optStartY + 4, Theme428.TEXT_PRIMARY, false);
-        c.drawText(textRenderer, "Estadísticas (stats):", contentX, optStartY + 26, Theme428.TEXT_PRIMARY, false);
-        c.drawText(textRenderer, "Logros (adv):", contentX, optStartY + 48, Theme428.TEXT_PRIMARY, false);
+        c.text(font, "Playerdata (data):", contentX, optStartY + 4, Theme428.TEXT_PRIMARY, false);
+        c.text(font, "Estadísticas (stats):", contentX, optStartY + 26, Theme428.TEXT_PRIMARY, false);
+        c.text(font, "Logros (adv):", contentX, optStartY + 48, Theme428.TEXT_PRIMARY, false);
 
         AccountSideSnapshot src = migrationCheck.source;
         AccountSideSnapshot dst = migrationCheck.target;
         if (src != null && dst != null && (src.invSlots + src.enderSlots) > 0 && (dst.invSlots + dst.enderSlots) > 0) {
-            c.drawText(textRenderer, "Tip: ambos tienen ítems; si quieres rescatar de los dos, usa antes 'Abrir editor inv.'",
+            c.text(font, "Tip: ambos tienen ítems; si quieres rescatar de los dos, usa antes 'Abrir editor inv.'",
                 contentX + 160, optStartY + 76, 0xFFE5C46B, false);
         }
     }
 
-    private void drawLookupSideCard(DrawContext c, int x, int y, int w, int h, String heading, NameLookupSide side, boolean offlineCaseNote) {
+    private void drawLookupSideCard(GuiGraphicsExtractor c, int x, int y, int w, int h, String heading, NameLookupSide side, boolean offlineCaseNote) {
         boolean found = side != null && side.found && side.account != null;
         boolean inRegistry = found && side.inRegistry;
         int bg = inRegistry ? 0xFF16241C : Theme428.CARD_BG;
         int border = inRegistry ? 0xFF43A06A : (found ? Theme428.BORDER_SUBTLE : 0xFF5A2A2A);
         Theme428.drawCard(c, x, y, w, h, bg, border);
 
-        c.drawTextWithShadow(textRenderer, heading, x + 10, y + 8, Theme428.TEXT_PRIMARY);
+        c.text(font, heading, x + 10, y + 8, Theme428.TEXT_PRIMARY);
         if (side == null) {
             return;
         }
         if (!found) {
             String err = side.error != null && !side.error.isBlank() ? side.error : "Sin resultados.";
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, err, w - 20), x + 10, y + 26, 0xFFF29A9A, false);
+            c.text(font, Theme428.ellipsize(font, err, w - 20), x + 10, y + 26, 0xFFF29A9A, false);
             return;
         }
 
         AccountSideSnapshot acc = side.account;
         String statusText = inRegistry ? "ENCONTRADO EN EL REGISTRO" : "No existe en el registro";
         int statusCol = inRegistry ? 0xFF8BE0B2 : Theme428.TEXT_MUTED;
-        c.drawTextWithShadow(textRenderer, statusText, x + 10, y + 22, statusCol);
+        c.text(font, statusText, x + 10, y + 22, statusCol);
 
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "UUID: " + acc.uuid, w - 20),
+        c.text(font, Theme428.ellipsize(font, "UUID: " + acc.uuid, w - 20),
             x + 10, y + 36, Theme428.TEXT_SECONDARY, false);
 
         String targetAssign = (side.canonicalName != null && !side.canonicalName.isBlank())
             ? side.canonicalName
             : (lookupQueryResult != null ? lookupQueryResult.queryName : "");
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Nick: " + targetAssign, w - 20),
+        c.text(font, Theme428.ellipsize(font, "Nick: " + targetAssign, w - 20),
             x + 10, y + 48, Theme428.TEXT_PRIMARY, false);
 
         if (inRegistry) {
             RegistryEntrySnapshot reg = entriesByUuid.get(acc.uuid);
             String currentName = (reg != null && reg.name != null && !reg.name.isBlank()) ? reg.name : "(sin nick)";
             String typeTxt = reg != null && reg.type != null ? reg.type : acc.type;
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Actual: " + currentName + "  [" + typeTxt + "]", w - 20),
+            c.text(font, Theme428.ellipsize(font, "Actual: " + currentName + "  [" + typeTxt + "]", w - 20),
                 x + 10, y + 60, Theme428.ACCENT_GOLD, false);
 
             int bx = x + 10;
@@ -2109,13 +2111,13 @@ public final class RegistryScreen extends UiScreen {
             drawPresenceBadge(c, bx, by, "adv", acc.hasAdv);
 
             String extra = "Inv: " + acc.invSlots + "  ·  Ender: " + acc.enderSlots + (acc.online ? "  ·  ONLINE" : "");
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, extra, w - 20),
+            c.text(font, Theme428.ellipsize(font, extra, w - 20),
                 x + 10, y + 92, acc.online ? 0xFF8BE0B2 : Theme428.TEXT_MUTED, false);
         } else {
             String note = offlineCaseNote
                 ? "Calculada con OfflinePlayer:<nick> (sensible a mayúsculas)."
                 : "La cuenta existe en Mojang, pero no tiene entrada en el registro.";
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, note, w - 20),
+            c.text(font, Theme428.ellipsize(font, note, w - 20),
                 x + 10, y + 64, Theme428.TEXT_MUTED, false);
         }
     }
@@ -2125,16 +2127,16 @@ public final class RegistryScreen extends UiScreen {
         int areaW = panelW - 24;
         int btnW = 98;
         int fieldW = Math.max(140, areaW - btnW - 8);
-        lookupQueryField = new UiTextField(textRenderer, areaX, contentTop + 8, fieldW, 20, "Escribe un nick (1-16 caracteres)…");
+        lookupQueryField = new UiTextField(font, areaX, contentTop + 8, fieldW, 20, "Escribe un nick (1-16 caracteres)…");
         lookupQueryField.setMaxLength(16);
-        lookupQueryField.setText(lookupQueryInput);
-        lookupQueryField.setChangedListener(s -> lookupQueryInput = s);
-        addDrawableChild(lookupQueryField);
+        lookupQueryField.setValue(lookupQueryInput);
+        lookupQueryField.setResponder(s -> lookupQueryInput = s);
+        addRenderableWidget(lookupQueryField);
 
         UiButton searchBtn = UiButton.primary(areaX + areaW - btnW, contentTop + 8, btnW, 20,
             lookupQueryInFlight ? "…" : "Consultar", b -> triggerNameLookup());
         searchBtn.visible = !lookupQueryInFlight;
-        addDrawableChild(searchBtn);
+        addRenderableWidget(searchBtn);
 
         if (lookupQueryInFlight || lookupQueryResult == null) {
             return;
@@ -2172,7 +2174,7 @@ public final class RegistryScreen extends UiScreen {
                 ClientPlayNetworking.send(new StatsRegistryActionPayload("assign_entry_name", uuid, assignName));
             });
         assignBtn.visible = !alreadySameName && !assignName.isBlank();
-        addDrawableChild(assignBtn);
+        addRenderableWidget(assignBtn);
 
         boolean armed = uuid.equals(armedLookupDeleteUuid);
         UiButton deleteBtn = UiButton.danger(cardX + 10 + btnW + gap, btnY, btnW, 18,
@@ -2190,7 +2192,7 @@ public final class RegistryScreen extends UiScreen {
                 ClientPlayNetworking.send(new StatsRegistryActionPayload("delete_entry", uuid, ""));
             });
         deleteBtn.visible = !side.account.online;
-        addDrawableChild(deleteBtn);
+        addRenderableWidget(deleteBtn);
 
         UiButton detailBtn = UiButton.secondary(cardX + 10 + (btnW + gap) * 2, btnY, btnW, 18,
             "Detalle", b -> {
@@ -2199,12 +2201,12 @@ public final class RegistryScreen extends UiScreen {
                 openPlayerDetail(entry);
             });
         detailBtn.visible = entry != null;
-        addDrawableChild(detailBtn);
+        addRenderableWidget(detailBtn);
     }
 
     private void triggerNameLookup() {
         if (lookupQueryInFlight) return;
-        String name = lookupQueryField != null ? lookupQueryField.getText().trim() : lookupQueryInput.trim();
+        String name = lookupQueryField != null ? lookupQueryField.getValue().trim() : lookupQueryInput.trim();
         if (name.isEmpty() || name.length() > 16) {
             statusMessage = "Ingresa un nombre válido (1-16 caracteres).";
             statusError = true;
@@ -2224,21 +2226,21 @@ public final class RegistryScreen extends UiScreen {
         side.inRegistry = entriesByUuid.containsKey(side.account.uuid);
     }
 
-    private void renderLookupTab(DrawContext c, int mx, int my) {
+    private void renderLookupTab(GuiGraphicsExtractor c, int mx, int my) {
         int areaX = panelX + 12;
         int areaW = panelW - 24;
         int contentTop = tabBarY() + TAB_BAR_H;
         int cardY = contentTop + 42;
 
         if (lookupQueryInFlight) {
-            c.drawTextWithShadow(textRenderer, "Consultando Mojang (v4) y calculando Offline (v3)…",
+            c.text(font, "Consultando Mojang (v4) y calculando Offline (v3)…",
                 areaX, cardY + 6, Theme428.TEXT_SECONDARY);
             return;
         }
         if (lookupQueryResult == null) {
-            c.drawText(textRenderer, "Escribe un nick y pulsa Consultar para comprobar si su UUID Online (v4) u Offline (v3) está en el registro.",
+            c.text(font, "Escribe un nick y pulsa Consultar para comprobar si su UUID Online (v4) u Offline (v3) está en el registro.",
                 areaX, cardY + 6, Theme428.TEXT_SECONDARY, false);
-            c.drawText(textRenderer, "Nota: Offline (v3) distingue mayúsculas y minúsculas (OfflinePlayer:<nick>).",
+            c.text(font, "Nota: Offline (v3) distingue mayúsculas y minúsculas (OfflinePlayer:<nick>).",
                 areaX, cardY + 20, Theme428.TEXT_MUTED, false);
             return;
         }
@@ -2250,14 +2252,14 @@ public final class RegistryScreen extends UiScreen {
         drawLookupSideCard(c, areaX + cardW + cardGap, cardY, cardW, cardH, "Offline \u00B7 No Premium (v3)", lookupQueryResult.offline, true);
     }
 
-    private void drawMigrateSideCard(DrawContext c, int x, int y, int w, int h, String heading, AccountSideSnapshot side) {
+    private void drawMigrateSideCard(GuiGraphicsExtractor c, int x, int y, int w, int h, String heading, AccountSideSnapshot side) {
         if (side == null) return;
         Theme428.drawCard(c, x, y, w, h, Theme428.CARD_BG, Theme428.BORDER_SUBTLE);
         String ver = side.uuidVersion == 4 ? "v4" : (side.uuidVersion == 3 ? "v3" : "v?");
         String title = heading + " · " + (side.name != null && !side.name.isEmpty() ? side.name : "(sin nick)") + " [" + ver + "]";
-        c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, title, w - 16),
+        c.text(font, Theme428.ellipsize(font, title, w - 16),
             x + 8, y + 6, Theme428.TEXT_PRIMARY);
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, side.uuid, w - 16),
+        c.text(font, Theme428.ellipsize(font, side.uuid, w - 16),
             x + 8, y + 18, Theme428.TEXT_MUTED, false);
 
         int bx = x + 8;
@@ -2268,23 +2270,23 @@ public final class RegistryScreen extends UiScreen {
 
         String statsLine = String.format(Locale.US, "Inv:%d Ender:%d · Min:%d · Adv:%d",
             side.invSlots, side.enderSlots, side.mined, side.advDoneCount);
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, statsLine, w - 16),
+        c.text(font, Theme428.ellipsize(font, statsLine, w - 16),
             x + 8, y + 52, Theme428.TEXT_SECONDARY, false);
     }
 
-    private int drawPresenceBadge(DrawContext c, int x, int y, String label, boolean present) {
+    private int drawPresenceBadge(GuiGraphicsExtractor c, int x, int y, String label, boolean present) {
         String txt = label + (present ? ": Sí" : ": No");
         int bg = present ? 0xFF1A2A22 : 0xFF1E1E24;
         int fg = present ? 0xFF8BE0B2 : Theme428.TEXT_MUTED;
-        Theme428.drawBadge(c, textRenderer, x, y, txt, bg, fg);
-        return textRenderer.getWidth(txt) + 10;
+        Theme428.drawBadge(c, font, x, y, txt, bg, fg);
+        return font.width(txt) + 10;
     }
 
     private void renderPlayerDetailInventory(
-        DrawContext c, int mx, int my, float delta, int contentX, int lTop, int contentW, int lBottom
+        GuiGraphicsExtractor c, int mx, int my, float delta, int contentX, int lTop, int contentW, int lBottom
     ) {
         if (!inspectingPlayerDetail.hasPlayerdata) {
-            c.drawCenteredTextWithShadow(textRenderer, "Sin archivo playerdata (.dat).",
+            c.centeredText(font, "Sin archivo playerdata (.dat).",
                 contentX + contentW / 2, lTop + 80, Theme428.TEXT_SECONDARY);
             return;
         }
@@ -2299,7 +2301,7 @@ public final class RegistryScreen extends UiScreen {
         c.enableScissor(panelX + SIDEBAR_W + 2, lTop, panelX + panelW - 8, lBottom);
 
         // Armor + Offhand row
-        c.drawText(textRenderer, "Equipo (Casco · Pechera · Pantalón · Botas · Offhand)", contentX, baseY + 2, Theme428.TEXT_SECONDARY, false);
+        c.text(font, "Equipo (Casco · Pechera · Pantalón · Botas · Offhand)", contentX, baseY + 2, Theme428.TEXT_SECONDARY, false);
         int[] eqSlots = {39, 38, 37, 36, 40};
         for (int i = 0; i < eqSlots.length; i++) {
             int sx = contentX + i * 20;
@@ -2310,7 +2312,7 @@ public final class RegistryScreen extends UiScreen {
 
         // Main inventory (9x3) + Hotbar (9x1)
         int invY = baseY + 38;
-        c.drawText(textRenderer, "Inventario", contentX, invY, Theme428.TEXT_SECONDARY, false);
+        c.text(font, "Inventario", contentX, invY, Theme428.TEXT_SECONDARY, false);
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
                 int slot = 9 + row * 9 + col;
@@ -2328,7 +2330,7 @@ public final class RegistryScreen extends UiScreen {
         // Ender Chest (9x3) - to the right if wide enough, else below
         int enderX = (contentW >= 380) ? (contentX + 196) : contentX;
         int enderY = (contentW >= 380) ? invY : (invY + 102);
-        c.drawText(textRenderer, "Ender Chest", enderX, enderY, Theme428.TEXT_SECONDARY, false);
+        c.text(font, "Ender Chest", enderX, enderY, Theme428.TEXT_SECONDARY, false);
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
                 int slot = row * 9 + col;
@@ -2340,24 +2342,24 @@ public final class RegistryScreen extends UiScreen {
 
         c.disableScissor();
         if (hoveredSnap != null && hoveredSnap.tooltip != null && !hoveredSnap.tooltip.isEmpty()) {
-            List<Text> tipLines = new ArrayList<>(hoveredSnap.tooltip.size());
+            List<Component> tipLines = new ArrayList<>(hoveredSnap.tooltip.size());
             for (String line : hoveredSnap.tooltip) {
-                tipLines.add(Text.literal(line));
+                tipLines.add(Component.literal(line));
             }
-            c.drawTooltip(textRenderer, tipLines, mx, my);
+            c.setComponentTooltipForNextFrame(font, tipLines, mx, my);
         }
     }
 
     private ItemSlotSnapshot drawSlotBox(
-        DrawContext c, int sx, int sy, int slot,
+        GuiGraphicsExtractor c, int sx, int sy, int slot,
         Map<Integer, ItemStack> stacks, List<ItemSlotSnapshot> snapshots,
         int mx, int my, int lTop, int lBottom
     ) {
         Theme428.drawCard(c, sx, sy, 18, 18, 0xFF121218, 0xFF2D2D38);
         ItemStack stack = stacks.getOrDefault(slot, ItemStack.EMPTY);
         if (!stack.isEmpty()) {
-            c.drawItem(stack, sx + 1, sy + 1);
-            c.drawStackOverlay(textRenderer, stack, sx + 1, sy + 1);
+            c.item(stack, sx + 1, sy + 1);
+            c.itemDecorations(font, stack, sx + 1, sy + 1);
             if (mx >= sx && mx < sx + 18 && my >= sy && my < sy + 18 && my >= lTop && my < lBottom) {
                 if (snapshots != null) {
                     for (ItemSlotSnapshot snap : snapshots) {
@@ -2372,22 +2374,22 @@ public final class RegistryScreen extends UiScreen {
     static ItemStack resolveStatIconStack(String category, String rawKey) {
         Identifier id = Identifier.tryParse(rawKey);
         if (id == null) return ItemStack.EMPTY;
-        if ("mined".equals(category) && Registries.BLOCK.containsId(id)) {
-            Item asItem = Registries.BLOCK.get(id).asItem();
+        if ("mined".equals(category) && BuiltInRegistries.BLOCK.containsKey(id)) {
+            Item asItem = BuiltInRegistries.BLOCK.getValue(id).asItem();
             return asItem != Items.AIR ? new ItemStack(asItem) : ItemStack.EMPTY;
         }
         if (("used".equals(category) || "crafted".equals(category) || "broken".equals(category)
-            || "picked_up".equals(category) || "dropped".equals(category)) && Registries.ITEM.containsId(id)) {
-            Item item = Registries.ITEM.get(id);
+            || "picked_up".equals(category) || "dropped".equals(category)) && BuiltInRegistries.ITEM.containsKey(id)) {
+            Item item = BuiltInRegistries.ITEM.getValue(id);
             return item != Items.AIR ? new ItemStack(item) : ItemStack.EMPTY;
         }
-        if (("killed".equals(category) || "killed_by".equals(category)) && Registries.ENTITY_TYPE.containsId(id)) {
-            EntityType<?> et = Registries.ENTITY_TYPE.get(id);
-            SpawnEggItem egg = SpawnEggItem.forEntity(et);
-            if (egg != null) return new ItemStack(egg);
-            if (et == EntityType.PLAYER) return new ItemStack(Items.PLAYER_HEAD);
-            if (et == EntityType.ENDER_DRAGON) return new ItemStack(Items.DRAGON_HEAD);
-            if (et == EntityType.WITHER) return new ItemStack(Items.WITHER_SKELETON_SKULL);
+        if (("killed".equals(category) || "killed_by".equals(category)) && BuiltInRegistries.ENTITY_TYPE.containsKey(id)) {
+            EntityType<?> et = BuiltInRegistries.ENTITY_TYPE.getValue(id);
+            var eggHolder = SpawnEggItem.byId(et);
+            if (eggHolder.isPresent()) return new ItemStack(eggHolder.get().value());
+            if (et == net.minecraft.world.entity.EntityTypes.PLAYER) return new ItemStack(Items.PLAYER_HEAD);
+            if (et == net.minecraft.world.entity.EntityTypes.ENDER_DRAGON) return new ItemStack(Items.DRAGON_HEAD);
+            if (et == net.minecraft.world.entity.EntityTypes.WITHER) return new ItemStack(Items.WITHER_SKELETON_SKULL);
             return new ItemStack(Items.IRON_SWORD);
         }
         return ItemStack.EMPTY;
@@ -2396,19 +2398,19 @@ public final class RegistryScreen extends UiScreen {
     static String resolveStatDisplayName(String category, String rawKey) {
         Identifier id = Identifier.tryParse(rawKey);
         if (id != null) {
-            if ("mined".equals(category) && Registries.BLOCK.containsId(id)) {
-                return Registries.BLOCK.get(id).getName().getString();
+            if ("mined".equals(category) && BuiltInRegistries.BLOCK.containsKey(id)) {
+                return BuiltInRegistries.BLOCK.getValue(id).getName().getString();
             }
             if (("used".equals(category) || "crafted".equals(category) || "broken".equals(category)
-                || "picked_up".equals(category) || "dropped".equals(category)) && Registries.ITEM.containsId(id)) {
-                return Registries.ITEM.get(id).getName().getString();
+                || "picked_up".equals(category) || "dropped".equals(category)) && BuiltInRegistries.ITEM.containsKey(id)) {
+                return BuiltInRegistries.ITEM.getValue(id).getDefaultInstance().getHoverName().getString();
             }
-            if (("killed".equals(category) || "killed_by".equals(category)) && Registries.ENTITY_TYPE.containsId(id)) {
-                return Registries.ENTITY_TYPE.get(id).getName().getString();
+            if (("killed".equals(category) || "killed_by".equals(category)) && BuiltInRegistries.ENTITY_TYPE.containsKey(id)) {
+                return BuiltInRegistries.ENTITY_TYPE.getValue(id).getDescription().getString();
             }
             if ("custom".equals(category)) {
                 String transKey = "stat." + id.getNamespace() + "." + id.getPath();
-                String translated = Text.translatable(transKey).getString();
+                String translated = Component.translatable(transKey).getString();
                 if (!translated.equals(transKey)) {
                     return translated;
                 }
@@ -2449,7 +2451,8 @@ public final class RegistryScreen extends UiScreen {
     }
 
     @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+    public boolean mouseDragged(MouseButtonEvent event428, double dx, double dy) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (draggingScrollbar) {
             if (activeTab == Tab.REGISTRY && inspectingPlayerUuid != null) {
                 int lTop = tabBarY() + TAB_BAR_H + ("STATS".equals(playerDetailSubtab) ? 90 : 50);
@@ -2466,7 +2469,7 @@ public final class RegistryScreen extends UiScreen {
             targetListScroll = listScroll = frac * maxL;
             return true;
         }
-        return super.mouseDragged(mx, my, button, dx, dy);
+        return super.mouseDragged(event428, dx, dy);
     }
 
     @Override
@@ -2490,7 +2493,7 @@ public final class RegistryScreen extends UiScreen {
 
     @Override
     public void removed() {
-        if (client != null && client.getNetworkHandler() != null) {
+        if (minecraft != null && minecraft.getConnection() != null) {
             ClientPlayNetworking.send(new StatsRegistryActionPayload("close_screen", "", ""));
         }
         super.removed();

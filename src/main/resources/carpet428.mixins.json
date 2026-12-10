@@ -2,7 +2,7 @@
 	"required": true,
 	"package": "smp.carpet428.mixin",
 	"plugin": "smp.carpet428.mixin.MixinPlugin428",
-	"compatibilityLevel": "JAVA_21",
+	"compatibilityLevel": "JAVA_25",
 	"mixins": [
 		"PhantomSpawnerMixin",
 		"SpawnHelperInfoAccessor",
@@ -31,6 +31,7 @@
 		"client.InGameHudMixin",
 		"client.MouseMixin",
 		"client.MinecraftClientMixin",
+		"client.GuiScreenMixin",
 		"client.HandledScreenAccessor",
 		"client.KeyboardMixin"
 	],

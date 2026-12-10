@@ -4,10 +4,10 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.world.chunk.ChunkStatus;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.config.Carpet428Config;
@@ -96,9 +96,9 @@ public final class ExplorationPregenerator {
         if (areas.isEmpty()) return false;
         AllowedGenerationArea area = resolveArea(areas);
         if (area == null) { state.resetCursor(); return false; }
-        ServerWorld world = null;
-        for (ServerWorld candidate : server.getWorlds()) {
-            if (candidate.getRegistryKey().getValue().toString().equals(area.normalizedDimension())) { world = candidate; break; }
+        ServerLevel world = null;
+        for (ServerLevel candidate : server.getAllLevels()) {
+            if (candidate.dimension().identifier().toString().equals(area.normalizedDimension())) { world = candidate; break; }
         }
         if (world == null) { advanceRegion(areas, area); return false; }
         int minCX = area.minChunkX() - PADDING_CHUNKS, maxCX = area.maxChunkX() + PADDING_CHUNKS;
@@ -131,17 +131,17 @@ public final class ExplorationPregenerator {
         state.areaIndex = index + 1; state.resetCursor();
     }
 
-    private static boolean nearPlayer(MinecraftServer server, ServerWorld world, int chunkX, int chunkZ) {
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
-            if (player.isSpectator() || player.getWorld() != world) continue;
-            ChunkPos pos = player.getChunkPos();
-            if (Math.abs(pos.x - chunkX) <= PLAYER_GUARD_CHUNKS && Math.abs(pos.z - chunkZ) <= PLAYER_GUARD_CHUNKS) return true;
+    private static boolean nearPlayer(MinecraftServer server, ServerLevel world, int chunkX, int chunkZ) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (player.isSpectator() || player.level() != world) continue;
+            ChunkPos pos = player.chunkPosition();
+            if (Math.abs(pos.x() - chunkX) <= PLAYER_GUARD_CHUNKS && Math.abs(pos.z() - chunkZ) <= PLAYER_GUARD_CHUNKS) return true;
         }
         return false;
     }
 
     private static void sample(MinecraftServer server) {
-        MSPT_SAMPLES.addLast((double) server.getAverageTickTime());
+        MSPT_SAMPLES.addLast((double) server.getCurrentSmoothedTickTime());
         while (MSPT_SAMPLES.size() > REQUIRED_SAMPLES) MSPT_SAMPLES.removeFirst();
     }
 

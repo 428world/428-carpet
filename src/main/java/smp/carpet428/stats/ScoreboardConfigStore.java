@@ -14,29 +14,28 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.Item;
-import net.minecraft.item.Items;
-import net.minecraft.network.packet.Packet;
-import net.minecraft.network.packet.s2c.play.ScoreboardScoreResetS2CPacket;
-import net.minecraft.network.packet.s2c.play.ScoreboardScoreUpdateS2CPacket;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.tag.ItemTags;
-import net.minecraft.scoreboard.ScoreHolder;
-import net.minecraft.scoreboard.Scoreboard;
-import net.minecraft.scoreboard.ScoreboardDisplaySlot;
-import net.minecraft.scoreboard.ScoreboardEntry;
-import net.minecraft.scoreboard.ScoreboardObjective;
-import net.minecraft.scoreboard.ServerScoreboard;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundResetScorePacket;
+import net.minecraft.network.protocol.game.ClientboundSetScorePacket;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.stat.Stat;
-import net.minecraft.stat.Stats;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.WorldSavePath;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.server.ServerScoreboard;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stat;
+import net.minecraft.stats.Stats;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.scores.DisplaySlot;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.PlayerScoreEntry;
+import net.minecraft.world.scores.Scoreboard;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Carpet428Settings;
 
@@ -71,7 +70,7 @@ public final class ScoreboardConfigStore {
     }
 
     public static synchronized void load(MinecraftServer server) {
-        filePath = server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve(Carpet428.MOD_ID).resolve("scoreboard-config.json");
+        filePath = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(Carpet428.MOD_ID).resolve("scoreboard-config.json");
         objectives = new LinkedHashMap<>();
         if (Files.notExists(filePath)) {
             return;
@@ -175,22 +174,22 @@ public final class ScoreboardConfigStore {
         ACTIVE_BLOCK_POS.remove();
     }
 
-    public static void onStatIncrease(ServerPlayerEntity player, Stat<?> stat, int amount) {
+    public static void onStatIncrease(ServerPlayer player, Stat<?> stat, int amount) {
         if (player == null || stat == null || amount <= 0 || !anyTrackerConfigured) {
             return;
         }
-        MinecraftServer server = player.getServer();
+        MinecraftServer server = player.level().getServer();
         if (server == null) {
             return;
         }
 
-        boolean isUsedItem = stat.getType() == Stats.USED && stat.getValue() instanceof Item;
+        boolean isUsedItem = stat.getType() == Stats.ITEM_USED && stat.getValue() instanceof Item;
         boolean digTool = isUsedItem && isDigTool((Item) stat.getValue());
         boolean blockPlaced = isUsedItem && (stat.getValue() instanceof BlockItem);
         String statTrackerKey = toStatCriterionKey(stat);
 
         BlockPos activePos = ACTIVE_BLOCK_POS.get();
-        BlockPos checkPos = activePos != null ? activePos : player.getBlockPos();
+        BlockPos checkPos = activePos != null ? activePos : player.blockPosition();
 
         List<String> matched = findMatchingObjectives(player, checkPos, digTool, blockPlaced, statTrackerKey);
         if (matched.isEmpty()) {
@@ -198,9 +197,9 @@ public final class ScoreboardConfigStore {
         }
         Scoreboard sb = server.getScoreboard();
         for (String name : matched) {
-            for (ScoreboardObjective obj : sb.getObjectives()) {
+            for (Objective obj : sb.getObjectives()) {
                 if (obj.getName().equals(name)) {
-                    sb.getOrCreateScore(player, obj).incrementScore(amount);
+                    sb.getOrCreatePlayerScore(player, obj).add(amount);
                     break;
                 }
             }
@@ -208,7 +207,7 @@ public final class ScoreboardConfigStore {
     }
 
     private static synchronized List<String> findMatchingObjectives(
-        ServerPlayerEntity player,
+        ServerPlayer player,
         BlockPos checkPos,
         boolean digTool,
         boolean blockPlaced,
@@ -223,7 +222,7 @@ public final class ScoreboardConfigStore {
                 || (statTrackerKey != null && statTrackerKey.equals(cfg.tracker));
             if (!matches) continue;
             if (cfg.area != null && cfg.area.isActive()) {
-                if (!cfg.area.contains(player.getWorld().getRegistryKey(), checkPos.getX(), checkPos.getZ())) {
+                if (!cfg.area.contains(player.level().dimension(), checkPos.getX(), checkPos.getZ())) {
                     continue;
                 }
             }
@@ -233,34 +232,34 @@ public final class ScoreboardConfigStore {
     }
 
     private static boolean isDigTool(Item item) {
-        var stack = item.getDefaultStack();
-        return stack.isIn(ItemTags.PICKAXES)
-            || stack.isIn(ItemTags.SHOVELS)
-            || stack.isIn(ItemTags.AXES)
-            || stack.isIn(ItemTags.HOES)
+        var stack = item.getDefaultInstance();
+        return stack.is(ItemTags.PICKAXES)
+            || stack.is(ItemTags.SHOVELS)
+            || stack.is(ItemTags.AXES)
+            || stack.is(ItemTags.HOES)
             || item == Items.SHEARS;
     }
 
     private static String toStatCriterionKey(Stat<?> stat) {
-        Identifier typeId = Registries.STAT_TYPE.getId(stat.getType());
+        Identifier typeId = BuiltInRegistries.STAT_TYPE.getKey(stat.getType());
         if (typeId == null) return null;
         String typePart = typeId.toString().replace(':', '.');
         Object val = stat.getValue();
         Identifier valId = null;
         if (val instanceof Identifier id) {
             valId = id;
-        } else if (val instanceof net.minecraft.block.Block b) {
-            valId = Registries.BLOCK.getId(b);
+        } else if (val instanceof net.minecraft.world.level.block.Block b) {
+            valId = BuiltInRegistries.BLOCK.getKey(b);
         } else if (val instanceof Item item) {
-            valId = Registries.ITEM.getId(item);
-        } else if (val instanceof net.minecraft.entity.EntityType<?> et) {
-            valId = Registries.ENTITY_TYPE.getId(et);
+            valId = BuiltInRegistries.ITEM.getKey(item);
+        } else if (val instanceof net.minecraft.world.entity.EntityType<?> et) {
+            valId = BuiltInRegistries.ENTITY_TYPE.getKey(et);
         }
         if (valId == null) return null;
         return typePart + ":" + valId.toString().replace(':', '.');
     }
 
-    public static boolean handleChat(ServerPlayerEntity player, String rawMessage) {
+    public static boolean handleChat(ServerPlayer player, String rawMessage) {
         if (!Carpet428Settings.commandStats || player == null || rawMessage == null) {
             return false;
         }
@@ -272,14 +271,14 @@ public final class ScoreboardConfigStore {
         if (alias.isEmpty()) {
             return false;
         }
-        MinecraftServer server = player.getServer();
+        MinecraftServer server = player.level().getServer();
         if (server == null) {
             return false;
         }
         Scoreboard sb = server.getScoreboard();
         if ("clear".equals(alias)) {
-            sb.setObjectiveSlot(ScoreboardDisplaySlot.SIDEBAR, null);
-            player.sendMessage(Text.literal("[Stats] Sidebar limpiada.").formatted(Formatting.GRAY), true);
+            sb.setDisplayObjective(DisplaySlot.SIDEBAR, null);
+            player.sendOverlayMessage(Component.literal("[Stats] Sidebar limpiada.").withStyle(ChatFormatting.GRAY));
             return true;
         }
 
@@ -287,8 +286,8 @@ public final class ScoreboardConfigStore {
         if (targetObjective == null) {
             return false;
         }
-        ScoreboardObjective obj = null;
-        for (ScoreboardObjective candidate : sb.getObjectives()) {
+        Objective obj = null;
+        for (Objective candidate : sb.getObjectives()) {
             if (candidate.getName().equals(targetObjective)) {
                 obj = candidate;
                 break;
@@ -297,8 +296,8 @@ public final class ScoreboardConfigStore {
         if (obj == null) {
             return false;
         }
-        sb.setObjectiveSlot(ScoreboardDisplaySlot.SIDEBAR, obj);
-        player.sendMessage(Text.literal("[Stats] Mostrando: " + obj.getName()).formatted(Formatting.GRAY), true);
+        sb.setDisplayObjective(DisplaySlot.SIDEBAR, obj);
+        player.sendOverlayMessage(Component.literal("[Stats] Mostrando: " + obj.getName()).withStyle(ChatFormatting.GRAY));
         return true;
     }
 
@@ -328,13 +327,13 @@ public final class ScoreboardConfigStore {
         return PlayerRegistryStore.isNameIncluded(ownerName, cfg.totalHumans, cfg.totalBots, cfg.totalUnknown);
     }
 
-    public static int computeSidebarTotal(Scoreboard scoreboard, ScoreboardObjective objective) {
+    public static int computeSidebarTotal(Scoreboard scoreboard, Objective objective) {
         if (scoreboard == null || objective == null) {
             return 0;
         }
         ObjectiveConfig cfg = getOrDefault(objective.getName());
         long sum = 0L;
-        for (ScoreboardEntry entry : scoreboard.getScoreboardEntries(objective)) {
+        for (PlayerScoreEntry entry : scoreboard.listPlayerScores(objective)) {
             if (isOwnerIncluded(cfg, entry.owner())) {
                 sum += entry.value();
             }
@@ -354,15 +353,15 @@ public final class ScoreboardConfigStore {
         }
         sidebarTotalDirty = false;
         ServerScoreboard sb = server.getScoreboard();
-        ScoreboardObjective sidebarObj = sb.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
+        Objective sidebarObj = sb.getDisplayObjective(DisplaySlot.SIDEBAR);
         if (sidebarObj != null && getOrDefault(sidebarObj.getName()).totalEnabled) {
-            server.getPlayerManager().sendToAll(createSidebarTotalPacket(sb, sidebarObj));
+            server.getPlayerList().broadcastAll(createSidebarTotalPacket(sb, sidebarObj));
         }
     }
 
-    public static ScoreboardScoreUpdateS2CPacket createSidebarTotalPacket(Scoreboard scoreboard, ScoreboardObjective objective) {
+    public static ClientboundSetScorePacket createSidebarTotalPacket(Scoreboard scoreboard, Objective objective) {
         int total = computeSidebarTotal(scoreboard, objective);
-        return new ScoreboardScoreUpdateS2CPacket(
+        return new ClientboundSetScorePacket(
             SIDEBAR_TOTAL_HOLDER,
             objective.getName(),
             total,
@@ -371,26 +370,26 @@ public final class ScoreboardConfigStore {
         );
     }
 
-    public static void resyncSidebarObjective(MinecraftServer server, ScoreboardObjective objective) {
+    public static void resyncSidebarObjective(MinecraftServer server, Objective objective) {
         if (server == null || objective == null) {
             return;
         }
         ServerScoreboard sb = server.getScoreboard();
-        if (sb.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR) != objective) {
+        if (sb.getDisplayObjective(DisplaySlot.SIDEBAR) != objective) {
             return;
         }
         for (Packet<?> pkt : buildSidebarScoreSyncPackets(sb, objective)) {
-            server.getPlayerManager().sendToAll(pkt);
+            server.getPlayerList().broadcastAll(pkt);
         }
     }
 
-    private static List<Packet<?>> buildSidebarScoreSyncPackets(ServerScoreboard sb, ScoreboardObjective objective) {
+    private static List<Packet<?>> buildSidebarScoreSyncPackets(ServerScoreboard sb, Objective objective) {
         List<Packet<?>> packets = new ArrayList<>();
         String objName = objective.getName();
         ObjectiveConfig cfg = getOrDefault(objName);
-        for (ScoreboardEntry entry : sb.getScoreboardEntries(objective)) {
+        for (PlayerScoreEntry entry : sb.listPlayerScores(objective)) {
             if (isOwnerIncluded(cfg, entry.owner())) {
-                packets.add(new ScoreboardScoreUpdateS2CPacket(
+                packets.add(new ClientboundSetScorePacket(
                     entry.owner(),
                     objName,
                     entry.value(),
@@ -398,13 +397,13 @@ public final class ScoreboardConfigStore {
                     Optional.ofNullable(entry.numberFormatOverride())
                 ));
             } else {
-                packets.add(new ScoreboardScoreResetS2CPacket(entry.owner(), objName));
+                packets.add(new ClientboundResetScorePacket(entry.owner(), objName));
             }
         }
         if (cfg.totalEnabled) {
             packets.add(createSidebarTotalPacket(sb, objective));
         } else {
-            packets.add(new ScoreboardScoreResetS2CPacket(SIDEBAR_TOTAL_HOLDER, objName));
+            packets.add(new ClientboundResetScorePacket(SIDEBAR_TOTAL_HOLDER, objName));
         }
         return packets;
     }

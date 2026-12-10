@@ -1,14 +1,14 @@
 package smp.carpet428.network;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import smp.carpet428.Carpet428;
 import smp.carpet428.bot.BotOpenData;
 
-public record BotOpenPayload(int syncId, BotOpenData data) implements CustomPayload {
-    public static final Id<BotOpenPayload> ID = new Id<>(Carpet428.id("bot_open"));
-    public static final PacketCodec<RegistryByteBuf, BotOpenPayload> CODEC = PacketCodec.of(
+public record BotOpenPayload(int syncId, BotOpenData data) implements CustomPacketPayload {
+    public static final Type<BotOpenPayload> ID = new Type<>(Carpet428.id("bot_open"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, BotOpenPayload> CODEC = StreamCodec.ofMember(
         (value, buf) -> {
             buf.writeVarInt(value.syncId);
             BotOpenData.CODEC.encode(buf, value.data);
@@ -17,7 +17,7 @@ public record BotOpenPayload(int syncId, BotOpenData data) implements CustomPayl
     );
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

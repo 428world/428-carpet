@@ -33,40 +33,39 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.block.Block;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.inventory.Inventory;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.item.tooltip.TooltipType;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.nbt.NbtSizeTracker;
-import net.minecraft.network.packet.s2c.play.PositionFlag;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.registry.tag.ItemTags;
-import net.minecraft.scoreboard.Scoreboard;
-import net.minecraft.scoreboard.ScoreboardCriterion;
-import net.minecraft.scoreboard.ScoreboardDisplaySlot;
-import net.minecraft.scoreboard.ScoreboardEntry;
-import net.minecraft.scoreboard.ScoreboardObjective;
-import net.minecraft.scoreboard.ScoreHolder;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.stat.Stat;
-import net.minecraft.stat.StatType;
-import net.minecraft.stat.Stats;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.WorldSavePath;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stat;
+import net.minecraft.stats.StatType;
+import net.minecraft.stats.Stats;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.Relative;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.scores.DisplaySlot;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.PlayerScoreEntry;
+import net.minecraft.world.scores.ScoreHolder;
+import net.minecraft.world.scores.Scoreboard;
+import net.minecraft.world.scores.criteria.ObjectiveCriteria;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.bot.BotInventoryOpener;
@@ -101,41 +100,40 @@ public final class StatsNetworking {
     }
 
     public static void registerPayloads() {
-        PayloadTypeRegistry.playS2C().register(StatsDataPayload.ID, StatsDataPayload.CODEC);
-        PayloadTypeRegistry.playS2C().register(ScoreboardDetailPayload.ID, ScoreboardDetailPayload.CODEC);
-        PayloadTypeRegistry.playS2C().register(AreaContourPreviewPayload.ID, AreaContourPreviewPayload.CODEC);
-        PayloadTypeRegistry.playS2C().register(PlayerDetailPayload.ID, PlayerDetailPayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(StatsRegistryActionPayload.ID, StatsRegistryActionPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(StatsDataPayload.ID, StatsDataPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(ScoreboardDetailPayload.ID, ScoreboardDetailPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(AreaContourPreviewPayload.ID, AreaContourPreviewPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(PlayerDetailPayload.ID, PlayerDetailPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(StatsRegistryActionPayload.ID, StatsRegistryActionPayload.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(StatsRegistryActionPayload.ID, (payload, context) ->
             context.server().execute(() -> handleAction(context.server(), context.player(), payload))
         );
     }
 
-    public static void sendSnapshot(ServerPlayerEntity player, boolean openScreen) {
+    public static void sendSnapshot(ServerPlayer player, boolean openScreen) {
         sendSnapshot(player, openScreen, "", false);
     }
 
-    private static void sendSnapshot(ServerPlayerEntity player, boolean openScreen, String status, boolean error) {
-        if (!Carpet428Settings.commandStats || !player.hasPermissionLevel(2)) {
+    private static void sendSnapshot(ServerPlayer player, boolean openScreen, String status, boolean error) {
+        if (!Carpet428Settings.commandStats || !player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) {
             return;
         }
         if (!ProtocolHandshake.hasVersion(player, 2)) {
             if (openScreen) {
-                player.sendMessage(
-                    Text.literal("[Stats] Necesitas actualizar Carpet428 a 0.1.0-alpha para abrir la interfaz de /stats (está en el canal de " + ProtocolHandshake.UPDATE_LOCATION + ").")
-                        .formatted(Formatting.YELLOW),
-                    false
+                player.sendSystemMessage(
+                    Component.literal("[Stats] Necesitas actualizar Carpet428 a 0.1.0-alpha para abrir la interfaz de /stats (está en el canal de " + ProtocolHandshake.UPDATE_LOCATION + ").")
+                        .withStyle(ChatFormatting.YELLOW)
                 );
             }
             return;
         }
         if (openScreen) {
-            ACTIVE_VIEWERS.add(player.getUuid());
-            MinecraftServer server = player.getServer();
+            ACTIVE_VIEWERS.add(player.getUUID());
+            MinecraftServer server = player.level().getServer();
             PlayerRegistryStore.refreshSummariesAsync(server, () -> broadcastProgress(server, "Resúmenes de jugadores actualizados.", false));
         }
-        StatsSnapshot snapshot = buildSnapshot(player.getServer());
+        StatsSnapshot snapshot = buildSnapshot(player.level().getServer());
         ServerPlayNetworking.send(player, new StatsDataPayload(GSON.toJson(snapshot), openScreen, status, error));
     }
 
@@ -145,8 +143,8 @@ public final class StatsNetworking {
         }
         String json = GSON.toJson(buildSnapshot(server));
         for (UUID viewerId : List.copyOf(ACTIVE_VIEWERS)) {
-            ServerPlayerEntity viewer = server.getPlayerManager().getPlayer(viewerId);
-            if (viewer == null || viewer.isDisconnected() || !Carpet428Settings.commandStats || !viewer.hasPermissionLevel(2)) {
+            ServerPlayer viewer = server.getPlayerList().getPlayer(viewerId);
+            if (viewer == null || viewer.hasDisconnected() || !Carpet428Settings.commandStats || !viewer.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) {
                 ACTIVE_VIEWERS.remove(viewerId);
                 continue;
             }
@@ -202,23 +200,23 @@ public final class StatsNetworking {
             return List.of();
         }
         Scoreboard sb = server.getScoreboard();
-        ScoreboardObjective sidebarObj = sb.getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR);
-        ScoreboardObjective listObj = sb.getObjectiveForSlot(ScoreboardDisplaySlot.LIST);
-        ScoreboardObjective belowObj = sb.getObjectiveForSlot(ScoreboardDisplaySlot.BELOW_NAME);
+        Objective sidebarObj = sb.getDisplayObjective(DisplaySlot.SIDEBAR);
+        Objective listObj = sb.getDisplayObjective(DisplaySlot.LIST);
+        Objective belowObj = sb.getDisplayObjective(DisplaySlot.BELOW_NAME);
 
         List<ScoreboardObjectiveSnapshot> out = new ArrayList<>();
-        for (ScoreboardObjective obj : sb.getObjectives()) {
+        for (Objective obj : sb.getObjectives()) {
             ScoreboardObjectiveSnapshot snap = new ScoreboardObjectiveSnapshot();
             snap.name = obj.getName();
             snap.displayName = obj.getDisplayName() != null ? obj.getDisplayName().getString() : obj.getName();
-            snap.criterion = obj.getCriterion() != null ? obj.getCriterion().getName() : "dummy";
+            snap.criterion = obj.getCriteria() != null ? obj.getCriteria().getName() : "dummy";
             List<String> slots = new ArrayList<>(3);
             if (obj == sidebarObj) slots.add("SIDEBAR");
             if (obj == listObj) slots.add("LIST");
             if (obj == belowObj) slots.add("BELOW_NAME");
             snap.slots = slots;
             snap.slot = slots.isEmpty() ? "" : slots.get(0);
-            snap.entryCount = sb.getScoreboardEntries(obj).size();
+            snap.entryCount = sb.listPlayerScores(obj).size();
             ObjectiveConfig cfg = ScoreboardConfigStore.getOrDefault(obj.getName());
             if (cfg.tracker != null && !cfg.tracker.isEmpty()) {
                 snap.criterion = cfg.tracker;
@@ -248,13 +246,13 @@ public final class StatsNetworking {
         return out;
     }
 
-    private static void sendObjectiveDetail(ServerPlayerEntity player, MinecraftServer server, String objectiveName) {
-        if (!Carpet428Settings.commandStats || !player.hasPermissionLevel(2) || objectiveName == null || objectiveName.isEmpty()) {
+    private static void sendObjectiveDetail(ServerPlayer player, MinecraftServer server, String objectiveName) {
+        if (!Carpet428Settings.commandStats || !player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER) || objectiveName == null || objectiveName.isEmpty()) {
             return;
         }
         Scoreboard sb = server.getScoreboard();
-        ScoreboardObjective target = null;
-        for (ScoreboardObjective obj : sb.getObjectives()) {
+        Objective target = null;
+        for (Objective obj : sb.getObjectives()) {
             if (obj.getName().equals(objectiveName)) {
                 target = obj;
                 break;
@@ -267,7 +265,7 @@ public final class StatsNetworking {
         Map<String, EnumSet<EntryType>> typesByName = typesByName();
         Map<String, String> uuids = uuidsByName(server);
         List<ScoreboardEntrySnapshot> entries = new ArrayList<>();
-        for (ScoreboardEntry entry : sb.getScoreboardEntries(target)) {
+        for (PlayerScoreEntry entry : sb.listPlayerScores(target)) {
             ScoreboardEntrySnapshot eSnap = new ScoreboardEntrySnapshot();
             eSnap.owner = entry.owner();
             eSnap.score = entry.value();
@@ -304,13 +302,13 @@ public final class StatsNetworking {
         }
     }
 
-    private static void handleAction(MinecraftServer server, ServerPlayerEntity player, StatsRegistryActionPayload payload) {
-        if (!Carpet428Settings.commandStats || !player.hasPermissionLevel(2) || !ProtocolHandshake.hasVersion(player, 2)) {
+    private static void handleAction(MinecraftServer server, ServerPlayer player, StatsRegistryActionPayload payload) {
+        if (!Carpet428Settings.commandStats || !player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER) || !ProtocolHandshake.hasVersion(player, 2)) {
             return;
         }
-        ACTIVE_VIEWERS.add(player.getUuid());
+        ACTIVE_VIEWERS.add(player.getUUID());
         switch (payload.action()) {
-            case "close_screen" -> ACTIVE_VIEWERS.remove(player.getUuid());
+            case "close_screen" -> ACTIVE_VIEWERS.remove(player.getUUID());
             case "rescan" -> {
                 PlayerRegistryStore.scanFull(server);
                 sendSnapshot(player, false, "Escaneo completado.", false);
@@ -321,13 +319,13 @@ public final class StatsNetworking {
             case "refresh_scoreboards" -> sendSnapshot(player, false, "Scoreboards actualizadas.", false);
             case "clear_ae_objectives" -> {
                 Scoreboard sb = server.getScoreboard();
-                List<ScoreboardObjective> toRemove = new ArrayList<>();
-                for (ScoreboardObjective obj : sb.getObjectives()) {
+                List<Objective> toRemove = new ArrayList<>();
+                for (Objective obj : sb.getObjectives()) {
                     if (obj.getName().toLowerCase(Locale.ROOT).startsWith("ae-")) {
                         toRemove.add(obj);
                     }
                 }
-                for (ScoreboardObjective obj : toRemove) {
+                for (Objective obj : toRemove) {
                     sb.removeObjective(obj);
                     ScoreboardConfigStore.remove(obj.getName());
                 }
@@ -341,8 +339,8 @@ public final class StatsNetworking {
             case "delete_objective" -> {
                 String objName = payload.value();
                 Scoreboard sb = server.getScoreboard();
-                ScoreboardObjective target = null;
-                for (ScoreboardObjective obj : sb.getObjectives()) {
+                Objective target = null;
+                for (Objective obj : sb.getObjectives()) {
                     if (obj.getName().equals(objName)) {
                         target = obj;
                         break;
@@ -380,7 +378,7 @@ public final class StatsNetworking {
                     syncPlayerAcrossAeObjectives(server, payload.uuid(), nextType);
                     ScoreboardConfigStore.resyncSidebarObjective(
                         server,
-                        server.getScoreboard().getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR)
+                        server.getScoreboard().getDisplayObjective(DisplaySlot.SIDEBAR)
                     );
                     sendSnapshot(player, false, "Tipo actualizado a " + nextType.name() + ".", false);
                 } else {
@@ -432,7 +430,7 @@ public final class StatsNetworking {
                     case OK -> {
                         ScoreboardConfigStore.resyncSidebarObjective(
                             server,
-                            server.getScoreboard().getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR)
+                            server.getScoreboard().getDisplayObjective(DisplaySlot.SIDEBAR)
                         );
                         sendSnapshot(player, false, "Registro y archivos eliminados: " + payload.uuid(), false);
                     }
@@ -444,7 +442,7 @@ public final class StatsNetworking {
         }
     }
 
-    private static void startMojangLookup(MinecraftServer server, ServerPlayerEntity requester, String uuidStr) {
+    private static void startMojangLookup(MinecraftServer server, ServerPlayer requester, String uuidStr) {
         int version = parseUuidVersion(uuidStr);
         if (version != 4) {
             sendSnapshot(requester, false, "Solo se pueden consultar UUIDs online (v4).", true);
@@ -465,7 +463,7 @@ public final class StatsNetworking {
         HTTP_CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofString())
             .whenComplete((response, throwable) -> server.execute(() -> {
                 IN_FLIGHT_LOOKUPS.remove(uuidStr);
-                if (!requester.isDisconnected()) {
+                if (!requester.hasDisconnected()) {
                     if (throwable != null) {
                         sendSnapshot(requester, false, "Error consultando Mojang: " + throwable.getMessage(), true);
                         return;
@@ -559,7 +557,7 @@ public final class StatsNetworking {
             }));
     }
 
-    private static void startBatchLookup(MinecraftServer server, ServerPlayerEntity requester) {
+    private static void startBatchLookup(MinecraftServer server, ServerPlayer requester) {
         if (batchRunning) {
             sendSnapshot(requester, false, "Ya hay una consulta masiva en curso.", false);
             return;
@@ -583,7 +581,7 @@ public final class StatsNetworking {
         broadcastProgress(server, "Consultando Mojang en cola (" + batchTotal + " UUIDs)…", false);
     }
 
-    private static void cancelBatchLookup(MinecraftServer server, ServerPlayerEntity requester) {
+    private static void cancelBatchLookup(MinecraftServer server, ServerPlayer requester) {
         if (!batchRunning) {
             return;
         }
@@ -593,7 +591,7 @@ public final class StatsNetworking {
         broadcastProgress(server, "Consulta masiva cancelada (" + batchDone + "/" + batchTotal + ", " + batchResolved + " resueltos).", false);
     }
 
-    private static void handleCreateObjective(MinecraftServer server, ServerPlayerEntity player, String json) {
+    private static void handleCreateObjective(MinecraftServer server, ServerPlayer player, String json) {
         CreateObjectiveRequest req;
         try {
             req = GSON.fromJson(json, CreateObjectiveRequest.class);
@@ -615,7 +613,7 @@ public final class StatsNetworking {
             return;
         }
         Scoreboard sb = server.getScoreboard();
-        for (ScoreboardObjective existing : sb.getObjectives()) {
+        for (Objective existing : sb.getObjectives()) {
             if (existing.getName().equalsIgnoreCase(objName)) {
                 sendSnapshot(player, false, "Ya existe una scoreboard con ID: " + objName, true);
                 return;
@@ -624,9 +622,9 @@ public final class StatsNetworking {
         String criterionRaw = (req.criterion == null || req.criterion.isBlank()) ? "dummy" : req.criterion.trim();
         boolean isCustomTracker = ScoreboardConfigStore.TRACKER_DIG_ALL.equals(criterionRaw)
             || ScoreboardConfigStore.TRACKER_PLACED_BLOCKS.equals(criterionRaw);
-        ScoreboardCriterion parsedCriterion = isCustomTracker
-            ? ScoreboardCriterion.DUMMY
-            : ScoreboardCriterion.getOrCreateStatCriterion(criterionRaw).orElse(null);
+        ObjectiveCriteria parsedCriterion = isCustomTracker
+            ? ObjectiveCriteria.DUMMY
+            : ObjectiveCriteria.byName(criterionRaw).orElse(null);
         if (parsedCriterion == null) {
             sendSnapshot(player, false, "Criterio inválido: " + criterionRaw, true);
             return;
@@ -639,7 +637,7 @@ public final class StatsNetworking {
         }
 
         boolean needsTracker = isCustomTracker || (area.isActive() && parsedCriterion instanceof Stat<?>);
-        ScoreboardCriterion effectiveCriterion = needsTracker ? ScoreboardCriterion.DUMMY : parsedCriterion;
+        ObjectiveCriteria effectiveCriterion = needsTracker ? ObjectiveCriteria.DUMMY : parsedCriterion;
 
         String alias = ScoreboardConfigStore.normalizeAlias(req.chatAlias);
         String conflict = ScoreboardConfigStore.findAliasConflict(objName, alias);
@@ -648,7 +646,7 @@ public final class StatsNetworking {
             return;
         }
         String disp = (req.displayName == null || req.displayName.isBlank()) ? objName : req.displayName.trim();
-        ScoreboardObjective created = sb.addObjective(
+        Objective created = sb.addObjective(
             objName,
             effectiveCriterion,
             MotdMarkup.parse(disp),
@@ -687,23 +685,23 @@ public final class StatsNetworking {
     private static int populateTrackerFromStats(
         MinecraftServer server,
         Scoreboard sb,
-        ScoreboardObjective objective,
+        Objective objective,
         String trackerId
     ) {
         boolean digAll = ScoreboardConfigStore.TRACKER_DIG_ALL.equals(trackerId);
         List<Item> trackedItems = new ArrayList<>();
-        for (Item item : Registries.ITEM) {
+        for (Item item : BuiltInRegistries.ITEM) {
             if (digAll) {
-                var stack = item.getDefaultStack();
-                if (stack.isIn(ItemTags.PICKAXES) || stack.isIn(ItemTags.SHOVELS)
-                    || stack.isIn(ItemTags.AXES) || stack.isIn(ItemTags.HOES) || item == Items.SHEARS) {
+                var stack = item.getDefaultInstance();
+                if (stack.is(ItemTags.PICKAXES) || stack.is(ItemTags.SHOVELS)
+                    || stack.is(ItemTags.AXES) || stack.is(ItemTags.HOES) || item == Items.SHEARS) {
                     trackedItems.add(item);
                 }
             } else if (item instanceof BlockItem) {
                 trackedItems.add(item);
             }
         }
-        Path statsDir = server.getSavePath(WorldSavePath.STATS);
+        Path statsDir = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
         int count = 0;
 
         for (Entry entry : PlayerRegistryStore.getEntriesSnapshot().values()) {
@@ -718,11 +716,11 @@ public final class StatsNetworking {
             }
 
             long total = 0L;
-            ServerPlayerEntity online = server.getPlayerManager().getPlayer(uuid);
+            ServerPlayer online = server.getPlayerList().getPlayer(uuid);
             if (online != null) {
-                var handler = online.getStatHandler();
+                var handler = online.getStats();
                 for (Item item : trackedItems) {
-                    total += handler.getStat(Stats.USED.getOrCreateStat(item));
+                    total += handler.getValue(Stats.ITEM_USED.get(item));
                 }
             } else {
                 total = readOfflineUsedSum(statsDir.resolve(entry.uuid + ".json"), trackedItems);
@@ -730,7 +728,7 @@ public final class StatsNetworking {
 
             if (total > 0) {
                 int clamped = (int) Math.min(Integer.MAX_VALUE, total);
-                sb.getOrCreateScore(safeScoreHolder(entry.name), objective).setScore(clamped);
+                sb.getOrCreatePlayerScore(safeScoreHolder(entry.name), objective).set(clamped);
                 count++;
             }
         }
@@ -753,7 +751,7 @@ public final class StatsNetworking {
             JsonObject usedObj = statsObj.getAsJsonObject("minecraft:used");
             long sum = 0L;
             for (Item item : trackedItems) {
-                Identifier id = Registries.ITEM.getId(item);
+                Identifier id = BuiltInRegistries.ITEM.getKey(item);
                 if (usedObj.has(id.toString())) {
                     sum += usedObj.get(id.toString()).getAsLong();
                 }
@@ -767,7 +765,7 @@ public final class StatsNetworking {
     public static int populateObjectiveFromStats(
         MinecraftServer server,
         Scoreboard sb,
-        ScoreboardObjective objective,
+        Objective objective,
         Stat<?> stat,
         String criterionRaw,
         boolean humansOnly
@@ -775,7 +773,7 @@ public final class StatsNetworking {
         String[] parts = parseStatCriterionKeys(criterionRaw);
         String catKey = parts != null ? parts[0] : null;
         String targetKey = parts != null ? parts[1] : null;
-        Path statsDir = server.getSavePath(WorldSavePath.STATS);
+        Path statsDir = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
         int count = 0;
 
         for (Entry entry : PlayerRegistryStore.getEntriesSnapshot().values()) {
@@ -793,15 +791,15 @@ public final class StatsNetworking {
             }
 
             int val = 0;
-            ServerPlayerEntity online = server.getPlayerManager().getPlayer(uuid);
+            ServerPlayer online = server.getPlayerList().getPlayer(uuid);
             if (online != null) {
-                val = online.getStatHandler().getStat(stat);
+                val = online.getStats().getValue(stat);
             } else if (catKey != null && targetKey != null) {
                 val = readOfflineStatValue(statsDir.resolve(entry.uuid + ".json"), catKey, targetKey);
             }
 
             if (val > 0) {
-                sb.getOrCreateScore(safeScoreHolder(entry.name), objective).setScore(val);
+                sb.getOrCreatePlayerScore(safeScoreHolder(entry.name), objective).set(val);
                 count++;
             }
         }
@@ -812,18 +810,18 @@ public final class StatsNetworking {
     public static ScoreHolder safeScoreHolder(String name) {
         return new ScoreHolder() {
             @Override
-            public String getNameForScoreboard() {
+            public String getScoreboardName() {
                 return name;
             }
 
             @Override
-            public Text getDisplayName() {
-                return Text.literal(name);
+            public Component getDisplayName() {
+                return Component.literal(name);
             }
         };
     }
 
-    public static void syncAeObjective(MinecraftServer server, Scoreboard sb, ScoreboardObjective target, String criterionRaw) {
+    public static void syncAeObjective(MinecraftServer server, Scoreboard sb, Objective target, String criterionRaw) {
         if (server == null || sb == null || target == null) {
             return;
         }
@@ -834,18 +832,18 @@ public final class StatsNetworking {
             }
         }
         List<String> staleOwners = new ArrayList<>();
-        for (ScoreboardEntry e : sb.getScoreboardEntries(target)) {
+        for (PlayerScoreEntry e : sb.listPlayerScores(target)) {
             if (!humanNames.contains(e.owner())) {
                 staleOwners.add(e.owner());
             }
         }
         for (String owner : staleOwners) {
-            sb.removeScore(safeScoreHolder(owner), target);
+            sb.resetSinglePlayerScore(safeScoreHolder(owner), target);
         }
-        if (target.getCriterion() instanceof Stat<?> stat) {
+        if (target.getCriteria() instanceof Stat<?> stat) {
             String crit = (criterionRaw != null && !criterionRaw.isBlank())
                 ? criterionRaw
-                : target.getCriterion().getName();
+                : target.getCriteria().getName();
             populateObjectiveFromStats(server, sb, target, stat, crit, true);
         }
     }
@@ -865,23 +863,23 @@ public final class StatsNetworking {
             return;
         }
         Scoreboard sb = server.getScoreboard();
-        ServerPlayerEntity online = server.getPlayerManager().getPlayer(uuid);
-        Path statsDir = server.getSavePath(WorldSavePath.STATS);
+        ServerPlayer online = server.getPlayerList().getPlayer(uuid);
+        Path statsDir = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
         ScoreHolder holder = safeScoreHolder(entry.name);
 
-        for (ScoreboardObjective obj : sb.getObjectives()) {
+        for (Objective obj : sb.getObjectives()) {
             if (!obj.getName().toLowerCase(Locale.ROOT).startsWith("ae-")) {
                 continue;
             }
             if (nextType != EntryType.HUMAN) {
-                sb.removeScore(holder, obj);
+                sb.resetSinglePlayerScore(holder, obj);
                 continue;
             }
-            if (obj.getCriterion() instanceof Stat<?> stat) {
-                String criterionRaw = obj.getCriterion().getName();
+            if (obj.getCriteria() instanceof Stat<?> stat) {
+                String criterionRaw = obj.getCriteria().getName();
                 int val = 0;
                 if (online != null) {
-                    val = online.getStatHandler().getStat(stat);
+                    val = online.getStats().getValue(stat);
                 } else if (criterionRaw != null) {
                     String[] parts = parseStatCriterionKeys(criterionRaw);
                     if (parts != null) {
@@ -889,7 +887,7 @@ public final class StatsNetworking {
                     }
                 }
                 if (val > 0) {
-                    sb.getOrCreateScore(holder, obj).setScore(val);
+                    sb.getOrCreatePlayerScore(holder, obj).set(val);
                 }
             }
         }
@@ -928,7 +926,7 @@ public final class StatsNetworking {
         }
     }
 
-    private static void handleEditObjective(MinecraftServer server, ServerPlayerEntity player, String json) {
+    private static void handleEditObjective(MinecraftServer server, ServerPlayer player, String json) {
         EditObjectiveRequest req;
         try {
             req = GSON.fromJson(json, EditObjectiveRequest.class);
@@ -946,8 +944,8 @@ public final class StatsNetworking {
             return;
         }
         Scoreboard sb = server.getScoreboard();
-        ScoreboardObjective target = null;
-        for (ScoreboardObjective obj : sb.getObjectives()) {
+        Objective target = null;
+        for (Objective obj : sb.getObjectives()) {
             if (obj.getName().equals(lookupName)) {
                 target = obj;
                 break;
@@ -968,7 +966,7 @@ public final class StatsNetworking {
             return;
         }
         if (!nextName.equals(target.getName())) {
-            for (ScoreboardObjective existing : sb.getObjectives()) {
+            for (Objective existing : sb.getObjectives()) {
                 if (existing != target && existing.getName().equalsIgnoreCase(nextName)) {
                     sendSnapshot(player, false, "Ya existe una scoreboard con ID: " + nextName, true);
                     return;
@@ -979,13 +977,13 @@ public final class StatsNetworking {
         ObjectiveConfig prev = ScoreboardConfigStore.getOrDefault(target.getName());
         String currentEffectiveCriterion = (prev.tracker != null && !prev.tracker.isEmpty())
             ? prev.tracker
-            : (target.getCriterion() != null ? target.getCriterion().getName() : "dummy");
+            : (target.getCriteria() != null ? target.getCriteria().getName() : "dummy");
         String nextCriterionRaw = (req.criterion == null || req.criterion.isBlank()) ? "dummy" : req.criterion.trim();
         boolean isCustomTracker = ScoreboardConfigStore.TRACKER_DIG_ALL.equals(nextCriterionRaw)
             || ScoreboardConfigStore.TRACKER_PLACED_BLOCKS.equals(nextCriterionRaw);
-        ScoreboardCriterion parsedCriterion = isCustomTracker
-            ? ScoreboardCriterion.DUMMY
-            : ScoreboardCriterion.getOrCreateStatCriterion(nextCriterionRaw).orElse(null);
+        ObjectiveCriteria parsedCriterion = isCustomTracker
+            ? ObjectiveCriteria.DUMMY
+            : ObjectiveCriteria.byName(nextCriterionRaw).orElse(null);
         if (parsedCriterion == null) {
             sendSnapshot(player, false, "Criterio inválido: " + nextCriterionRaw, true);
             return;
@@ -998,7 +996,7 @@ public final class StatsNetworking {
         }
 
         boolean needsTracker = isCustomTracker || (area.isActive() && parsedCriterion instanceof Stat<?>);
-        ScoreboardCriterion effectiveCriterion = needsTracker ? ScoreboardCriterion.DUMMY : parsedCriterion;
+        ObjectiveCriteria effectiveCriterion = needsTracker ? ObjectiveCriteria.DUMMY : parsedCriterion;
 
         String alias = ScoreboardConfigStore.normalizeAlias(req.chatAlias);
         String conflict = ScoreboardConfigStore.findAliasConflict(target.getName(), alias);
@@ -1008,18 +1006,18 @@ public final class StatsNetworking {
         }
 
         String disp = (req.displayName == null || req.displayName.isBlank()) ? nextName : req.displayName.trim();
-        String currentVanillaCriterion = target.getCriterion() != null ? target.getCriterion().getName() : "dummy";
+        String currentVanillaCriterion = target.getCriteria() != null ? target.getCriteria().getName() : "dummy";
         String targetVanillaCriterion = effectiveCriterion.getName();
         boolean needsRecreate = !nextName.equals(target.getName())
             || !nextCriterionRaw.equals(currentEffectiveCriterion)
             || !targetVanillaCriterion.equals(currentVanillaCriterion);
 
-        ScoreboardObjective finalObj = target;
+        Objective finalObj = target;
         if (needsRecreate) {
-            List<ScoreboardEntry> oldEntries = List.copyOf(sb.getScoreboardEntries(target));
-            for (ScoreboardDisplaySlot slot : ScoreboardDisplaySlot.values()) {
-                if (sb.getObjectiveForSlot(slot) == target) {
-                    sb.setObjectiveSlot(slot, null);
+            List<PlayerScoreEntry> oldEntries = List.copyOf(sb.listPlayerScores(target));
+            for (DisplaySlot slot : DisplaySlot.values()) {
+                if (sb.getDisplayObjective(slot) == target) {
+                    sb.setDisplayObjective(slot, null);
                 }
             }
             sb.removeObjective(target);
@@ -1033,8 +1031,8 @@ public final class StatsNetworking {
                 false,
                 null
             );
-            for (ScoreboardEntry entry : oldEntries) {
-                sb.getOrCreateScore(safeScoreHolder(entry.owner()), finalObj).setScore(entry.value());
+            for (PlayerScoreEntry entry : oldEntries) {
+                sb.getOrCreatePlayerScore(safeScoreHolder(entry.owner()), finalObj).set(entry.value());
             }
         } else {
             finalObj.setDisplayName(MotdMarkup.parse(disp));
@@ -1057,7 +1055,7 @@ public final class StatsNetworking {
         sendSnapshot(player, false, "Scoreboard '" + nextName + "' actualizada.", false);
     }
 
-    private static void handleScanAreaContour(ServerPlayerEntity player, String json) {
+    private static void handleScanAreaContour(ServerPlayer player, String json) {
         ScanContourRequest req;
         try {
             req = GSON.fromJson(json, ScanContourRequest.class);
@@ -1069,13 +1067,13 @@ public final class StatsNetworking {
             ServerPlayNetworking.send(player, new AreaContourPreviewPayload(false, "Coordenadas inválidas.", "", 0, 0, "", ""));
             return;
         }
-        AreaScanner.ScanResult res = AreaScanner.scanCustomContour(player.getWorld(), new BlockPos(req.x, req.y, req.z));
+        AreaScanner.ScanResult res = AreaScanner.scanCustomContour(player.level(), new BlockPos(req.x, req.y, req.z));
         if (!res.ok()) {
             ServerPlayNetworking.send(player, new AreaContourPreviewPayload(false, res.error(), "", 0, 0, "", ""));
             return;
         }
         AreaRegion region = res.region();
-        PENDING_AREA_SCANS.put(player.getUuid(), region);
+        PENDING_AREA_SCANS.put(player.getUUID(), region);
         ServerPlayNetworking.send(player, new AreaContourPreviewPayload(
             true,
             "Contorno escaneado: " + region.columnCount + " columnas (" + region.blockId + ")",
@@ -1088,7 +1086,7 @@ public final class StatsNetworking {
     }
 
     private static AreaRegion resolveAreaFromRequest(
-        ServerPlayerEntity player,
+        ServerPlayer player,
         String areaMode,
         String dimension,
         int x1,
@@ -1098,11 +1096,11 @@ public final class StatsNetworking {
         AreaRegion existingArea
     ) {
         if (areaMode == null || "NONE".equalsIgnoreCase(areaMode)) {
-            PENDING_AREA_SCANS.remove(player.getUuid());
+            PENDING_AREA_SCANS.remove(player.getUUID());
             return new AreaRegion();
         }
         if ("RECTANGLE".equalsIgnoreCase(areaMode)) {
-            PENDING_AREA_SCANS.remove(player.getUuid());
+            PENDING_AREA_SCANS.remove(player.getUUID());
             AreaRegion r = new AreaRegion();
             r.mode = AreaRegion.Mode.RECTANGLE;
             r.dimension = (dimension != null && !dimension.isBlank()) ? dimension : "minecraft:overworld";
@@ -1113,7 +1111,7 @@ public final class StatsNetworking {
             return r;
         }
         if ("CUSTOM".equalsIgnoreCase(areaMode)) {
-            AreaRegion scanned = PENDING_AREA_SCANS.remove(player.getUuid());
+            AreaRegion scanned = PENDING_AREA_SCANS.remove(player.getUUID());
             if (scanned != null) {
                 return scanned;
             }
@@ -1135,28 +1133,28 @@ public final class StatsNetworking {
         return List.of();
     }
 
-    private static void applyObjectiveSlots(Scoreboard sb, ScoreboardObjective target, List<String> slotNames) {
-        EnumSet<ScoreboardDisplaySlot> desired = EnumSet.noneOf(ScoreboardDisplaySlot.class);
+    private static void applyObjectiveSlots(Scoreboard sb, Objective target, List<String> slotNames) {
+        EnumSet<DisplaySlot> desired = EnumSet.noneOf(DisplaySlot.class);
         if (slotNames != null) {
             for (String name : slotNames) {
                 if (name == null) continue;
                 switch (name) {
-                    case "SIDEBAR" -> desired.add(ScoreboardDisplaySlot.SIDEBAR);
-                    case "LIST" -> desired.add(ScoreboardDisplaySlot.LIST);
-                    case "BELOW_NAME" -> desired.add(ScoreboardDisplaySlot.BELOW_NAME);
+                    case "SIDEBAR" -> desired.add(DisplaySlot.SIDEBAR);
+                    case "LIST" -> desired.add(DisplaySlot.LIST);
+                    case "BELOW_NAME" -> desired.add(DisplaySlot.BELOW_NAME);
                     default -> {}
                 }
             }
         }
-        for (ScoreboardDisplaySlot slot : new ScoreboardDisplaySlot[]{
-            ScoreboardDisplaySlot.SIDEBAR,
-            ScoreboardDisplaySlot.LIST,
-            ScoreboardDisplaySlot.BELOW_NAME
+        for (DisplaySlot slot : new DisplaySlot[]{
+            DisplaySlot.SIDEBAR,
+            DisplaySlot.LIST,
+            DisplaySlot.BELOW_NAME
         }) {
             if (desired.contains(slot)) {
-                sb.setObjectiveSlot(slot, target);
-            } else if (sb.getObjectiveForSlot(slot) == target) {
-                sb.setObjectiveSlot(slot, null);
+                sb.setDisplayObjective(slot, target);
+            } else if (sb.getDisplayObjective(slot) == target) {
+                sb.setDisplayObjective(slot, null);
             }
         }
     }
@@ -1256,7 +1254,7 @@ public final class StatsNetworking {
         public String areaBlockId = "";
     }
 
-    private static void handleSetScore(MinecraftServer server, ServerPlayerEntity player, String json) {
+    private static void handleSetScore(MinecraftServer server, ServerPlayer player, String json) {
         SetScoreRequest req;
         try {
             req = GSON.fromJson(json, SetScoreRequest.class);
@@ -1269,8 +1267,8 @@ public final class StatsNetworking {
             return;
         }
         Scoreboard sb = server.getScoreboard();
-        ScoreboardObjective target = null;
-        for (ScoreboardObjective obj : sb.getObjectives()) {
+        Objective target = null;
+        for (Objective obj : sb.getObjectives()) {
             if (obj.getName().equals(req.objective.trim())) {
                 target = obj;
                 break;
@@ -1280,12 +1278,12 @@ public final class StatsNetworking {
             sendSnapshot(player, false, "Scoreboard no encontrada: " + req.objective, true);
             return;
         }
-        sb.getOrCreateScore(safeScoreHolder(req.owner), target).setScore(req.score);
+        sb.getOrCreatePlayerScore(safeScoreHolder(req.owner), target).set(req.score);
         sendObjectiveDetail(player, server, target.getName());
         sendSnapshot(player, false, "Score de " + req.owner + " actualizado a " + String.format(Locale.US, "%,d", req.score) + ".", false);
     }
 
-    private static void handleDeleteScoreEntry(MinecraftServer server, ServerPlayerEntity player, String json) {
+    private static void handleDeleteScoreEntry(MinecraftServer server, ServerPlayer player, String json) {
         DeleteScoreEntryRequest req;
         try {
             req = GSON.fromJson(json, DeleteScoreEntryRequest.class);
@@ -1298,8 +1296,8 @@ public final class StatsNetworking {
             return;
         }
         Scoreboard sb = server.getScoreboard();
-        ScoreboardObjective target = null;
-        for (ScoreboardObjective obj : sb.getObjectives()) {
+        Objective target = null;
+        for (Objective obj : sb.getObjectives()) {
             if (obj.getName().equals(req.objective.trim())) {
                 target = obj;
                 break;
@@ -1309,7 +1307,7 @@ public final class StatsNetworking {
             sendSnapshot(player, false, "Scoreboard no encontrada: " + req.objective, true);
             return;
         }
-        sb.removeScore(safeScoreHolder(req.owner), target);
+        sb.resetSinglePlayerScore(safeScoreHolder(req.owner), target);
         sendObjectiveDetail(player, server, target.getName());
         sendSnapshot(player, false, "Registro eliminado de " + target.getName() + ": " + req.owner, false);
     }
@@ -1338,8 +1336,8 @@ public final class StatsNetworking {
             String key = entry.name.toLowerCase(Locale.ROOT);
             if (!out.containsKey(key) || entry.type == EntryType.HUMAN) out.put(key, entry.uuid);
         }
-        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
-            out.put(p.getGameProfile().getName().toLowerCase(Locale.ROOT), p.getUuidAsString());
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            out.put(p.getGameProfile().name().toLowerCase(Locale.ROOT), p.getStringUUID());
         }
         return out;
     }
@@ -1356,14 +1354,14 @@ public final class StatsNetworking {
     }
 
     /** Todos los jugadores con alguna puntuación; score = en cuántos objetivos aparecen. */
-    private static void sendScorePlayers(ServerPlayerEntity player, MinecraftServer server) {
-        if (!Carpet428Settings.commandStats || !player.hasPermissionLevel(2)) return;
+    private static void sendScorePlayers(ServerPlayer player, MinecraftServer server) {
+        if (!Carpet428Settings.commandStats || !player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
         Scoreboard sb = server.getScoreboard();
         Map<String, EnumSet<EntryType>> types = typesByName();
         Map<String, String> uuids = uuidsByName(server);
         Map<String, ScoreboardEntrySnapshot> byName = new HashMap<>();
-        for (ScoreboardObjective obj : sb.getObjectives()) {
-            for (ScoreboardEntry e : sb.getScoreboardEntries(obj)) {
+        for (Objective obj : sb.getObjectives()) {
+            for (PlayerScoreEntry e : sb.listPlayerScores(obj)) {
                 String owner = e.owner();
                 if (owner == null || !PLAYER_NAME.matcher(owner).matches()) continue;
                 ScoreboardEntrySnapshot snap = byName.computeIfAbsent(owner.toLowerCase(Locale.ROOT), k -> {
@@ -1388,13 +1386,13 @@ public final class StatsNetworking {
                 return n;
             });
         }
-        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
-            String pname = p.getGameProfile().getName();
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+            String pname = p.getGameProfile().name();
             byName.computeIfAbsent(pname.toLowerCase(Locale.ROOT), k -> {
                 ScoreboardEntrySnapshot n = new ScoreboardEntrySnapshot();
                 n.owner = pname;
                 n.badge = resolveOwnerBadge(types, pname);
-                n.uuid = p.getUuidAsString();
+                n.uuid = p.getStringUUID();
                 return n;
             });
         }
@@ -1404,14 +1402,14 @@ public final class StatsNetworking {
     }
 
     /** Puntuaciones de un jugador en cada objetivo, con su puesto. owner = nombre del objetivo. */
-    private static void sendPlayerScores(ServerPlayerEntity player, MinecraftServer server, String name) {
-        if (!Carpet428Settings.commandStats || !player.hasPermissionLevel(2) || name == null || name.isBlank()) return;
+    private static void sendPlayerScores(ServerPlayer player, MinecraftServer server, String name) {
+        if (!Carpet428Settings.commandStats || !player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER) || name == null || name.isBlank()) return;
         Scoreboard sb = server.getScoreboard();
         List<ScoreboardEntrySnapshot> out = new ArrayList<>();
-        for (ScoreboardObjective obj : sb.getObjectives()) {
+        for (Objective obj : sb.getObjectives()) {
             Integer mine = null;
             List<Integer> values = new ArrayList<>();
-            for (ScoreboardEntry e : sb.getScoreboardEntries(obj)) {
+            for (PlayerScoreEntry e : sb.listPlayerScores(obj)) {
                 if (e.owner() != null && e.owner().startsWith("#")) continue;
                 values.add(e.value());
                 if (mine == null && name.equalsIgnoreCase(e.owner())) mine = e.value();
@@ -1437,19 +1435,19 @@ public final class StatsNetworking {
     }
 
     private static void populateEntrySummary(MinecraftServer server, Entry entry, RegistryEntrySnapshot item) {
-        ServerPlayerEntity online = null;
+        ServerPlayer online = null;
         if (server != null && entry.uuid != null) {
             try {
-                online = server.getPlayerManager().getPlayer(UUID.fromString(entry.uuid));
+                online = server.getPlayerList().getPlayer(UUID.fromString(entry.uuid));
             } catch (IllegalArgumentException ignored) {
             }
         }
         if (online != null) {
             item.invSlots = countNonEmpty(online.getInventory());
             item.enderSlots = countNonEmpty(online.getEnderChestInventory());
-            item.playTimeTicks = Math.max(0L, online.getStatHandler().getStat(Stats.CUSTOM.getOrCreateStat(Stats.PLAY_TIME)));
-            item.mined = sumPlayerStat(online, Stats.MINED, Registries.BLOCK);
-            item.crafted = sumPlayerStat(online, Stats.CRAFTED, Registries.ITEM);
+            item.playTimeTicks = Math.max(0L, online.getStats().getValue(Stats.CUSTOM.get(Stats.PLAY_TIME)));
+            item.mined = sumPlayerStat(online, Stats.BLOCK_MINED, BuiltInRegistries.BLOCK);
+            item.crafted = sumPlayerStat(online, Stats.ITEM_CRAFTED, BuiltInRegistries.ITEM);
             return;
         }
         if (entry.summary != null) {
@@ -1461,21 +1459,21 @@ public final class StatsNetworking {
         }
     }
 
-    private static int countNonEmpty(Inventory inv) {
+    private static int countNonEmpty(Container inv) {
         if (inv == null) return -1;
         int count = 0;
-        for (int i = 0; i < inv.size(); i++) {
-            if (!inv.getStack(i).isEmpty()) {
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            if (!inv.getItem(i).isEmpty()) {
                 count++;
             }
         }
         return count;
     }
 
-    private static <T> long sumPlayerStat(ServerPlayerEntity player, StatType<T> statType, Iterable<T> registry) {
+    private static <T> long sumPlayerStat(ServerPlayer player, StatType<T> statType, Iterable<T> registry) {
         long total = 0L;
         for (T key : registry) {
-            int val = player.getStatHandler().getStat(statType.getOrCreateStat(key));
+            int val = player.getStats().getValue(statType.get(key));
             if (val > 0) {
                 total += val;
             }
@@ -1546,11 +1544,11 @@ public final class StatsNetworking {
     private record LastPositionData(String dimension, double x, double y, double z, float yaw, float pitch) {}
 
     private static LastPositionData readOfflineLastPosition(MinecraftServer server, String uuidStr) {
-        Path datPath = server.getSavePath(WorldSavePath.PLAYERDATA).resolve(uuidStr + ".dat");
+        Path datPath = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(uuidStr + ".dat");
         if (!Files.isRegularFile(datPath)) return null;
         try {
-            NbtCompound root = NbtIo.readCompressed(datPath, NbtSizeTracker.ofUnlimitedBytes());
-            NbtList posList = root.getList("Pos").orElse(null);
+            CompoundTag root = NbtIo.readCompressed(datPath, NbtAccounter.unlimitedHeap());
+            ListTag posList = root.getList("Pos").orElse(null);
             if (posList == null || posList.size() < 3) return null;
             double x = posList.getDouble(0).orElse(0.0);
             double y = posList.getDouble(1).orElse(0.0);
@@ -1558,7 +1556,7 @@ public final class StatsNetworking {
             String dim = root.getString("Dimension").orElse("minecraft:overworld");
             float yaw = 0f;
             float pitch = 0f;
-            NbtList rotList = root.getList("Rotation").orElse(null);
+            ListTag rotList = root.getList("Rotation").orElse(null);
             if (rotList != null && rotList.size() >= 2) {
                 yaw = rotList.getFloat(0).orElse(0f);
                 pitch = rotList.getFloat(1).orElse(0f);
@@ -1569,7 +1567,7 @@ public final class StatsNetworking {
         }
     }
 
-    private static void teleportToLastPosition(MinecraftServer server, ServerPlayerEntity viewer, String uuidStr) {
+    private static void teleportToLastPosition(MinecraftServer server, ServerPlayer viewer, String uuidStr) {
         if (!viewer.isCreative()) {
             sendSnapshot(viewer, false, "Solo puedes teletransportarte en modo creativo.", true);
             return;
@@ -1584,8 +1582,8 @@ public final class StatsNetworking {
         Entry entry = PlayerRegistryStore.getEntriesSnapshot().get(uuidStr);
         String label = (entry != null && entry.name != null && !entry.name.isBlank()) ? entry.name : uuidStr;
 
-        ServerPlayerEntity online = server.getPlayerManager().getPlayer(uuid);
-        ServerWorld targetWorld;
+        ServerPlayer online = server.getPlayerList().getPlayer(uuid);
+        ServerLevel targetWorld;
         double x;
         double y;
         double z;
@@ -1594,13 +1592,13 @@ public final class StatsNetworking {
         String dimLabel;
 
         if (online != null) {
-            targetWorld = online.getWorld();
+            targetWorld = online.level();
             x = online.getX();
             y = online.getY();
             z = online.getZ();
-            yaw = online.getYaw();
-            pitch = online.getPitch();
-            dimLabel = targetWorld.getRegistryKey().getValue().toString();
+            yaw = online.getYRot();
+            pitch = online.getXRot();
+            dimLabel = targetWorld.dimension().identifier().toString();
             label = online.getName().getString();
         } else {
             LastPositionData pos = readOfflineLastPosition(server, uuidStr);
@@ -1609,7 +1607,7 @@ public final class StatsNetworking {
                 return;
             }
             Identifier dimId = Identifier.tryParse(pos.dimension());
-            targetWorld = dimId != null ? server.getWorld(RegistryKey.of(RegistryKeys.WORLD, dimId)) : null;
+            targetWorld = dimId != null ? server.getLevel(ResourceKey.create(Registries.DIMENSION, dimId)) : null;
             if (targetWorld == null) {
                 sendSnapshot(viewer, false, "Dimensión no disponible: " + pos.dimension(), true);
                 return;
@@ -1622,11 +1620,10 @@ public final class StatsNetworking {
             dimLabel = pos.dimension();
         }
 
-        viewer.teleport(targetWorld, x, y, z, Set.<PositionFlag>of(), yaw, pitch, true);
-        viewer.sendMessage(
-            Text.literal(String.format(Locale.ROOT, "[Stats] TP a última posición de %s (%s: %.1f, %.1f, %.1f).", label, dimLabel, x, y, z))
-                .formatted(Formatting.GREEN),
-            false
+        viewer.teleportTo(targetWorld, x, y, z, Set.<Relative>of(), yaw, pitch, true);
+        viewer.sendSystemMessage(
+            Component.literal(String.format(Locale.ROOT, "[Stats] TP a última posición de %s (%s: %.1f, %.1f, %.1f).", label, dimLabel, x, y, z))
+                .withStyle(ChatFormatting.GREEN)
         );
     }
 
@@ -1670,7 +1667,7 @@ public final class StatsNetworking {
         String advChoice = "KEEP_A";
     }
 
-    private static void handleCheckMigration(MinecraftServer server, ServerPlayerEntity requester, String srcUuidStr, String json) {
+    private static void handleCheckMigration(MinecraftServer server, ServerPlayer requester, String srcUuidStr, String json) {
         MigrationCheckRequest req;
         try {
             req = GSON.fromJson(json, MigrationCheckRequest.class);
@@ -1699,7 +1696,7 @@ public final class StatsNetworking {
 
         HTTP_CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofString())
             .whenComplete((response, throwable) -> server.execute(() -> {
-                if (requester.isDisconnected()) return;
+                if (requester.hasDisconnected()) return;
                 if (throwable != null) {
                     sendMigrationCheckError(requester, srcUuidStr, "Error consultando Mojang: " + throwable.getMessage());
                     return;
@@ -1739,7 +1736,7 @@ public final class StatsNetworking {
 
     private static void buildAndSendMigrationCheck(
         MinecraftServer server,
-        ServerPlayerEntity requester,
+        ServerPlayer requester,
         String srcUuidStr,
         String mode,
         String targetName,
@@ -1767,7 +1764,7 @@ public final class StatsNetworking {
         ServerPlayNetworking.send(requester, new PlayerDetailPayload("__migrate_check__:" + srcUuidStr, GSON.toJson(result)));
     }
 
-    private static void sendMigrationCheckError(ServerPlayerEntity requester, String srcUuidStr, String error) {
+    private static void sendMigrationCheckError(ServerPlayer requester, String srcUuidStr, String error) {
         MigrationCheckResult result = new MigrationCheckResult();
         result.ok = false;
         result.error = error;
@@ -1788,7 +1785,7 @@ public final class StatsNetworking {
         public NameLookupSide offline = new NameLookupSide();
     }
 
-    private static void handleLookupNameUuids(MinecraftServer server, ServerPlayerEntity requester, String rawName) {
+    private static void handleLookupNameUuids(MinecraftServer server, ServerPlayer requester, String rawName) {
         String name = rawName != null ? rawName.trim() : "";
         if (name.isEmpty() || name.length() > 16) {
             sendSnapshot(requester, false, "Ingresa un nombre válido (1-16 caracteres).", true);
@@ -1814,7 +1811,7 @@ public final class StatsNetworking {
 
         HTTP_CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofString())
             .whenComplete((response, throwable) -> server.execute(() -> {
-                if (requester.isDisconnected()) return;
+                if (requester.hasDisconnected()) return;
                 if (throwable != null) {
                     result.online.found = false;
                     result.online.error = "Error consultando Mojang: " + throwable.getMessage();
@@ -1851,7 +1848,7 @@ public final class StatsNetworking {
             }));
     }
 
-    private static void handleAssignEntryName(MinecraftServer server, ServerPlayerEntity requester, String uuidStr, String rawName) {
+    private static void handleAssignEntryName(MinecraftServer server, ServerPlayer requester, String uuidStr, String rawName) {
         String name = rawName != null ? rawName.trim() : "";
         if (name.isEmpty() || name.length() > 16) {
             sendSnapshot(requester, false, "Nombre inválido (1-16 caracteres).", true);
@@ -1864,7 +1861,7 @@ public final class StatsNetworking {
         if (PlayerRegistryStore.setName(uuidStr, name)) {
             ScoreboardConfigStore.resyncSidebarObjective(
                 server,
-                server.getScoreboard().getObjectiveForSlot(ScoreboardDisplaySlot.SIDEBAR)
+                server.getScoreboard().getDisplayObjective(DisplaySlot.SIDEBAR)
             );
             sendSnapshot(requester, false, "Nombre asignado: " + name + " (" + uuidStr + ")", false);
         } else {
@@ -1887,7 +1884,7 @@ public final class StatsNetworking {
 
         try {
             UUID uuid = UUID.fromString(uuidStr);
-            ServerPlayerEntity onlinePlayer = server.getPlayerManager().getPlayer(uuid);
+            ServerPlayer onlinePlayer = server.getPlayerList().getPlayer(uuid);
             side.online = onlinePlayer != null;
             if (onlinePlayer != null && side.name.isBlank()) {
                 side.name = onlinePlayer.getName().getString();
@@ -1895,9 +1892,9 @@ public final class StatsNetworking {
         } catch (IllegalArgumentException ignored) {
         }
 
-        Path datPath = server.getSavePath(WorldSavePath.PLAYERDATA).resolve(uuidStr + ".dat");
-        Path statsPath = server.getSavePath(WorldSavePath.STATS).resolve(uuidStr + ".json");
-        Path advPath = server.getSavePath(WorldSavePath.ADVANCEMENTS).resolve(uuidStr + ".json");
+        Path datPath = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).resolve(uuidStr + ".dat");
+        Path statsPath = server.getWorldPath(LevelResource.PLAYER_STATS_DIR).resolve(uuidStr + ".json");
+        Path advPath = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR).resolve(uuidStr + ".json");
         side.hasData = Files.isRegularFile(datPath);
         side.hasStats = Files.isRegularFile(statsPath);
         side.hasAdv = Files.isRegularFile(advPath);
@@ -1936,9 +1933,9 @@ public final class StatsNetworking {
                 OfflinePlayerSession s = OfflinePlayerSession.load(server, new GameProfile(uuid, side.name.isBlank() ? uuidStr : side.name));
                 if (s != null) {
                     int inv = 0;
-                    for (int i = 0; i < s.inventory.size(); i++) if (!s.inventory.getStack(i).isEmpty()) inv++;
+                    for (int i = 0; i < s.inventory.getContainerSize(); i++) if (!s.inventory.getItem(i).isEmpty()) inv++;
                     int end = 0;
-                    for (int i = 0; i < s.enderChest.size(); i++) if (!s.enderChest.getStack(i).isEmpty()) end++;
+                    for (int i = 0; i < s.enderChest.getContainerSize(); i++) if (!s.enderChest.getItem(i).isEmpty()) end++;
                     side.invSlots = inv;
                     side.enderSlots = end;
                 }
@@ -1969,7 +1966,7 @@ public final class StatsNetworking {
         }
     }
 
-    private static void handleExecuteMigration(MinecraftServer server, ServerPlayerEntity requester, String srcUuidStr, String json) {
+    private static void handleExecuteMigration(MinecraftServer server, ServerPlayer requester, String srcUuidStr, String json) {
         MigrationExecuteRequest req;
         try {
             req = GSON.fromJson(json, MigrationExecuteRequest.class);
@@ -1996,7 +1993,7 @@ public final class StatsNetworking {
             sendSnapshot(requester, false, "UUID inválida.", true);
             return;
         }
-        if (server.getPlayerManager().getPlayer(srcUuid) != null || server.getPlayerManager().getPlayer(dstUuid) != null) {
+        if (server.getPlayerList().getPlayer(srcUuid) != null || server.getPlayerList().getPlayer(dstUuid) != null) {
             sendSnapshot(requester, false, "Desconecta tanto al origen como al destino antes de migrar.", true);
             return;
         }
@@ -2004,12 +2001,12 @@ public final class StatsNetworking {
         Entry srcEntry = PlayerRegistryStore.getEntriesSnapshot().get(srcUuidStr);
         EntryType srcType = (srcEntry != null && srcEntry.type != null) ? srcEntry.type : EntryType.UNKNOWN;
 
-        Path playerdataDir = server.getSavePath(WorldSavePath.PLAYERDATA);
-        Path statsDir = server.getSavePath(WorldSavePath.STATS);
-        Path advDir = server.getSavePath(WorldSavePath.ADVANCEMENTS);
+        Path playerdataDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+        Path statsDir = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
+        Path advDir = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR);
 
         String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"));
-        Path backupRoot = server.getSavePath(WorldSavePath.ROOT).resolve("migrationbackup").resolve(stamp);
+        Path backupRoot = server.getWorldPath(LevelResource.ROOT).resolve("migrationbackup").resolve(stamp);
 
         try {
             backupIfExists(playerdataDir.resolve(srcUuidStr + ".dat"), backupRoot.resolve("playerdata").resolve(srcUuidStr + ".dat"));
@@ -2072,7 +2069,7 @@ public final class StatsNetworking {
             }
             sendSnapshot(requester, false, "Migración completada hacia " + req.targetName + " (respaldo en migrationbackup/" + stamp + ").", false);
             PlayerRegistryStore.refreshSummariesAsync(server, () -> server.execute(() -> {
-                if (!requester.isDisconnected()) {
+                if (!requester.hasDisconnected()) {
                     sendSnapshot(requester, false, "", false);
                 }
             }));
@@ -2214,7 +2211,7 @@ public final class StatsNetworking {
                 uuidCounts.merge(u, 1, Integer::sum);
             }
         }
-        Path playerdataDir = server.getSavePath(WorldSavePath.PLAYERDATA).toAbsolutePath().normalize();
+        Path playerdataDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).toAbsolutePath().normalize();
         List<UnexpectedFileSnapshot> out = new ArrayList<>(unexpectedFiles.size());
         for (String path : unexpectedFiles) {
             UnexpectedFileSnapshot snap = new UnexpectedFileSnapshot();
@@ -2247,7 +2244,7 @@ public final class StatsNetworking {
         return out;
     }
 
-    private static void openUnexpectedInventory(MinecraftServer server, ServerPlayerEntity viewer, String relativePath) {
+    private static void openUnexpectedInventory(MinecraftServer server, ServerPlayer viewer, String relativePath) {
         if (!PlayerRegistryStore.getUnexpectedFilesSnapshot().contains(relativePath)
             || !relativePath.startsWith("playerdata/")
             || !relativePath.endsWith(".dat")) {
@@ -2276,7 +2273,7 @@ public final class StatsNetworking {
         BotInventoryOpener.openOffline(viewer, label, session);
     }
 
-    private static void handlePromoteUnexpected(MinecraftServer server, ServerPlayerEntity viewer, String relativePath) {
+    private static void handlePromoteUnexpected(MinecraftServer server, ServerPlayer viewer, String relativePath) {
         switch (PlayerRegistryStore.promoteUnexpectedToOfficial(server, relativePath)) {
             case PROMOTED -> sendSnapshot(viewer, false, "Convertido en .dat oficial: " + relativePath, false);
             case OFFICIAL_EXISTS -> sendSnapshot(viewer, false, "Ya existe un <uuid>.dat oficial para esa UUID.", true);
@@ -2287,7 +2284,7 @@ public final class StatsNetworking {
         }
     }
 
-    private static void openPlayerInventory(MinecraftServer server, ServerPlayerEntity viewer, String uuidStr) {
+    private static void openPlayerInventory(MinecraftServer server, ServerPlayer viewer, String uuidStr) {
         UUID uuid;
         try {
             uuid = UUID.fromString(uuidStr);
@@ -2295,7 +2292,7 @@ public final class StatsNetworking {
             sendSnapshot(viewer, false, "UUID inválida.", true);
             return;
         }
-        ServerPlayerEntity online = server.getPlayerManager().getPlayer(uuid);
+        ServerPlayer online = server.getPlayerList().getPlayer(uuid);
         if (online != null) {
             BotInventoryOpener.openOnline(viewer, online);
             return;
@@ -2310,7 +2307,7 @@ public final class StatsNetworking {
         BotInventoryOpener.openOffline(viewer, label, session);
     }
 
-    private static void sendPlayerDetail(MinecraftServer server, ServerPlayerEntity viewer, String uuidStr) {
+    private static void sendPlayerDetail(MinecraftServer server, ServerPlayer viewer, String uuidStr) {
         UUID uuid;
         try {
             uuid = UUID.fromString(uuidStr);
@@ -2323,14 +2320,14 @@ public final class StatsNetworking {
         detail.name = (entry != null && entry.name != null) ? entry.name : "";
         detail.type = (entry != null && entry.type != null) ? entry.type.name() : EntryType.UNKNOWN.name();
 
-        ServerPlayerEntity online = server.getPlayerManager().getPlayer(uuid);
+        ServerPlayer online = server.getPlayerList().getPlayer(uuid);
         detail.online = online != null;
         if (online != null) {
             if (detail.name.isEmpty()) detail.name = online.getName().getString();
             detail.hasPlayerdata = true;
             detail.hasStats = true;
             detail.hasLastPos = true;
-            detail.lastDimension = online.getWorld().getRegistryKey().getValue().toString();
+            detail.lastDimension = online.level().dimension().identifier().toString();
             detail.lastX = online.getX();
             detail.lastY = online.getY();
             detail.lastZ = online.getZ();
@@ -2341,7 +2338,7 @@ public final class StatsNetworking {
             detail.hasPlayerdata = entry != null && entry.files != null && entry.files.playerdata;
             detail.hasStats = entry != null && entry.files != null && entry.files.stats;
             if (detail.hasStats) {
-                collectOfflineStats(server.getSavePath(WorldSavePath.STATS).resolve(uuidStr + ".json"), detail.stats);
+                collectOfflineStats(server.getWorldPath(LevelResource.PLAYER_STATS_DIR).resolve(uuidStr + ".json"), detail.stats);
             }
             if (detail.hasPlayerdata) {
                 String label = !detail.name.isEmpty() ? detail.name : uuidStr;
@@ -2365,20 +2362,20 @@ public final class StatsNetworking {
         ServerPlayNetworking.send(viewer, new PlayerDetailPayload(uuidStr, GSON.toJson(detail)));
     }
 
-    private static void collectOnlineStats(ServerPlayerEntity player, List<PlayerStatSnapshot> out) {
-        collectStatCategory(player, "custom", Stats.CUSTOM, Registries.CUSTOM_STAT, out, id -> id.toString());
-        collectStatCategory(player, "mined", Stats.MINED, Registries.BLOCK, out, b -> Registries.BLOCK.getId(b).toString());
-        collectStatCategory(player, "used", Stats.USED, Registries.ITEM, out, i -> Registries.ITEM.getId(i).toString());
-        collectStatCategory(player, "crafted", Stats.CRAFTED, Registries.ITEM, out, i -> Registries.ITEM.getId(i).toString());
-        collectStatCategory(player, "broken", Stats.BROKEN, Registries.ITEM, out, i -> Registries.ITEM.getId(i).toString());
-        collectStatCategory(player, "picked_up", Stats.PICKED_UP, Registries.ITEM, out, i -> Registries.ITEM.getId(i).toString());
-        collectStatCategory(player, "dropped", Stats.DROPPED, Registries.ITEM, out, i -> Registries.ITEM.getId(i).toString());
-        collectStatCategory(player, "killed", Stats.KILLED, Registries.ENTITY_TYPE, out, e -> Registries.ENTITY_TYPE.getId(e).toString());
-        collectStatCategory(player, "killed_by", Stats.KILLED_BY, Registries.ENTITY_TYPE, out, e -> Registries.ENTITY_TYPE.getId(e).toString());
+    private static void collectOnlineStats(ServerPlayer player, List<PlayerStatSnapshot> out) {
+        collectStatCategory(player, "custom", Stats.CUSTOM, BuiltInRegistries.CUSTOM_STAT, out, id -> id.toString());
+        collectStatCategory(player, "mined", Stats.BLOCK_MINED, BuiltInRegistries.BLOCK, out, b -> BuiltInRegistries.BLOCK.getKey(b).toString());
+        collectStatCategory(player, "used", Stats.ITEM_USED, BuiltInRegistries.ITEM, out, i -> BuiltInRegistries.ITEM.getKey(i).toString());
+        collectStatCategory(player, "crafted", Stats.ITEM_CRAFTED, BuiltInRegistries.ITEM, out, i -> BuiltInRegistries.ITEM.getKey(i).toString());
+        collectStatCategory(player, "broken", Stats.ITEM_BROKEN, BuiltInRegistries.ITEM, out, i -> BuiltInRegistries.ITEM.getKey(i).toString());
+        collectStatCategory(player, "picked_up", Stats.ITEM_PICKED_UP, BuiltInRegistries.ITEM, out, i -> BuiltInRegistries.ITEM.getKey(i).toString());
+        collectStatCategory(player, "dropped", Stats.ITEM_DROPPED, BuiltInRegistries.ITEM, out, i -> BuiltInRegistries.ITEM.getKey(i).toString());
+        collectStatCategory(player, "killed", Stats.ENTITY_KILLED, BuiltInRegistries.ENTITY_TYPE, out, e -> BuiltInRegistries.ENTITY_TYPE.getKey(e).toString());
+        collectStatCategory(player, "killed_by", Stats.ENTITY_KILLED_BY, BuiltInRegistries.ENTITY_TYPE, out, e -> BuiltInRegistries.ENTITY_TYPE.getKey(e).toString());
     }
 
     private static <T> void collectStatCategory(
-        ServerPlayerEntity player,
+        ServerPlayer player,
         String category,
         StatType<T> type,
         Iterable<T> keys,
@@ -2386,7 +2383,7 @@ public final class StatsNetworking {
         java.util.function.Function<T, String> idFn
     ) {
         for (T key : keys) {
-            int val = player.getStatHandler().getStat(type.getOrCreateStat(key));
+            int val = player.getStats().getValue(type.get(key));
             if (val > 0) {
                 PlayerStatSnapshot s = new PlayerStatSnapshot();
                 s.category = category;
@@ -2427,27 +2424,27 @@ public final class StatsNetworking {
 
     private static void collectInventorySlots(
         MinecraftServer server,
-        ServerPlayerEntity viewer,
-        Inventory inv,
+        ServerPlayer viewer,
+        Container inv,
         int maxSlots,
         List<ItemSlotSnapshot> out
     ) {
         if (inv == null) return;
-        Item.TooltipContext ctx = Item.TooltipContext.create(server.getRegistryManager());
-        int limit = Math.min(maxSlots, inv.size());
+        Item.TooltipContext ctx = Item.TooltipContext.of(server.registryAccess());
+        int limit = Math.min(maxSlots, inv.getContainerSize());
         for (int i = 0; i < limit; i++) {
-            ItemStack stack = inv.getStack(i);
+            ItemStack stack = inv.getItem(i);
             if (stack.isEmpty()) continue;
             ItemSlotSnapshot snap = new ItemSlotSnapshot();
             snap.slot = i;
-            snap.itemId = Registries.ITEM.getId(stack.getItem()).toString();
+            snap.itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             snap.count = stack.getCount();
-            snap.customName = stack.contains(DataComponentTypes.CUSTOM_NAME) ? stack.getName().getString() : "";
-            snap.damage = stack.isDamageable() ? stack.getDamage() : 0;
-            snap.maxDamage = stack.isDamageable() ? stack.getMaxDamage() : 0;
+            snap.customName = stack.has(DataComponents.CUSTOM_NAME) ? stack.getHoverName().getString() : "";
+            snap.damage = stack.isDamageableItem() ? stack.getDamageValue() : 0;
+            snap.maxDamage = stack.isDamageableItem() ? stack.getMaxDamage() : 0;
             List<String> tips = new ArrayList<>();
             try {
-                for (Text line : stack.getTooltip(ctx, viewer, TooltipType.BASIC)) {
+                for (Component line : stack.getTooltipLines(ctx, viewer, TooltipFlag.NORMAL)) {
                     String s = line.getString();
                     if (!s.isBlank()) tips.add(s);
                 }

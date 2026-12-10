@@ -1,14 +1,14 @@
 package smp.carpet428.network;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import smp.carpet428.Carpet428;
 
-public record MaterialsActionPayload(String listName, String itemId, String player, boolean claim) implements CustomPayload {
-	public static final Id<MaterialsActionPayload> ID = new Id<>(Carpet428.id("materials_action"));
-	public static final PacketCodec<RegistryByteBuf, MaterialsActionPayload> CODEC = PacketCodec.of(
-		(p, b) -> { b.writeString(p.listName, 80); b.writeString(p.itemId, 128); b.writeString(p.player, 32); b.writeBoolean(p.claim); },
-		b -> new MaterialsActionPayload(b.readString(80), b.readString(128), b.readString(32), b.readBoolean()));
-	@Override public Id<? extends CustomPayload> getId() { return ID; }
+public record MaterialsActionPayload(String listName, String itemId, String player, boolean claim) implements CustomPacketPayload {
+	public static final Type<MaterialsActionPayload> ID = new Type<>(Carpet428.id("materials_action"));
+	public static final StreamCodec<RegistryFriendlyByteBuf, MaterialsActionPayload> CODEC = StreamCodec.ofMember(
+		(p, b) -> { b.writeUtf(p.listName, 80); b.writeUtf(p.itemId, 128); b.writeUtf(p.player, 32); b.writeBoolean(p.claim); },
+		b -> new MaterialsActionPayload(b.readUtf(80), b.readUtf(128), b.readUtf(32), b.readBoolean()));
+	@Override public Type<? extends CustomPacketPayload> type() { return ID; }
 }

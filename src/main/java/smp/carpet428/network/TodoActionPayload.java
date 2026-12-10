@@ -1,23 +1,23 @@
 package smp.carpet428.network;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import smp.carpet428.Carpet428;
 
-public record TodoActionPayload(String action, int index, String text) implements CustomPayload {
-    public static final Id<TodoActionPayload> ID = new Id<>(Carpet428.id("todo_action"));
-    public static final PacketCodec<RegistryByteBuf, TodoActionPayload> CODEC = PacketCodec.of(
+public record TodoActionPayload(String action, int index, String text) implements CustomPacketPayload {
+    public static final Type<TodoActionPayload> ID = new Type<>(Carpet428.id("todo_action"));
+    public static final StreamCodec<RegistryFriendlyByteBuf, TodoActionPayload> CODEC = StreamCodec.ofMember(
         (p, b) -> {
-            b.writeString(p.action, 16);
+            b.writeUtf(p.action, 16);
             b.writeVarInt(p.index);
-            b.writeString(p.text, 256);
+            b.writeUtf(p.text, 256);
         },
-        b -> new TodoActionPayload(b.readString(16), b.readVarInt(), b.readString(256))
+        b -> new TodoActionPayload(b.readUtf(16), b.readVarInt(), b.readUtf(256))
     );
 
     @Override
-    public Id<? extends CustomPayload> getId() {
+    public Type<? extends CustomPacketPayload> type() {
         return ID;
     }
 }

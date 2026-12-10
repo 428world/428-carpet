@@ -8,44 +8,44 @@ import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import net.minecraft.command.CommandSource;
-import net.minecraft.command.argument.BlockPosArgumentType;
-import net.minecraft.command.argument.IdentifierArgumentType;
-import net.minecraft.registry.Registries;
-import net.minecraft.network.packet.s2c.play.PositionFlag;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.ClickEvent;
-import net.minecraft.text.HoverEvent;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.arguments.IdentifierArgument;
+import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Relative;
+import net.minecraft.world.level.Level;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.waypoint.WaypointStore;
 import smp.carpet428.waypoint.WaypointStore.Waypoint;
 
-import static net.minecraft.server.command.CommandManager.argument;
-import static net.minecraft.server.command.CommandManager.literal;
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
 
 public final class WaypointsCommand {
     private WaypointsCommand() {
     }
 
-    public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
+    public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(literal("waypoints")
             .requires(source -> Carpet428Settings.commandWaypoints)
             .then(literal("list").executes(WaypointsCommand::list))
             .then(literal("add")
                 .then(argument("nombre", StringArgumentType.word())
                     .executes(ctx -> add(ctx, null))
-                    .then(argument("pos", BlockPosArgumentType.blockPos())
-                        .executes(ctx -> add(ctx, BlockPosArgumentType.getBlockPos(ctx, "pos"))))))
+                    .then(argument("pos", BlockPosArgument.blockPos())
+                        .executes(ctx -> add(ctx, BlockPosArgument.getBlockPos(ctx, "pos"))))))
             .then(literal("del")
                 .then(argument("nombre", StringArgumentType.word())
                     .suggests(WaypointsCommand::suggestNames)
@@ -59,14 +59,14 @@ public final class WaypointsCommand {
                 .then(argument("nombre", StringArgumentType.word())
                     .suggests(WaypointsCommand::suggestNames)
                     .then(argument("color", StringArgumentType.word())
-                        .suggests((ctx, b) -> CommandSource.suggestMatching(WaypointStore.COLORS, b))
+                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(WaypointStore.COLORS, b))
                         .executes(WaypointsCommand::color))))
             .then(literal("icon")
                 .then(argument("nombre", StringArgumentType.word())
                     .suggests(WaypointsCommand::suggestNames)
-                    .then(argument("bloque", IdentifierArgumentType.identifier())
-                        .suggests((ctx, b) -> CommandSource.suggestIdentifiers(
-                            Registries.ITEM.getIds().stream(), b))
+                    .then(argument("bloque", IdentifierArgument.id())
+                        .suggests((ctx, b) -> SharedSuggestionProvider.suggestResource(
+                            BuiltInRegistries.ITEM.keySet().stream(), b))
                         .executes(WaypointsCommand::icon))))
             .then(literal("tp")
                 .requires(source -> source.getPlayer() == null || source.getPlayer().isCreative() || source.getPlayer().isSpectator())
@@ -75,53 +75,53 @@ public final class WaypointsCommand {
                     .executes(WaypointsCommand::tp))));
     }
 
-    private static CompletableFuture<Suggestions> suggestNames(CommandContext<ServerCommandSource> ctx, SuggestionsBuilder builder) {
-        return CommandSource.suggestMatching(WaypointStore.all().stream().map(w -> w.name), builder);
+    private static CompletableFuture<Suggestions> suggestNames(CommandContext<CommandSourceStack> ctx, SuggestionsBuilder builder) {
+        return SharedSuggestionProvider.suggest(WaypointStore.all().stream().map(w -> w.name), builder);
     }
 
-    private static int list(CommandContext<ServerCommandSource> ctx) {
+    private static int list(CommandContext<CommandSourceStack> ctx) {
         List<Waypoint> all = WaypointStore.all();
         if (all.isEmpty()) {
-            feedback(ctx, "No hay waypoints guardados. Usa /waypoints add <nombre>.", Formatting.GRAY);
+            feedback(ctx, "No hay waypoints guardados. Usa /waypoints add <nombre>.", ChatFormatting.GRAY);
             return 1;
         }
-        feedback(ctx, "Waypoints globales (" + all.size() + "):", Formatting.GRAY);
-        ServerPlayerEntity viewer = ctx.getSource().getPlayer();
+        feedback(ctx, "Waypoints globales (" + all.size() + "):", ChatFormatting.GRAY);
+        ServerPlayer viewer = ctx.getSource().getPlayer();
         boolean canTp = viewer == null || viewer.isCreative();
         for (Waypoint wp : all) {
             String dimShort = shortDim(wp.dimension);
             String coords = String.format("%d, %d, %d", Math.round(wp.x), Math.round(wp.y), Math.round(wp.z));
-            ctx.getSource().sendFeedback(() -> Text.empty()
-                .append(Text.literal("• ").formatted(Formatting.DARK_GRAY))
-                .append(Text.literal(wp.name).formatted(Formatting.AQUA))
-                .append(Text.literal(" [" + dimShort + " · " + coords + "] ").formatted(Formatting.GRAY))
-                .append(canTp ? Text.literal("[TP]").setStyle(Style.EMPTY
-                    .withColor(Formatting.GREEN)
+            ctx.getSource().sendSuccess(() -> Component.empty()
+                .append(Component.literal("• ").withStyle(ChatFormatting.DARK_GRAY))
+                .append(Component.literal(wp.name).withStyle(ChatFormatting.AQUA))
+                .append(Component.literal(" [" + dimShort + " · " + coords + "] ").withStyle(ChatFormatting.GRAY))
+                .append(canTp ? Component.literal("[TP]").setStyle(Style.EMPTY
+                    .withColor(ChatFormatting.GREEN)
                     .withClickEvent(new ClickEvent.RunCommand("/waypoints tp " + wp.name))
-                    .withHoverEvent(new HoverEvent.ShowText(Text.literal("Teletransportarse a " + wp.name)))) : Text.empty())
-                .append(canTp ? Text.literal(" ") : Text.empty())
-                .append(Text.literal("[X]").setStyle(Style.EMPTY
-                    .withColor(Formatting.RED)
+                    .withHoverEvent(new HoverEvent.ShowText(Component.literal("Teletransportarse a " + wp.name)))) : Component.empty())
+                .append(canTp ? Component.literal(" ") : Component.empty())
+                .append(Component.literal("[X]").setStyle(Style.EMPTY
+                    .withColor(ChatFormatting.RED)
                     .withClickEvent(new ClickEvent.SuggestCommand("/waypoints del " + wp.name))
-                    .withHoverEvent(new HoverEvent.ShowText(Text.literal("Eliminar " + wp.name))))), false);
+                    .withHoverEvent(new HoverEvent.ShowText(Component.literal("Eliminar " + wp.name))))), false);
         }
         return 1;
     }
 
-    private static int add(CommandContext<ServerCommandSource> ctx, BlockPos explicitPos) {
+    private static int add(CommandContext<CommandSourceStack> ctx, BlockPos explicitPos) {
         String name = StringArgumentType.getString(ctx, "nombre");
         if (!WaypointStore.isValidName(name)) {
             error(ctx, "Nombre inválido: usa solo letras, números, '-' o '_' (máx 32 caracteres).");
             return 0;
         }
-        if (!(ctx.getSource().getEntity() instanceof ServerPlayerEntity player)) {
+        if (!(ctx.getSource().getEntity() instanceof ServerPlayer player)) {
             error(ctx, "Este comando solo pueden usarlo jugadores.");
             return 0;
         }
 
         Waypoint wp = new Waypoint();
         wp.name = name;
-        wp.dimension = player.getWorld().getRegistryKey().getValue().toString();
+        wp.dimension = player.level().dimension().identifier().toString();
         if (explicitPos != null) {
             wp.x = explicitPos.getX() + 0.5;
             wp.y = explicitPos.getY();
@@ -132,8 +132,8 @@ public final class WaypointsCommand {
             wp.x = player.getX();
             wp.y = player.getY();
             wp.z = player.getZ();
-            wp.yaw = player.getYaw();
-            wp.pitch = player.getPitch();
+            wp.yaw = player.getYRot();
+            wp.pitch = player.getXRot();
         }
         wp.createdBy = player.getName().getString();
         Waypoint previous = WaypointStore.get(name);
@@ -143,21 +143,21 @@ public final class WaypointsCommand {
         WaypointStore.put(wp);
 
         String coords = String.format("%d, %d, %d", Math.round(wp.x), Math.round(wp.y), Math.round(wp.z));
-        feedback(ctx, (existed ? "Waypoint actualizado: §b" : "Waypoint guardado: §b") + wp.name + " §7[" + shortDim(wp.dimension) + " · " + coords + "]", Formatting.GREEN);
+        feedback(ctx, (existed ? "Waypoint actualizado: §b" : "Waypoint guardado: §b") + wp.name + " §7[" + shortDim(wp.dimension) + " · " + coords + "]", ChatFormatting.GREEN);
         return 1;
     }
 
-    private static int del(CommandContext<ServerCommandSource> ctx) {
+    private static int del(CommandContext<CommandSourceStack> ctx) {
         String name = StringArgumentType.getString(ctx, "nombre");
         if (!WaypointStore.remove(name)) {
             error(ctx, "No existe el waypoint: " + name);
             return 0;
         }
-        feedback(ctx, "Waypoint eliminado: §e" + name, Formatting.YELLOW);
+        feedback(ctx, "Waypoint eliminado: §e" + name, ChatFormatting.YELLOW);
         return 1;
     }
 
-    private static int rename(CommandContext<ServerCommandSource> ctx) {
+    private static int rename(CommandContext<CommandSourceStack> ctx) {
         String name = StringArgumentType.getString(ctx, "nombre");
         String next = StringArgumentType.getString(ctx, "nuevo");
         Waypoint wp = WaypointStore.get(name);
@@ -178,11 +178,11 @@ public final class WaypointsCommand {
         WaypointStore.remove(old);
         wp.name = next;
         WaypointStore.put(wp);
-        feedback(ctx, "Waypoint renombrado: §e" + old + " §7→ §b" + next, Formatting.GRAY);
+        feedback(ctx, "Waypoint renombrado: §e" + old + " §7→ §b" + next, ChatFormatting.GRAY);
         return 1;
     }
 
-    private static int color(CommandContext<ServerCommandSource> ctx) {
+    private static int color(CommandContext<CommandSourceStack> ctx) {
         String name = StringArgumentType.getString(ctx, "nombre");
         String color = StringArgumentType.getString(ctx, "color").toLowerCase(java.util.Locale.ROOT);
         Waypoint wp = WaypointStore.get(name);
@@ -196,36 +196,36 @@ public final class WaypointsCommand {
         }
         wp.color = color;
         WaypointStore.put(wp);
-        feedback(ctx, "Color de §b" + wp.name + " §7→ " + color, Formatting.GRAY);
+        feedback(ctx, "Color de §b" + wp.name + " §7→ " + color, ChatFormatting.GRAY);
         return 1;
     }
 
-    private static int icon(CommandContext<ServerCommandSource> ctx) {
+    private static int icon(CommandContext<CommandSourceStack> ctx) {
         String name = StringArgumentType.getString(ctx, "nombre");
-        Identifier id = IdentifierArgumentType.getIdentifier(ctx, "bloque");
+        Identifier id = IdentifierArgument.getId(ctx, "bloque");
         Waypoint wp = WaypointStore.get(name);
         if (wp == null) {
             error(ctx, "No existe el waypoint: " + name);
             return 0;
         }
-        if (id.equals(Identifier.ofVanilla("air"))) {
+        if (id.equals(Identifier.withDefaultNamespace("air"))) {
             wp.icon = "";
             WaypointStore.put(wp);
-            feedback(ctx, "Icono de §b" + wp.name + " §7quitado", Formatting.GRAY);
+            feedback(ctx, "Icono de §b" + wp.name + " §7quitado", ChatFormatting.GRAY);
             return 1;
         }
-        if (!Registries.ITEM.containsId(id)) {
+        if (!BuiltInRegistries.ITEM.containsKey(id)) {
             error(ctx, "No existe ese bloque u objeto: " + id);
             return 0;
         }
         wp.icon = id.toString();
         WaypointStore.put(wp);
-        feedback(ctx, "Icono de §b" + wp.name + " §7→ " + id, Formatting.GRAY);
+        feedback(ctx, "Icono de §b" + wp.name + " §7→ " + id, ChatFormatting.GRAY);
         return 1;
     }
 
-    private static int tp(CommandContext<ServerCommandSource> ctx) {
-        if (!(ctx.getSource().getEntity() instanceof ServerPlayerEntity player)) {
+    private static int tp(CommandContext<CommandSourceStack> ctx) {
+        if (!(ctx.getSource().getEntity() instanceof ServerPlayer player)) {
             error(ctx, "Este comando solo pueden usarlo jugadores.");
             return 0;
         }
@@ -244,18 +244,18 @@ public final class WaypointsCommand {
             error(ctx, "Dimensión inválida en waypoint: " + wp.dimension);
             return 0;
         }
-        RegistryKey<World> worldKey = RegistryKey.of(RegistryKeys.WORLD, dimId);
-        ServerWorld targetWorld = ctx.getSource().getServer().getWorld(worldKey);
+        ResourceKey<Level> worldKey = ResourceKey.create(Registries.DIMENSION, dimId);
+        ServerLevel targetWorld = ctx.getSource().getServer().getLevel(worldKey);
         if (targetWorld == null) {
             error(ctx, "No se pudo cargar la dimensión: " + wp.dimension);
             return 0;
         }
-        if (player.hasVehicle()) {
+        if (player.isPassenger()) {
             player.stopRiding();
         }
-        player.teleport(targetWorld, wp.x, wp.y, wp.z, Set.<PositionFlag>of(), wp.yaw, wp.pitch, true);
+        player.teleportTo(targetWorld, wp.x, wp.y, wp.z, Set.<Relative>of(), wp.yaw, wp.pitch, true);
         player.fallDistance = 0f;
-        feedback(ctx, "Teletransportado a §b" + wp.name + " §7[" + shortDim(wp.dimension) + "]", Formatting.GRAY);
+        feedback(ctx, "Teletransportado a §b" + wp.name + " §7[" + shortDim(wp.dimension) + "]", ChatFormatting.GRAY);
         return 1;
     }
 
@@ -266,13 +266,13 @@ public final class WaypointsCommand {
         return dim;
     }
 
-    private static void feedback(CommandContext<ServerCommandSource> ctx, String msg, Formatting color) {
-        ctx.getSource().sendFeedback(() -> Text.empty()
-            .append(Text.literal("[Waypoints] ").formatted(Formatting.DARK_GRAY))
-            .append(Text.literal(msg).formatted(color)), false);
+    private static void feedback(CommandContext<CommandSourceStack> ctx, String msg, ChatFormatting color) {
+        ctx.getSource().sendSuccess(() -> Component.empty()
+            .append(Component.literal("[Waypoints] ").withStyle(ChatFormatting.DARK_GRAY))
+            .append(Component.literal(msg).withStyle(color)), false);
     }
 
-    private static void error(CommandContext<ServerCommandSource> ctx, String msg) {
-        ctx.getSource().sendError(Text.literal("[Waypoints] " + msg));
+    private static void error(CommandContext<CommandSourceStack> ctx, String msg) {
+        ctx.getSource().sendFailure(Component.literal("[Waypoints] " + msg));
     }
 }

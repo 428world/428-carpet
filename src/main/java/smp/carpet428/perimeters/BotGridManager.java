@@ -4,16 +4,16 @@ import carpet.patches.EntityPlayerMPFake;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
-import net.minecraft.world.GameMode;
-import net.minecraft.world.World;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 
 /** Computes minimal-overlap chunk coverage grids and spawns/removes Carpet fake players for perimeters. */
 public final class BotGridManager {
@@ -29,7 +29,7 @@ public final class BotGridManager {
     }
 
     public static List<BlockPos> computeGridPositions(MinecraftServer server, Perimeter p) {
-        int simDist = Math.max(2, server.getPlayerManager().getSimulationDistance());
+        int simDist = Math.max(2, server.getPlayerList().getSimulationDistance());
         int minCx = Math.floorDiv(p.minX, 16);
         int maxCx = Math.floorDiv(p.maxX, 16);
         int minCz = Math.floorDiv(p.minZ, 16);
@@ -71,7 +71,7 @@ public final class BotGridManager {
     public static int countActiveGridBots(MinecraftServer server, Perimeter p) {
         String prefix = botPrefix(p);
         int count = 0;
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (player instanceof EntityPlayerMPFake && player.getName().getString().toLowerCase(Locale.ROOT).startsWith(prefix)) {
                 count++;
             }
@@ -82,8 +82,8 @@ public final class BotGridManager {
     public static int spawnGrid(MinecraftServer server, Perimeter p) {
         Identifier dimId = Identifier.tryParse(p.dimension);
         if (dimId == null) return 0;
-        RegistryKey<World> dimKey = RegistryKey.of(RegistryKeys.WORLD, dimId);
-        if (server.getWorld(dimKey) == null) return 0;
+        ResourceKey<Level> dimKey = ResourceKey.create(Registries.DIMENSION, dimId);
+        if (server.getLevel(dimKey) == null) return 0;
 
         String prefix = botPrefix(p);
         List<BlockPos> points = computeGridPositions(server, p);
@@ -95,12 +95,12 @@ public final class BotGridManager {
             if (name.length() > 16) {
                 name = prefix.substring(0, Math.max(3, 16 - suffix.length())) + suffix;
             }
-            if (server.getPlayerManager().getPlayer(name) != null) continue;
+            if (server.getPlayerList().getPlayerByName(name) != null) continue;
 
             BlockPos pt = points.get(i);
             boolean ok = EntityPlayerMPFake.createFake(
-                name, server, new Vec3d(pt.getX() + 0.5, pt.getY(), pt.getZ() + 0.5),
-                0.0, 0.0, dimKey, GameMode.SPECTATOR, true
+                name, server, new Vec3(pt.getX() + 0.5, pt.getY(), pt.getZ() + 0.5),
+                0.0, 0.0, dimKey, GameType.SPECTATOR, true
             );
             if (ok) spawned++;
         }
@@ -110,14 +110,14 @@ public final class BotGridManager {
     public static int killGrid(MinecraftServer server, Perimeter p) {
         String prefix = botPrefix(p);
         List<EntityPlayerMPFake> targets = new ArrayList<>();
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (player instanceof EntityPlayerMPFake fake
                 && fake.getName().getString().toLowerCase(Locale.ROOT).startsWith(prefix)) {
                 targets.add(fake);
             }
         }
         for (EntityPlayerMPFake fake : targets) {
-            fake.kill(Text.literal("World Eater grid cleared"));
+            fake.kill(Component.literal("World Eater grid cleared"));
         }
         return targets.size();
     }

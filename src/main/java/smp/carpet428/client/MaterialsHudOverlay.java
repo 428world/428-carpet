@@ -7,8 +7,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.materials.MaterialEntry;
 import smp.carpet428.materials.MaterialList;
@@ -131,15 +131,15 @@ public final class MaterialsHudOverlay {
 	}
 
 	public static int topRightOccupiedHeight() {
-		MinecraftClient client = MinecraftClient.getInstance();
+		Minecraft client = Minecraft.getInstance();
 		if (!hudEnabled || hudPosition != HudPos.NE || client.player == null || claimedEntries.isEmpty()) return 0;
 		int shown = Math.min(claimedEntries.size(), 7);
 		return 22 + shown * 20 + 6;
 	}
 
-	public static void render(DrawContext context) {
+	public static void render(GuiGraphicsExtractor context) {
 		if (!hudEnabled) return;
-		MinecraftClient client = MinecraftClient.getInstance();
+		Minecraft client = Minecraft.getInstance();
 		if (client.player == null || claimedEntries.isEmpty()) return;
 
 		int shown = Math.min(claimedEntries.size(), 7);
@@ -150,12 +150,12 @@ public final class MaterialsHudOverlay {
 		int y = o[1];
 
 		context.fill(x, y, x + w, y + h, 0xCC0D0D10);
-		context.drawBorder(x, y, w, h, Theme428.BORDER_BRIGHT);
+		context.outline(x, y, w, h, Theme428.BORDER_BRIGHT);
 		context.fill(x + 1, y + 1, x + w - 1, y + 2, Theme428.ACCENT_GOLD);
 
-		context.drawText(client.textRenderer, "MATERIALES", x + 6, y + 6, Theme428.ACCENT_GOLD, false);
+		context.text(client.font, "MATERIALES", x + 6, y + 6, Theme428.ACCENT_GOLD, false);
 		String countStr = claimedEntries.size() + "";
-		context.drawText(client.textRenderer, countStr, x + w - 6 - client.textRenderer.getWidth(countStr), y + 6, Theme428.TEXT_MUTED, false);
+		context.text(client.font, countStr, x + w - 6 - client.font.width(countStr), y + 6, Theme428.TEXT_MUTED, false);
 
 		int listY = y + 19;
 		for (int i = 0; i < shown; i++) {
@@ -169,7 +169,7 @@ public final class MaterialsHudOverlay {
 			int have = Math.min(entry.total, entry.placed + entry.available);
 			float ratio = entry.total <= 0 ? 1f : Math.min(1f, (float) have / (float) entry.total);
 			String missingTxt = formatStack(missing);
-			context.drawText(client.textRenderer, missingTxt, x + 26, rowY + 3, Theme428.TEXT_PRIMARY, false);
+			context.text(client.font, missingTxt, x + 26, rowY + 3, Theme428.TEXT_PRIMARY, false);
 			Theme428.drawProgressBar(context, x + 26, rowY + 14, w - 33, 3, ratio, Theme428.ACCENT_CYAN);
 		}
 	}

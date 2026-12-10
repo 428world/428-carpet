@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.level.storage.LevelResource;
 import smp.carpet428.Carpet428;
 
 public final class WaypointStore {
@@ -48,7 +48,7 @@ public final class WaypointStore {
     }
 
     public static synchronized void load(MinecraftServer server) {
-        filePath = server.getSavePath(WorldSavePath.ROOT)
+        filePath = server.getWorldPath(LevelResource.ROOT)
             .resolve("data")
             .resolve(Carpet428.MOD_ID)
             .resolve("waypoints.json");

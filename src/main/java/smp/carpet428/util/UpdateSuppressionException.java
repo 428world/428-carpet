@@ -1,10 +1,10 @@
 package smp.carpet428.util;
 
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.world.World;
+import net.minecraft.world.level.Level;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Carpet428Settings;
 
@@ -13,10 +13,10 @@ public final class UpdateSuppressionException extends RuntimeException {
     private final String dimension;
     private final BlockPos pos;
 
-    public UpdateSuppressionException(World world, BlockPos pos, Throwable cause) {
+    public UpdateSuppressionException(Level world, BlockPos pos, Throwable cause) {
         super(cause);
-        this.dimension = world != null ? world.getRegistryKey().getValue().toString() : "unknown";
-        this.pos = pos != null ? pos.toImmutable() : BlockPos.ORIGIN;
+        this.dimension = world != null ? world.dimension().identifier().toString() : "unknown";
+        this.pos = pos != null ? pos.immutable() : BlockPos.ZERO;
     }
 
     public static boolean isSuppression(Throwable t) {
@@ -39,7 +39,7 @@ public final class UpdateSuppressionException extends RuntimeException {
         );
         Carpet428.LOGGER.warn(msg);
         if (server != null) {
-            server.getPlayerManager().broadcast(Text.literal("[428] " + msg).formatted(Formatting.YELLOW), false);
+            server.getPlayerList().broadcastSystemMessage(Component.literal("[428] " + msg).withStyle(ChatFormatting.YELLOW), false);
         }
     }
 }

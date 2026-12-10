@@ -1,4 +1,7 @@
 package smp.carpet428.client;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -6,18 +9,18 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.PlayerSkinDrawer;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.PlayerFaceExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 import smp.carpet428.Carpet428;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiScreen;
@@ -64,10 +67,10 @@ public final class Menu428Screen extends UiScreen {
     /** Vuelve al menú desde la pantalla abierta desde él. */
     public static boolean goBack() {
         Menu428Screen target = returnTo;
-        if (target == null || target.client == null) return false;
+        if (target == null || target.minecraft == null) return false;
         returnTo = null;
         menuChild = null;
-        target.client.setScreen(target);
+        target.minecraft.gui.setScreen(target);
         return true;
     }
 
@@ -129,16 +132,16 @@ public final class Menu428Screen extends UiScreen {
     private int searchX, searchY, searchW;
 
     public Menu428Screen(@Nullable Screen parent) {
-        super(Text.literal("Menú 428"));
+        super(Component.literal("Menú 428"));
         this.parent = parent;
     }
 
     @Override
     protected void init() {
-        search = new UiTextField(textRenderer, 0, 0, 100, SEARCH_H, "Buscar apartado…  ( / )");
+        search = new UiTextField(font, 0, 0, 100, SEARCH_H, "Buscar apartado…  ( / )");
         search.setMaxLength(32);
-        search.setText(query);
-        addSelectableChild(search);
+        search.setValue(query);
+        addWidget(search);
         requestState();
     }
 
@@ -149,8 +152,8 @@ public final class Menu428Screen extends UiScreen {
     }
 
     @Override
-    public void close() {
-        if (client != null) client.setScreen(parent);
+    public void onClose() {
+        if (minecraft != null) minecraft.gui.setScreen(parent);
     }
 
     private static List<Section> buildSections(DockState s) {
@@ -158,7 +161,7 @@ public final class Menu428Screen extends UiScreen {
         // Un OP ve todos los apartados: si su regla está apagada, abrirlo la activa.
         add(out, s, s.guide, "commandGuide", "Guías", "Guías del servidor", "guide", Items.BOOKSHELF, 0);
         add(out, s, s.exploration, "explorationManager", "Mapa", "Zonas de generación del mundo", "exploration", Items.FILLED_MAP, 0);
-        add(out, s, s.waypoints, "commandWaypoints", "Waypoints", "Puntos guardados del servidor", "waypoints", Items.RECOVERY_COMPASS, 0);
+        add(out, s, s.waypoints, "commandWaypoints", "Waypoints", "Puntos guardados del servidor", "waypoints", Items.LODESTONE, 0);
         add(out, s, s.finder, "commandFinder", "Buscar", "Encontrar y contar ítems en los almacenes", "finder", Items.SPYGLASS, 0);
         add(out, s, s.projects, "commandProjects", "Proyectos", "Planos, materiales y subregiones", "projects", Items.SHULKER_BOX, 1);
         add(out, s, s.perimeters, "commandPerimeters", "Perímetros", "Zonas, paleta de bloques y guías 3D", "perimeters", Items.TNT, 1);
@@ -171,7 +174,7 @@ public final class Menu428Screen extends UiScreen {
     }
 
     private static void add(List<Section> out, DockState s, boolean on, String rule, String title, String desc, String id,
-                            net.minecraft.item.Item icon, int group) {
+                            net.minecraft.world.item.Item icon, int group) {
         if (on) out.add(new Section(title, desc, id, new ItemStack(icon), null, group));
         else if (s.isOp) out.add(new Section(title, desc + "  ·  se activará la regla " + rule, id, new ItemStack(icon), rule, group));
     }
@@ -193,7 +196,7 @@ public final class Menu428Screen extends UiScreen {
     }
 
     private void openSection(Section section) {
-        if (client == null) return;
+        if (minecraft == null) return;
         Screen local = switch (section.id) {
             case "waypoints" -> new WaypointsScreen(this);
             case "finder" -> new FinderScreen(this);
@@ -208,7 +211,7 @@ public final class Menu428Screen extends UiScreen {
         }
         lastSectionId = section.id;
         returnTo = this;
-        if (local != null) client.setScreen(local);
+        if (local != null) minecraft.gui.setScreen(local);
         else {
             RegistryScreen.openNext = "registry".equals(section.id);
             ClientPlayNetworking.send(new ScreenOpenRequestPayload(section.id));
@@ -217,20 +220,20 @@ public final class Menu428Screen extends UiScreen {
 
     /** Abre el cuadro de nueva nota; si la regla está apagada y eres OP, la activa antes. */
     private void openNoteInput(DockState s) {
-        if (client == null || (!s.todoList && !s.isOp)) return;
+        if (minecraft == null || (!s.todoList && !s.isOp)) return;
         if (!s.todoList) {
             command("carpet todoList true", false);
             s.todoList = true;
             requestState();
         }
-        client.setScreen(new TodoQuickInputScreen());
+        minecraft.gui.setScreen(new TodoQuickInputScreen());
     }
 
     /** Ejecuta un comando; si leave, vuelve al juego. */
     private void command(String cmd, boolean leave) {
-        if (client == null || client.player == null || client.player.networkHandler == null) return;
-        client.player.networkHandler.sendChatCommand(cmd);
-        if (leave) client.setScreen(null);
+        if (minecraft == null || minecraft.player == null || minecraft.player.connection == null) return;
+        minecraft.player.connection.sendCommand(cmd);
+        if (leave) minecraft.gui.setScreen(null);
     }
 
     private static boolean over(int x, int y, int w, int h, int mx, int my) {
@@ -238,25 +241,25 @@ public final class Menu428Screen extends UiScreen {
     }
 
     /** Botón plano con texto centrado; registra su zona clicable. */
-    private void button(DrawContext c, int x, int y, int w, int h, String label, boolean active, int mx, int my, @Nullable Runnable action) {
+    private void button(GuiGraphicsExtractor c, int x, int y, int w, int h, String label, boolean active, int mx, int my, @Nullable Runnable action) {
         boolean hover = action != null && over(x, y, w, h, mx, my);
         int bg = active ? Theme428.CARD_SELECTED : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG;
         int border = active ? Theme428.TEXT_PRIMARY : hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE;
         Theme428.drawCard(c, x, y, w, h, bg, border);
         int color = action == null && !active ? Theme428.TEXT_MUTED : active || hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY;
-        c.drawText(textRenderer, label, x + (w - textRenderer.getWidth(label)) / 2, y + (h - 7) / 2, color, false);
+        c.text(font, label, x + (w - font.width(label)) / 2, y + (h - 7) / 2, color, false);
         if (action != null) hits.add(new Hit(x, y, w, h, action));
     }
 
-    private void label(DrawContext c, String text, int x, int y) {
-        c.drawText(textRenderer, text, x, y, Theme428.TEXT_MUTED, false);
+    private void label(GuiGraphicsExtractor c, String text, int x, int y) {
+        c.text(font, text, x, y, Theme428.TEXT_MUTED, false);
     }
 
     /** Enlace de texto alineado a la derecha (Editar, + Nota). */
-    private void link(DrawContext c, String text, int right, int y, int mx, int my, Runnable action) {
-        int tw = textRenderer.getWidth(text);
+    private void link(GuiGraphicsExtractor c, String text, int right, int y, int mx, int my, Runnable action) {
+        int tw = font.width(text);
         boolean hover = over(right - tw - 2, y - 2, tw + 4, 12, mx, my);
-        c.drawText(textRenderer, text, right - tw, y, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+        c.text(font, text, right - tw, y, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
         hits.add(new Hit(right - tw - 2, y - 2, tw + 4, 12, action));
     }
 
@@ -266,19 +269,19 @@ public final class Menu428Screen extends UiScreen {
 
     private String menuKeyName() {
         if (ScreenKeybinds.menuKey == null) return "Tab";
-        return ScreenKeybinds.menuKey.getBoundKeyLocalizedText().getString();
+        return ScreenKeybinds.menuKey.getTranslatedKeyMessage().getString();
     }
 
     @Override
-    public void render(DrawContext c, int mx, int my, float delta) {
-        super.render(c, mx, my, delta);
+    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
+        super.extractRenderState(c, mx, my, delta);
         hits.clear();
         tiles.clear();
         hoverDesc = null;
-        if (client == null || client.player == null) return;
+        if (minecraft == null || minecraft.player == null) return;
         DockState s = DockOverlay428.state();
         sections = buildSections(s);
-        String typed = search.getText();
+        String typed = search.getValue();
         if (!typed.equals(query)) {
             query = typed;
             selected = query.isBlank() ? -1 : 0;
@@ -301,49 +304,49 @@ public final class Menu428Screen extends UiScreen {
         renderFooter(c, bodyBottom);
     }
 
-    private List<PlayerListEntry> onlinePlayers() {
-        Collection<PlayerListEntry> entries = client.getNetworkHandler() != null ? client.getNetworkHandler().getPlayerList() : List.of();
-        List<PlayerListEntry> players = new ArrayList<>(entries);
-        players.sort(Comparator.comparing(e -> e.getProfile().getName().toLowerCase(Locale.ROOT)));
+    private List<PlayerInfo> onlinePlayers() {
+        Collection<PlayerInfo> entries = minecraft.getConnection() != null ? minecraft.getConnection().getOnlinePlayers() : List.of();
+        List<PlayerInfo> players = new ArrayList<>(entries);
+        players.sort(Comparator.comparing(e -> e.getProfile().name().toLowerCase(Locale.ROOT)));
         return players;
     }
 
-    private void renderHeader(DrawContext c, DockState s, int mx, int my) {
+    private void renderHeader(GuiGraphicsExtractor c, DockState s, int mx, int my) {
         Theme428.drawHeader(c, panelX, panelY, panelW, HEADER_H);
-        c.drawTexture(RenderPipelines.GUI_TEXTURED, LOGO, panelX + 10, panelY + 10, 0f, 0f, 24, 24, 24, 24);
-        c.drawTextWithShadow(textRenderer, "428", panelX + 42, panelY + 11, Theme428.TEXT_PRIMARY);
+        c.blit(RenderPipelines.GUI_TEXTURED, LOGO, panelX + 10, panelY + 10, 0f, 0f, 24, 24, 24, 24);
+        c.text(font, "428", panelX + 42, panelY + 11, Theme428.TEXT_PRIMARY);
         int online = onlinePlayers().size();
         String base = s.activeTime != null && !s.activeTime.isEmpty() ? s.activeTime : "Menú del servidor";
         String sub = base + "  ·  " + online + " en línea";
-        c.drawText(textRenderer, sub, panelX + 42, panelY + 24, Theme428.TEXT_SECONDARY, false);
-        int leftEnd = panelX + 42 + Math.max(textRenderer.getWidth("428"), textRenderer.getWidth(sub)) + 14;
+        c.text(font, sub, panelX + 42, panelY + 24, Theme428.TEXT_SECONDARY, false);
+        int leftEnd = panelX + 42 + Math.max(font.width("428"), font.width(sub)) + 14;
 
         drawCloseButton(c, mx, my);
-        hits.add(new Hit(panelX + panelW - 28, panelY + 10, 20, 20, this::close));
+        hits.add(new Hit(panelX + panelW - 28, panelY + 10, 20, 20, this::onClose));
 
         // Config del dock de Tab, junto a cerrar.
         int gx = panelX + panelW - 52;
         boolean gearHover = over(gx, panelY + 10, 20, 20, mx, my);
         if (gearHover) {
             c.fill(gx, panelY + 10, gx + 20, panelY + 30, Theme428.CARD_HOVER);
-            c.drawBorder(gx, panelY + 10, 20, 20, Theme428.BORDER_BRIGHT);
+            c.outline(gx, panelY + 10, 20, 20, Theme428.BORDER_BRIGHT);
             hoverDesc = "Configurar el dock de Tab: qué ves al mantener Tab";
         }
         Theme428.drawGear(c, gx + 4, panelY + 14, gearHover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
-        hits.add(new Hit(gx, panelY + 10, 20, 20, () -> client.setScreen(new DockConfigScreen(this))));
+        hits.add(new Hit(gx, panelY + 10, 20, 20, () -> minecraft.gui.setScreen(new DockConfigScreen(this))));
 
         int rx = panelX + panelW - 60;
         if (s.isOp) {
-            int bw = textRenderer.getWidth("OP") + 10;
+            int bw = font.width("OP") + 10;
             rx -= bw;
-            Theme428.drawBadge(c, textRenderer, rx, panelY + 15, "OP", Theme428.CARD_SELECTED, Theme428.TEXT_PRIMARY);
+            Theme428.drawBadge(c, font, rx, panelY + 15, "OP", Theme428.CARD_SELECTED, Theme428.TEXT_PRIMARY);
             rx -= 6;
         }
-        String name = client.player.getGameProfile().getName();
-        PlayerListEntry self = client.getNetworkHandler() != null ? client.getNetworkHandler().getPlayerListEntry(client.player.getUuid()) : null;
-        int nx = rx - textRenderer.getWidth(name);
-        c.drawText(textRenderer, name, nx, panelY + 18, Theme428.TEXT_PRIMARY, false);
-        if (self != null) PlayerSkinDrawer.draw(c, self.getSkinTextures(), nx - 12, panelY + 17, 8);
+        String name = minecraft.player.getGameProfile().name();
+        PlayerInfo self = minecraft.getConnection() != null ? minecraft.getConnection().getPlayerInfo(minecraft.player.getUUID()) : null;
+        int nx = rx - font.width(name);
+        c.text(font, name, nx, panelY + 18, Theme428.TEXT_PRIMARY, false);
+        if (self != null) PlayerFaceExtractor.extractRenderState(c, self.getSkin(), nx - 12, panelY + 17, 8);
         int rightStart = nx - 12 - 14;
 
         // Selector de servidor centrado en la cabecera.
@@ -362,12 +365,12 @@ public final class Menu428Screen extends UiScreen {
 
     /** Cámara y Careful break salen si su regla está activa; a un OP le salen siempre y el clic activa la regla. */
     private boolean hasQuickRow(DockState s) {
-        boolean showDims = s.dimension && (client.player.isCreative() || client.player.isSpectator());
+        boolean showDims = s.dimension && (minecraft.player.isCreative() || minecraft.player.isSpectator());
         boolean csOn = s.cameraMode != null && !"off".equals(s.cameraMode);
         return showDims || s.isOp || csOn || s.carefulBreak;
     }
 
-    private void renderMain(DrawContext c, DockState s, int x, int y, int w, int h, int mx, int my, float delta) {
+    private void renderMain(GuiGraphicsExtractor c, DockState s, int x, int y, int w, int h, int mx, int my, float delta) {
         // Búsqueda de apartados: "/" la enfoca, Enter abre el primero.
         searchX = x;
         searchY = y;
@@ -383,7 +386,7 @@ public final class Menu428Screen extends UiScreen {
         if (visible.isEmpty()) {
             String msg = query.isBlank() ? "No hay apartados activos en este servidor."
                 : "Ningún apartado coincide con «" + query.trim() + "».";
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, msg, w), x, top + 4, Theme428.TEXT_SECONDARY, false);
+            c.text(font, Theme428.ellipsize(font, msg, w), x, top + 4, Theme428.TEXT_SECONDARY, false);
         } else {
             renderTiles(c, s, x, top, w, bottom - top, mx, my);
         }
@@ -391,7 +394,7 @@ public final class Menu428Screen extends UiScreen {
     }
 
     /** Apartados agrupados (Juego, Construcción, Admin); si no caben, rejilla compacta sin grupos. */
-    private void renderTiles(DrawContext c, DockState s, int x, int y, int w, int h, int mx, int my) {
+    private void renderTiles(GuiGraphicsExtractor c, DockState s, int x, int y, int w, int h, int mx, int my) {
         List<List<Integer>> groups = new ArrayList<>();
         for (int g = 0; g < GROUPS.length; g++) groups.add(new ArrayList<>());
         for (int i = 0; i < visible.size(); i++) groups.get(visible.get(i).group).add(i);
@@ -436,7 +439,7 @@ public final class Menu428Screen extends UiScreen {
         }
     }
 
-    private void drawTile(DrawContext c, DockState s, int i, int tx, int ty, int tw, int th, int mx, int my) {
+    private void drawTile(GuiGraphicsExtractor c, DockState s, int i, int tx, int ty, int tw, int th, int mx, int my) {
         Section sec = visible.get(i);
         boolean hover = over(tx, ty, tw, th, mx, my);
         boolean sel = i == selected;
@@ -450,18 +453,18 @@ public final class Menu428Screen extends UiScreen {
             float sc = th >= 60 ? 2f : th >= 50 ? 1.5f : 1f;
             int is = Math.round(16 * sc);
             int iy = ty + (th - is - 14) / 2;
-            c.getMatrices().pushMatrix();
-            c.getMatrices().translate(tx + (tw - is) / 2f, iy);
-            c.getMatrices().scale(sc, sc);
-            c.drawItem(sec.icon, 0, 0);
-            c.getMatrices().popMatrix();
-            String title = Theme428.ellipsize(textRenderer, sec.title, tw - 6);
-            c.drawText(textRenderer, title, tx + (tw - textRenderer.getWidth(title)) / 2, iy + is + 6, titleColor, false);
+            c.pose().pushMatrix();
+            c.pose().translate(tx + (tw - is) / 2f, iy);
+            c.pose().scale(sc, sc);
+            c.item(sec.icon, 0, 0);
+            c.pose().popMatrix();
+            String title = Theme428.ellipsize(font, sec.title, tw - 6);
+            c.text(font, title, tx + (tw - font.width(title)) / 2, iy + is + 6, titleColor, false);
         } else {
-            c.drawItem(sec.icon, tx + 14, ty + (th - 16) / 2);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, sec.title, tw - 40), tx + 34, ty + (th - 7) / 2, titleColor, false);
+            c.item(sec.icon, tx + 14, ty + (th - 16) / 2);
+            c.text(font, Theme428.ellipsize(font, sec.title, tw - 40), tx + 34, ty + (th - 7) / 2, titleColor, false);
         }
-        if (i < 10) c.drawText(textRenderer, String.valueOf((i + 1) % 10), tx + 4, ty + 4, Theme428.TEXT_MUTED, false);
+        if (i < 10) c.text(font, String.valueOf((i + 1) % 10), tx + 4, ty + 4, Theme428.TEXT_MUTED, false);
 
         // Insignias: lo que tiene datos se cuenta, lo que trabaja lleva un punto.
         String badge = null;
@@ -485,25 +488,25 @@ public final class Menu428Screen extends UiScreen {
             default -> { }
         }
         if (badge != null) {
-            int bw = textRenderer.getWidth(badge) + 10;
-            Theme428.drawBadge(c, textRenderer, tx + tw - bw - 3, ty + 3, badge, Theme428.CARD_SELECTED, Theme428.TEXT_PRIMARY);
+            int bw = font.width(badge) + 10;
+            Theme428.drawBadge(c, font, tx + tw - bw - 3, ty + 3, badge, Theme428.CARD_SELECTED, Theme428.TEXT_PRIMARY);
         }
         if (hover) hoverDesc = sec.title + ": " + sec.desc + (badgeDesc != null ? "  ·  " + badgeDesc : "");
         tiles.add(new Tile(i, tx, ty, tw, th));
         hits.add(new Hit(tx, ty, tw, th, () -> openSection(sec)));
     }
 
-    private void renderQuick(DrawContext c, DockState s, int x, int py, int w, int mx, int my) {
-        boolean showDims = s.dimension && (client.player.isCreative() || client.player.isSpectator());
+    private void renderQuick(GuiGraphicsExtractor c, DockState s, int x, int py, int w, int mx, int my) {
+        boolean showDims = s.dimension && (minecraft.player.isCreative() || minecraft.player.isSpectator());
         boolean csOn = s.cameraMode != null && !"off".equals(s.cameraMode);
         boolean cbOn = s.carefulBreak;
         label(c, "RÁPIDO", x, py - 11);
         int qx = x;
         if (showDims) {
-            String current = client.player.getWorld().getRegistryKey().getValue().toString();
+            String current = minecraft.player.level().dimension().identifier().toString();
             String[][] dims = {{"Overworld", "minecraft:overworld", "overworld"}, {"Nether", "minecraft:the_nether", "nether"}, {"End", "minecraft:the_end", "end"}};
             for (String[] d : dims) {
-                int bw = textRenderer.getWidth(d[0]) + 12;
+                int bw = font.width(d[0]) + 12;
                 boolean here = d[1].equals(current);
                 button(c, qx, py, bw, 16, d[0], here, mx, my, here ? null : () -> command(d[2], true));
                 if (over(qx, py, bw, 16, mx, my)) hoverDesc = here ? "Ya estás en " + d[0] : "Ir a " + d[0];
@@ -512,9 +515,9 @@ public final class Menu428Screen extends UiScreen {
             qx += 6;
         }
         if (csOn || s.isOp) {
-            boolean on = csOn && client.player.isSpectator();
+            boolean on = csOn && minecraft.player.isSpectator();
             String text = on ? "Cámara (/cs): on" : "Cámara (/cs)";
-            int bw = textRenderer.getWidth(text) + 12;
+            int bw = font.width(text) + 12;
             button(c, qx, py, bw, 16, text, on, mx, my, () -> {
                 if (!csOn) command("carpet cameraMode on", false);
                 command("cs", true);
@@ -532,13 +535,13 @@ public final class Menu428Screen extends UiScreen {
         boolean on = cbOn && !"off".equals(mode);
         if (on) lastCarefulMode = mode;
         String text = "Careful break";
-        int tw = textRenderer.getWidth(text);
-        int modeW = on ? textRenderer.getWidth("always") + 12 : 0;
+        int tw = font.width(text);
+        int modeW = on ? font.width("always") + 12 : 0;
         int total = tw + 6 + 20 + (on ? 4 + modeW : 0);
         if (qx + total > x + w) return;
         int swX = qx + tw + 6;
         boolean hover = over(qx, py, tw + 26, 16, mx, my);
-        c.drawText(textRenderer, text, qx, py + 4, hover || on ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+        c.text(font, text, qx, py + 4, hover || on ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
         Theme428.drawCard(c, swX, py + 3, 20, 10, on ? Theme428.CARD_SELECTED : Theme428.INPUT_BG,
             on ? Theme428.TEXT_PRIMARY : hover ? Theme428.BORDER_BRIGHT : Theme428.INPUT_BORDER);
         int knobX = on ? swX + 11 : swX + 2;
@@ -583,7 +586,7 @@ public final class Menu428Screen extends UiScreen {
 
     private record Resume(ItemStack icon, String title, String detail, Runnable action, String desc) {}
 
-    private void renderSide(DrawContext c, DockState s, int x, int y, int w, int h, int mx, int my) {
+    private void renderSide(GuiGraphicsExtractor c, DockState s, int x, int y, int w, int h, int mx, int my) {
         int bottom = y + h;
         int py = renderContinue(c, x, y, w, mx, my);
 
@@ -595,19 +598,19 @@ public final class Menu428Screen extends UiScreen {
             label(c, "TAREAS", x, py);
             if (s.isOp) {
                 link(c, "Editar", x + w, py, mx, my,
-                    () -> client.setScreen(new MotdTasksScreen(this, DockOverlay428.cachedTasks(), true)));
+                    () -> minecraft.gui.setScreen(new MotdTasksScreen(this, DockOverlay428.cachedTasks(), true)));
             }
             py += 13;
             if (tasks.isEmpty()) {
-                c.drawText(textRenderer, "Sin tareas", x, py, Theme428.TEXT_MUTED, false);
+                c.text(font, "Sin tareas", x, py, Theme428.TEXT_MUTED, false);
                 py += 10;
             }
             int taskLimit = Math.min(bottom - 40, py + 5 * 10);
             outer:
             for (int i = 0; i < tasks.size(); i++) {
-                for (OrderedText line : textRenderer.wrapLines(Text.literal("· ").append(MotdMarkup.parse(tasks.get(i))), w)) {
+                for (FormattedCharSequence line : font.split(Component.literal("· ").append(MotdMarkup.parse(tasks.get(i))), w)) {
                     if (py + 10 > taskLimit) break outer;
-                    c.drawText(textRenderer, line, x, py, Theme428.TEXT_PRIMARY, false);
+                    c.text(font, line, x, py, Theme428.TEXT_PRIMARY, false);
                     py += 10;
                 }
             }
@@ -620,33 +623,33 @@ public final class Menu428Screen extends UiScreen {
         py += 7;
         label(c, "MIS NOTAS", x, py);
         link(c, "+ Nota", x + w, py, mx, my, () -> openNoteInput(s));
-        if (over(x + w - textRenderer.getWidth("+ Nota") - 2, py - 2, textRenderer.getWidth("+ Nota") + 4, 12, mx, my)) {
+        if (over(x + w - font.width("+ Nota") - 2, py - 2, font.width("+ Nota") + 4, 12, mx, my)) {
             hoverDesc = "Añadir una nota personal  ·  atajo N";
         }
         py += 13;
         List<String> todos = s.todos != null ? s.todos : List.of();
         if (todos.isEmpty()) {
-            c.drawText(textRenderer, "Sin notas", x, py, Theme428.TEXT_MUTED, false);
+            c.text(font, "Sin notas", x, py, Theme428.TEXT_MUTED, false);
             return;
         }
         for (int i = 0; i < todos.size(); i++) {
-            List<OrderedText> wrapped = textRenderer.wrapLines(Text.literal(todos.get(i)), w - 12);
+            List<FormattedCharSequence> wrapped = font.split(Component.literal(todos.get(i)), w - 12);
             if (py + wrapped.size() * 10 > bottom) {
-                c.drawText(textRenderer, "+" + (todos.size() - i) + " más", x, Math.min(py, bottom - 9), Theme428.TEXT_MUTED, false);
+                c.text(font, "+" + (todos.size() - i) + " más", x, Math.min(py, bottom - 9), Theme428.TEXT_MUTED, false);
                 break;
             }
             int idx = i;
             int dx = x + w - 8;
             boolean hover = over(dx - 1, py - 1, 10, 10, mx, my);
-            c.drawText(textRenderer, "×", dx, py, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+            c.text(font, "×", dx, py, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
             if (hover) hoverDesc = "Borrar esta nota";
             hits.add(new Hit(dx - 1, py - 1, 10, 10, () -> {
                 if (ClientPlayNetworking.canSend(TodoActionPayload.ID)) {
                     ClientPlayNetworking.send(new TodoActionPayload("delete", idx, ""));
                 }
             }));
-            for (OrderedText line : wrapped) {
-                c.drawText(textRenderer, line, x, py, Theme428.TEXT_PRIMARY, false);
+            for (FormattedCharSequence line : wrapped) {
+                c.text(font, line, x, py, Theme428.TEXT_PRIMARY, false);
                 py += 10;
             }
             py += 2;
@@ -654,7 +657,7 @@ public final class Menu428Screen extends UiScreen {
     }
 
     /** Bloque "Continuar": último apartado abierto y lo que el jugador tiene en marcha. Devuelve la y siguiente. */
-    private int renderContinue(DrawContext c, int x, int y, int w, int mx, int my) {
+    private int renderContinue(GuiGraphicsExtractor c, int x, int y, int w, int mx, int my) {
         label(c, "CONTINUAR", x, y);
         int cy = y + 12;
         List<Resume> items = new ArrayList<>();
@@ -680,7 +683,7 @@ public final class Menu428Screen extends UiScreen {
                 "Perímetro activo en el HUD"));
         }
         if (items.isEmpty()) {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Nada en marcha todavía", w), x, cy, Theme428.TEXT_MUTED, false);
+            c.text(font, Theme428.ellipsize(font, "Nada en marcha todavía", w), x, cy, Theme428.TEXT_MUTED, false);
             return cy + 16;
         }
         int ch = 26;
@@ -688,10 +691,10 @@ public final class Menu428Screen extends UiScreen {
             boolean hover = over(x, cy, w, ch, mx, my);
             Theme428.drawCard(c, x, cy, w, ch, hover ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG,
                 hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-            c.drawItem(r.icon, x + 5, cy + 5);
+            c.item(r.icon, x + 5, cy + 5);
             int tw = w - 30;
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, r.title, tw), x + 25, cy + 4, Theme428.TEXT_PRIMARY, false);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, r.detail, tw), x + 25, cy + 14, Theme428.TEXT_SECONDARY, false);
+            c.text(font, Theme428.ellipsize(font, r.title, tw), x + 25, cy + 4, Theme428.TEXT_PRIMARY, false);
+            c.text(font, Theme428.ellipsize(font, r.detail, tw), x + 25, cy + 14, Theme428.TEXT_SECONDARY, false);
             if (hover) hoverDesc = r.desc;
             hits.add(new Hit(x, cy, w, ch, r.action));
             cy += ch + 4;
@@ -700,46 +703,47 @@ public final class Menu428Screen extends UiScreen {
     }
 
     /** Pie: descripción de lo que señala el ratón o, en reposo, quién está en línea y los atajos. */
-    private void renderFooter(DrawContext c, int bodyBottom) {
+    private void renderFooter(GuiGraphicsExtractor c, int bodyBottom) {
         Theme428.drawFooter(c, panelX, bodyBottom, panelW, panelY + panelH);
         int ty = bodyBottom + 7;
         int left = panelX + 12;
         if (hoverDesc != null) {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, hoverDesc, panelW - 24), left, ty, Theme428.TEXT_SECONDARY, false);
+            c.text(font, Theme428.ellipsize(font, hoverDesc, panelW - 24), left, ty, Theme428.TEXT_SECONDARY, false);
             return;
         }
         if (selected >= 0 && selected < visible.size()) {
             Section sec = visible.get(selected);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, sec.title + ": " + sec.desc + "  ·  Enter abrir", panelW - 24),
+            c.text(font, Theme428.ellipsize(font, sec.title + ": " + sec.desc + "  ·  Enter abrir", panelW - 24),
                 left, ty, Theme428.TEXT_SECONDARY, false);
             return;
         }
         String hint = menuKeyName() + " cierra · 1-9 abre · / busca · N nota";
-        int hintX = panelX + panelW - 12 - textRenderer.getWidth(hint);
-        c.drawText(textRenderer, hint, hintX, ty, Theme428.TEXT_MUTED, false);
+        int hintX = panelX + panelW - 12 - font.width(hint);
+        c.text(font, hint, hintX, ty, Theme428.TEXT_MUTED, false);
 
         // Jugadores en línea en una sola línea: cabeza + nombre mientras quepan.
         int limit = hintX - 12;
-        List<PlayerListEntry> players = onlinePlayers();
+        List<PlayerInfo> players = onlinePlayers();
         int px = left;
         for (int i = 0; i < players.size(); i++) {
-            PlayerListEntry e = players.get(i);
-            String name = e.getProfile().getName();
-            int need = 12 + textRenderer.getWidth(name) + 8;
+            PlayerInfo e = players.get(i);
+            String name = e.getProfile().name();
+            int need = 12 + font.width(name) + 8;
             String more = "+" + (players.size() - i) + " más";
             boolean lastOne = i == players.size() - 1;
-            if (px + need > limit - (lastOne ? 0 : textRenderer.getWidth(more) + 4)) {
-                if (px + textRenderer.getWidth(more) <= limit) c.drawText(textRenderer, more, px, ty, Theme428.TEXT_MUTED, false);
+            if (px + need > limit - (lastOne ? 0 : font.width(more) + 4)) {
+                if (px + font.width(more) <= limit) c.text(font, more, px, ty, Theme428.TEXT_MUTED, false);
                 break;
             }
-            PlayerSkinDrawer.draw(c, e.getSkinTextures(), px, ty - 1, 8);
-            c.drawText(textRenderer, name, px + 11, ty, Theme428.TEXT_SECONDARY, false);
+            PlayerFaceExtractor.extractRenderState(c, e.getSkin(), px, ty - 1, 8);
+            c.text(font, name, px + 11, ty, Theme428.TEXT_SECONDARY, false);
             px += need;
         }
     }
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (button == 0) {
             for (Hit hit : List.copyOf(hits)) {
                 if (hit.contains(mx, my)) {
@@ -749,7 +753,7 @@ public final class Menu428Screen extends UiScreen {
             }
         }
         if (!(mx >= searchX && mx < searchX + searchW && my >= searchY && my < searchY + SEARCH_H)) setFocused(null);
-        return super.mouseClicked(mx, my, button);
+        return super.mouseClicked(event428, doubleClick428);
     }
 
     /** Flechas: izquierda/derecha recorren en orden; arriba/abajo saltan al apartado más cercano de otra fila. */
@@ -784,35 +788,36 @@ public final class Menu428Screen extends UiScreen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+    public boolean keyPressed(KeyEvent event428) {
+        int keyCode = event428.key(), scanCode = event428.keycode(), modifiers = event428.modifiers();
         boolean typing = searchFocused();
-        if (ScreenKeybinds.menuKey != null && ScreenKeybinds.menuKey.matchesKey(keyCode, scanCode)
-            && (!typing || keyCode == GLFW.GLFW_KEY_TAB)) {
-            close();
+        if (ScreenKeybinds.menuKey != null && ScreenKeybinds.menuKey.matches(event428)
+            && (!typing || keyCode == InputConstants.KEY_TAB)) {
+            onClose();
             return true;
         }
         if (typing) {
             switch (keyCode) {
-                case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+                case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
                     if (!visible.isEmpty()) openSection(visible.get(Math.max(0, selected)));
                     return true;
                 }
-                case GLFW.GLFW_KEY_ESCAPE -> {
-                    if (!search.getText().isEmpty()) search.setText("");
+                case InputConstants.KEY_ESCAPE -> {
+                    if (!search.getValue().isEmpty()) search.setValue("");
                     else setFocused(null);
                     return true;
                 }
-                case GLFW.GLFW_KEY_DOWN -> { moveSelection(1, 0); return true; }
-                case GLFW.GLFW_KEY_UP -> { moveSelection(-1, 0); return true; }
-                default -> { return super.keyPressed(keyCode, scanCode, modifiers); }
+                case InputConstants.KEY_DOWN -> { moveSelection(1, 0); return true; }
+                case InputConstants.KEY_UP -> { moveSelection(-1, 0); return true; }
+                default -> { return super.keyPressed(event428); }
             }
         }
         switch (keyCode) {
-            case GLFW.GLFW_KEY_RIGHT -> { moveSelection(1, 0); return true; }
-            case GLFW.GLFW_KEY_LEFT -> { moveSelection(-1, 0); return true; }
-            case GLFW.GLFW_KEY_DOWN -> { moveSelection(0, 1); return true; }
-            case GLFW.GLFW_KEY_UP -> { moveSelection(0, -1); return true; }
-            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER, GLFW.GLFW_KEY_SPACE -> {
+            case InputConstants.KEY_RIGHT -> { moveSelection(1, 0); return true; }
+            case InputConstants.KEY_LEFT -> { moveSelection(-1, 0); return true; }
+            case InputConstants.KEY_DOWN -> { moveSelection(0, 1); return true; }
+            case InputConstants.KEY_UP -> { moveSelection(0, -1); return true; }
+            case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER, InputConstants.KEY_SPACE -> {
                 if (selected >= 0 && selected < visible.size()) openSection(visible.get(selected));
                 else moveSelection(0, 0);
                 return true;
@@ -820,18 +825,19 @@ public final class Menu428Screen extends UiScreen {
             default -> { }
         }
         // Atajos 1-9 y 0 (décimo). Con Shift no: en teclados españoles "/" es Shift+7.
-        boolean plain = (modifiers & (GLFW.GLFW_MOD_SHIFT | GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_ALT)) == 0;
-        int idx = keyCode == GLFW.GLFW_KEY_0 ? 9 : keyCode - GLFW.GLFW_KEY_1;
+        boolean plain = (modifiers & (InputConstants.MOD_SHIFT | InputConstants.MOD_CONTROL | InputConstants.MOD_ALT)) == 0;
+        int idx = keyCode == InputConstants.KEY_0 ? 9 : keyCode - InputConstants.KEY_1;
         if (plain && idx >= 0 && idx < 10 && idx < visible.size()) {
             selected = idx;
             openSection(visible.get(idx));
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event428);
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(CharacterEvent event428) {
+        char chr = (char) event428.codepoint(); int modifiers = 0;
         if (!searchFocused()) {
             if (chr == '/') {
                 setFocused(search);
@@ -842,6 +848,6 @@ public final class Menu428Screen extends UiScreen {
                 return true;
             }
         }
-        return super.charTyped(chr, modifiers);
+        return super.charTyped(event428);
     }
 }

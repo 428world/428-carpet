@@ -1,4 +1,6 @@
 package smp.carpet428.client;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
@@ -12,18 +14,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import com.mojang.blaze3d.platform.InputConstants;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiButton;
 import smp.carpet428.client.ui.UiScreen;
@@ -195,7 +194,7 @@ public final class StatsScreen extends UiScreen {
     private UiButton sbCancelButton;
 
     public StatsScreen(String json) {
-        super(Text.literal("Stats"));
+        super(Component.literal("Stats"));
         applySnapshot(json);
         requestSelectedObjectiveDetail();
     }
@@ -235,8 +234,8 @@ public final class StatsScreen extends UiScreen {
     }
 
     private void openRegistry() {
-        if (client == null) return;
-        client.setScreen(new RegistryScreen(lastJson));
+        if (minecraft == null) return;
+        minecraft.gui.setScreen(new RegistryScreen(lastJson));
         ClientPlayNetworking.send(new ScreenOpenRequestPayload("registry"));
     }
 
@@ -275,7 +274,7 @@ public final class StatsScreen extends UiScreen {
     }
 
     private List<ScoreboardEntrySnapshot> filteredPlayers() {
-        String q = objectiveSearchField != null ? objectiveSearchField.getText().trim().toLowerCase(Locale.ROOT) : "";
+        String q = objectiveSearchField != null ? objectiveSearchField.getValue().trim().toLowerCase(Locale.ROOT) : "";
         if (q.isEmpty()) return scorePlayers;
         List<ScoreboardEntrySnapshot> out = new ArrayList<>();
         for (ScoreboardEntrySnapshot p : scorePlayers) {
@@ -388,9 +387,9 @@ public final class StatsScreen extends UiScreen {
         return String.format(Locale.US, "%,d", v);
     }
 
-    private static Text displayText(ScoreboardObjectiveSnapshot o) {
+    private static Component displayText(ScoreboardObjectiveSnapshot o) {
         if (o.displayNameMarkup != null && !o.displayNameMarkup.isEmpty()) return MotdMarkup.parse(o.displayNameMarkup);
-        return Text.literal(o.displayName != null && !o.displayName.isEmpty() ? o.displayName : o.name);
+        return Component.literal(o.displayName != null && !o.displayName.isEmpty() ? o.displayName : o.name);
     }
 
     private static int badgeBg(String badge) {
@@ -415,21 +414,21 @@ public final class StatsScreen extends UiScreen {
 
     @Override
     protected void init() {
-        String prevScoreQuery = scoreSearchField != null ? scoreSearchField.getText() : "";
-        String prevObjQuery = objectiveSearchField != null ? objectiveSearchField.getText() : "";
-        String prevInline = inlineScoreField != null ? inlineScoreField.getText() : "";
-        String prevSbName = sbNameField != null ? sbNameField.getText() : "";
-        String prevSbDisplay = sbDisplayField != null ? sbDisplayField.getText() : "";
-        String prevSbCriterion = sbCriterionField != null ? sbCriterionField.getText() : "";
-        String prevSbAlias = sbAliasField != null ? sbAliasField.getText() : "";
-        String prevAreaX1 = areaX1Field != null ? areaX1Field.getText() : "0";
-        String prevAreaZ1 = areaZ1Field != null ? areaZ1Field.getText() : "0";
-        String prevAreaX2 = areaX2Field != null ? areaX2Field.getText() : "0";
-        String prevAreaZ2 = areaZ2Field != null ? areaZ2Field.getText() : "0";
-        String prevSeedX = areaSeedXField != null ? areaSeedXField.getText() : "";
-        String prevSeedY = areaSeedYField != null ? areaSeedYField.getText() : "";
-        String prevSeedZ = areaSeedZField != null ? areaSeedZField.getText() : "";
-        clearChildren();
+        String prevScoreQuery = scoreSearchField != null ? scoreSearchField.getValue() : "";
+        String prevObjQuery = objectiveSearchField != null ? objectiveSearchField.getValue() : "";
+        String prevInline = inlineScoreField != null ? inlineScoreField.getValue() : "";
+        String prevSbName = sbNameField != null ? sbNameField.getValue() : "";
+        String prevSbDisplay = sbDisplayField != null ? sbDisplayField.getValue() : "";
+        String prevSbCriterion = sbCriterionField != null ? sbCriterionField.getValue() : "";
+        String prevSbAlias = sbAliasField != null ? sbAliasField.getValue() : "";
+        String prevAreaX1 = areaX1Field != null ? areaX1Field.getValue() : "0";
+        String prevAreaZ1 = areaZ1Field != null ? areaZ1Field.getValue() : "0";
+        String prevAreaX2 = areaX2Field != null ? areaX2Field.getValue() : "0";
+        String prevAreaZ2 = areaZ2Field != null ? areaZ2Field.getValue() : "0";
+        String prevSeedX = areaSeedXField != null ? areaSeedXField.getValue() : "";
+        String prevSeedY = areaSeedYField != null ? areaSeedYField.getValue() : "";
+        String prevSeedZ = areaSeedZField != null ? areaSeedZField.getValue() : "";
+        clearWidgets();
         computeStandardPanel();
         popupItems = null;
 
@@ -456,21 +455,21 @@ public final class StatsScreen extends UiScreen {
         sbSaveButton = null;
         sbCancelButton = null;
 
-        int regW = textRenderer.getWidth("Registro") + 20;
+        int regW = font.width("Registro") + 20;
         registryButton = UiButton.secondary(panelX + panelW - 34 - regW, panelY + 12, regW, 20, "Registro", b -> openRegistry());
-        addDrawableChild(registryButton);
+        addRenderableWidget(registryButton);
 
-        objectiveSearchField = new UiTextField(textRenderer, panelX + 8, contentTop + 8, playerMode ? SIDEBAR_W - 16 : SIDEBAR_W - 38, 18, playerMode ? "Jugador…" : "Objetivo…");
+        objectiveSearchField = new UiTextField(font, panelX + 8, contentTop + 8, playerMode ? SIDEBAR_W - 16 : SIDEBAR_W - 38, 18, playerMode ? "Jugador…" : "Objetivo…");
         objectiveSearchField.setMaxLength(64);
-        objectiveSearchField.setText(prevObjQuery);
-        objectiveSearchField.setChangedListener(s -> {
+        objectiveSearchField.setValue(prevObjQuery);
+        objectiveSearchField.setResponder(s -> {
             targetSbSidebarScroll = 0;
             sbSidebarScroll = 0;
         });
-        addSelectableChild(objectiveSearchField);
+        addWidget(objectiveSearchField);
 
         sbCreateButton = UiButton.primary(panelX + SIDEBAR_W - 26, contentTop + 8, 18, 18, "+", b -> openCreateObjectiveForm());
-        addDrawableChild(sbCreateButton);
+        addRenderableWidget(sbCreateButton);
 
         scoreRefreshButton = UiButton.secondary(panelX + panelW - 14 - 80, fy + 6, 80, 20, "Refrescar", b -> {
             statusMessage = "Actualizando scoreboards…";
@@ -486,42 +485,42 @@ public final class StatsScreen extends UiScreen {
                 }
             }
         });
-        addDrawableChild(scoreRefreshButton);
+        addRenderableWidget(scoreRefreshButton);
 
-        int pinW = textRenderer.getWidth("Mostrar en sidebar") + 20;
+        int pinW = font.width("Mostrar en sidebar") + 20;
         pinButton = UiButton.secondary(panelX + panelW - 14 - 80 - 6 - pinW, fy + 6, pinW, 20, "Mostrar en sidebar", b -> {
             ScoreboardObjectiveSnapshot sel = selectedObjectiveSnapshot();
             if (sel != null) toggleSidebarSlot(sel);
         });
-        addDrawableChild(pinButton);
+        addRenderableWidget(pinButton);
 
         if (sbPanelMode == SbPanelMode.VIEW) {
-            inlineScoreField = new UiTextField(textRenderer, 0, 0, 64, 18, "Valor");
+            inlineScoreField = new UiTextField(font, 0, 0, 64, 18, "Valor");
             inlineScoreField.setMaxLength(16);
-            inlineScoreField.setText(prevInline);
+            inlineScoreField.setValue(prevInline);
             inlineScoreField.setVisible(editingScoreOwner != null);
-            addSelectableChild(inlineScoreField);
+            addWidget(inlineScoreField);
 
             int moreW = 22;
             moreButton = UiButton.secondary(contentX + contentW - moreW, contentTop + 8, moreW, 20, "···", b -> openMorePopup());
-            addDrawableChild(moreButton);
-            int editW = textRenderer.getWidth("Editar") + 20;
+            addRenderableWidget(moreButton);
+            int editW = font.width("Editar") + 20;
             editButton = UiButton.secondary(contentX + contentW - moreW - 4 - editW, contentTop + 8, editW, 20, "Editar", b -> {
                 ScoreboardObjectiveSnapshot sel = selectedObjectiveSnapshot();
                 if (sel != null) openEditObjectiveForm(sel);
             });
-            addDrawableChild(editButton);
+            addRenderableWidget(editButton);
 
             int sortW = 110;
             int searchW = Math.max(100, contentW - sortW - 6);
-            scoreSearchField = new UiTextField(textRenderer, contentX, contentTop + 34, searchW, 20, "Entrada…");
+            scoreSearchField = new UiTextField(font, contentX, contentTop + 34, searchW, 20, "Entrada…");
             scoreSearchField.setMaxLength(80);
-            scoreSearchField.setText(prevScoreQuery);
-            scoreSearchField.setChangedListener(s -> {
+            scoreSearchField.setValue(prevScoreQuery);
+            scoreSearchField.setResponder(s -> {
                 targetListScroll = 0;
                 listScroll = 0;
             });
-            addSelectableChild(scoreSearchField);
+            addWidget(scoreSearchField);
 
             scoreSortButton = UiButton.secondary(contentX + searchW + 6, contentTop + 34, sortW, 20, "Orden: " + activeScoreSort.label, b -> {
                 activeScoreSort = activeScoreSort.next();
@@ -529,30 +528,30 @@ public final class StatsScreen extends UiScreen {
                 targetListScroll = 0;
                 listScroll = 0;
             });
-            addDrawableChild(scoreSortButton);
+            addRenderableWidget(scoreSortButton);
         } else {
             int dispLabelY = formDisplayLabelY(contentTop);
-            sbNameField = new UiTextField(textRenderer, contentX, contentTop + 35, contentW, 18, "ej: dig_diamantes");
+            sbNameField = new UiTextField(font, contentX, contentTop + 35, contentW, 18, "ej: dig_diamantes");
             sbNameField.setMaxLength(128);
-            sbNameField.setText(prevSbName);
-            addSelectableChild(sbNameField);
+            sbNameField.setValue(prevSbName);
+            addWidget(sbNameField);
 
-            sbCriterionField = new UiTextField(textRenderer, contentX, contentTop + 69, contentW, 18, "vacío = dummy");
+            sbCriterionField = new UiTextField(font, contentX, contentTop + 69, contentW, 18, "vacío = dummy");
             sbCriterionField.setMaxLength(128);
-            sbCriterionField.setText(prevSbCriterion);
-            sbCriterionField.setChangedListener(s -> criterionSugScroll = 0);
-            addSelectableChild(sbCriterionField);
+            sbCriterionField.setValue(prevSbCriterion);
+            sbCriterionField.setResponder(s -> criterionSugScroll = 0);
+            addWidget(sbCriterionField);
 
-            sbDisplayField = new UiTextField(textRenderer, contentX, dispLabelY + 11, contentW, 18, "Ej: \\gold\\boldMi Scoreboard (vacío = ID)");
+            sbDisplayField = new UiTextField(font, contentX, dispLabelY + 11, contentW, 18, "Ej: \\gold\\boldMi Scoreboard (vacío = ID)");
             sbDisplayField.setMaxLength(128);
-            sbDisplayField.setText(prevSbDisplay);
-            addSelectableChild(sbDisplayField);
+            sbDisplayField.setValue(prevSbDisplay);
+            addWidget(sbDisplayField);
 
             int aliasY = dispLabelY + 60;
-            sbAliasField = new UiTextField(textRenderer, contentX, aliasY, 150, 18, "ej: gold (vacío = sin atajo)");
+            sbAliasField = new UiTextField(font, contentX, aliasY, 150, 18, "ej: gold (vacío = sin atajo)");
             sbAliasField.setMaxLength(32);
-            sbAliasField.setText(prevSbAlias);
-            addSelectableChild(sbAliasField);
+            sbAliasField.setValue(prevSbAlias);
+            addWidget(sbAliasField);
 
             if ("RECTANGLE".equals(formAreaMode)) {
                 int rectY = contentTop + 278;
@@ -575,17 +574,17 @@ public final class StatsScreen extends UiScreen {
                 sbPanelMode = SbPanelMode.VIEW;
                 init();
             });
-            addDrawableChild(sbSaveButton);
-            addDrawableChild(sbCancelButton);
+            addRenderableWidget(sbSaveButton);
+            addRenderableWidget(sbCancelButton);
         }
         updateButtons();
     }
 
     private UiTextField areaField(int x, int y, int w, String placeholder, String text) {
-        UiTextField f = new UiTextField(textRenderer, x, y, w, 18, placeholder);
+        UiTextField f = new UiTextField(font, x, y, w, 18, placeholder);
         f.setMaxLength(10);
-        f.setText(text);
-        addSelectableChild(f);
+        f.setValue(text);
+        addWidget(f);
         return f;
     }
 
@@ -658,7 +657,7 @@ public final class StatsScreen extends UiScreen {
 
     private void openPopup(int x, int y, List<PopupItem> items) {
         int w = 120;
-        for (PopupItem it : items) w = Math.max(w, textRenderer.getWidth(it.label()) + 20);
+        for (PopupItem it : items) w = Math.max(w, font.width(it.label()) + 20);
         popupW = w;
         popupX = Math.max(panelX + 4, Math.min(x, panelX + panelW - w - 4));
         popupY = Math.max(panelY + 4, Math.min(y, panelY + panelH - items.size() * POPUP_ROW_H - 8));
@@ -703,14 +702,14 @@ public final class StatsScreen extends UiScreen {
             items.add(new PopupItem("Limpiar ae-* (" + n + ")", DANGER, () -> openMorePopup(true)));
         }
         int w = 120;
-        for (PopupItem it : items) w = Math.max(w, textRenderer.getWidth(it.label()) + 20);
+        for (PopupItem it : items) w = Math.max(w, font.width(it.label()) + 20);
         openPopup(moreButton.getX() + moreButton.getWidth() - w, moreButton.getY() + 22, items);
     }
 
     // ------------------------------------------------------------------ render
 
     @Override
-    public void render(DrawContext c, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor c, int mouseX, int mouseY, float delta) {
         boolean popupOpen = popupItems != null;
         int mx = popupOpen ? -10000 : mouseX;
         int my = popupOpen ? -10000 : mouseY;
@@ -719,7 +718,7 @@ public final class StatsScreen extends UiScreen {
         }
         updateButtons();
 
-        renderBackground(c, mouseX, mouseY, delta);
+        extractBackground(c, mouseX, mouseY, delta);
         drawWindowFrame(c, "Stats · Scoreboards", subtitle());
         drawCloseButton(c, mx, my);
 
@@ -732,7 +731,7 @@ public final class StatsScreen extends UiScreen {
             renderFormFields(c, mx, my, delta);
         }
         drawFooter(c);
-        super.render(c, mx, my, delta);
+        super.extractRenderState(c, mx, my, delta);
 
         if (sbPanelMode != SbPanelMode.VIEW && sbCriterionField != null && sbCriterionField.isFocused()) {
             renderCriterionSuggestions(c, mx, my);
@@ -740,15 +739,15 @@ public final class StatsScreen extends UiScreen {
         if (popupOpen) {
             drawPopup(c, mouseX, mouseY);
         } else if (isCloseButtonHit(mx, my)) {
-            c.drawTooltip(textRenderer, Text.literal("Cerrar"), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal("Cerrar"), mx, my);
         } else if (sbCreateButton != null && sbCreateButton.isHovered()) {
-            c.drawTooltip(textRenderer, Text.literal("Crear scoreboard"), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal("Crear scoreboard"), mx, my);
         } else if (registryButton != null && registryButton.isHovered()) {
-            c.drawTooltip(textRenderer, Text.literal("Registro de jugadores, archivos raros y consultas"), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal("Registro de jugadores, archivos raros y consultas"), mx, my);
         } else if (moreButton != null && moreButton.visible && moreButton.isHovered()) {
-            c.drawTooltip(textRenderer, Text.literal("Más acciones"), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal("Más acciones"), mx, my);
         } else if (tooltip != null) {
-            c.drawTooltip(textRenderer, Text.literal(tooltip), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal(tooltip), mx, my);
         }
     }
 
@@ -767,7 +766,7 @@ public final class StatsScreen extends UiScreen {
         return scoreboards.size() + " objetivos  ·  " + (inSidebar != null ? inSidebar + " en sidebar" : "sidebar vacía");
     }
 
-    private String drawSidebar(DrawContext c, int mx, int my, float delta) {
+    private String drawSidebar(GuiGraphicsExtractor c, int mx, int my, float delta) {
         int bodyTop = bodyTop();
         int fy = footerY();
         c.fill(panelX + 1, bodyTop, panelX + SIDEBAR_W, fy, Theme428.SIDEBAR_BG);
@@ -790,8 +789,8 @@ public final class StatsScreen extends UiScreen {
 
         String tip = null;
         if (rows.isEmpty()) {
-            boolean searching = objectiveSearchField != null && !objectiveSearchField.getText().isBlank();
-            c.drawText(textRenderer, searching ? "Nada coincide" : "Sin scoreboards", panelX + 12, sTop + 6, Theme428.TEXT_MUTED, false);
+            boolean searching = objectiveSearchField != null && !objectiveSearchField.getValue().isBlank();
+            c.text(font, searching ? "Nada coincide" : "Sin scoreboards", panelX + 12, sTop + 6, Theme428.TEXT_MUTED, false);
         } else {
             boolean inSide = mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= sTop && my < sBottom;
             c.enableScissor(panelX + 2, sTop, panelX + SIDEBAR_W - 1, sBottom);
@@ -801,7 +800,7 @@ public final class StatsScreen extends UiScreen {
                 int h = row.height();
                 if (y + h >= sTop && y <= sBottom) {
                     if (row.header() != null) {
-                        c.drawText(textRenderer, row.header(), panelX + 10, y + 5, Theme428.TEXT_MUTED, false);
+                        c.text(font, row.header(), panelX + 10, y + 5, Theme428.TEXT_MUTED, false);
                     } else {
                         ScoreboardObjectiveSnapshot obj = row.obj();
                         boolean sel = obj.name.equals(selectedObjectiveName);
@@ -815,17 +814,17 @@ public final class StatsScreen extends UiScreen {
                         int rightW;
                         if (row.pinned()) {
                             String chip = slotLabel(obj.slots.get(0)) + (obj.slots.size() > 1 ? "+" : "");
-                            rightW = textRenderer.getWidth(chip) + 10;
-                            Theme428.drawBadge(c, textRenderer, right - 3 - rightW, y + 3, chip,
+                            rightW = font.width(chip) + 10;
+                            Theme428.drawBadge(c, font, right - 3 - rightW, y + 3, chip,
                                 inSidebarSlot(obj) ? 0xFF2D2414 : Theme428.CARD_ALT_BG,
                                 inSidebarSlot(obj) ? AMBER : Theme428.TEXT_SECONDARY);
                         } else {
                             String count = abbrev(obj.entryCount);
-                            rightW = textRenderer.getWidth(count);
-                            c.drawText(textRenderer, count, right - 4 - rightW, y + 5, Theme428.TEXT_MUTED, false);
+                            rightW = font.width(count);
+                            c.text(font, count, right - 4 - rightW, y + 5, Theme428.TEXT_MUTED, false);
                         }
-                        String label = Theme428.ellipsize(textRenderer, obj.name, right - 10 - rightW - (panelX + 10));
-                        c.drawText(textRenderer, label, panelX + 10, y + 5, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                        String label = Theme428.ellipsize(font, obj.name, right - 10 - rightW - (panelX + 10));
+                        c.text(font, label, panelX + 10, y + 5, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
                         if (hover && !label.equals(obj.name)) tip = obj.name;
                     }
                 }
@@ -845,16 +844,16 @@ public final class StatsScreen extends UiScreen {
             if (hover) c.fill(panelX + 4, ay, panelX + SIDEBAR_W - 4, ay + 18, Theme428.CARD_HOVER);
             c.fill(panelX + 4, ay - 2, panelX + SIDEBAR_W - 4, ay - 1, Theme428.BORDER_SUBTLE);
             String dot = showAeObjectives ? "●" : "○";
-            c.drawText(textRenderer, dot, panelX + 10, ay + 5, showAeObjectives ? AMBER : Theme428.TEXT_MUTED, false);
-            c.drawText(textRenderer, "ae-* " + (showAeObjectives ? "visibles" : "ocultos") + " (" + ae + ")",
-                panelX + 10 + textRenderer.getWidth("● "), ay + 5, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            c.text(font, dot, panelX + 10, ay + 5, showAeObjectives ? AMBER : Theme428.TEXT_MUTED, false);
+            c.text(font, "ae-* " + (showAeObjectives ? "visibles" : "ocultos") + " (" + ae + ")",
+                panelX + 10 + font.width("● "), ay + 5, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             if (hover) tip = showAeObjectives ? "Ocultar los objetivos ae-* de la lista" : "Mostrar los objetivos ae-* en la lista";
         }
         return tip != null ? tip : toggleTip;
     }
 
     /** Selector Objetivos | Jugadores encima de la lista lateral. */
-    private String drawModeToggle(DrawContext c, int mx, int my) {
+    private String drawModeToggle(GuiGraphicsExtractor c, int mx, int my) {
         int x = panelX + 8, w = SIDEBAR_W - 16, y = toggleY(), h = 16;
         Theme428.drawCard(c, x, y, w, h, Theme428.CARD_ALT_BG, Theme428.BORDER_SUBTLE);
         int half = w / 2;
@@ -866,14 +865,14 @@ public final class StatsScreen extends UiScreen {
             boolean over = mx >= sx && mx < sx + sw && my >= y && my < y + h;
             if (on) Theme428.drawCard(c, sx + 1, y + 1, sw - 2, h - 2, Theme428.CARD_SELECTED, Theme428.ACCENT_GOLD);
             else if (over) c.fill(sx + 1, y + 1, sx + sw - 1, y + h - 1, Theme428.CARD_HOVER);
-            int lw = textRenderer.getWidth(labels[i]);
-            c.drawText(textRenderer, labels[i], sx + (sw - lw) / 2, y + 4, on ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            int lw = font.width(labels[i]);
+            c.text(font, labels[i], sx + (sw - lw) / 2, y + 4, on ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             if (over && !on) tip = i == 1 ? "Ver las puntuaciones de cada jugador" : "Ver los objetivos";
         }
         return tip;
     }
 
-    private String drawPlayerSidebar(DrawContext c, int mx, int my, float delta) {
+    private String drawPlayerSidebar(GuiGraphicsExtractor c, int mx, int my, float delta) {
         List<ScoreboardEntrySnapshot> players = filteredPlayers();
         int sTop = sideTop(), sBottom = sideBottom();
         int contentH = players.size() * SIDE_ROW_H;
@@ -882,9 +881,9 @@ public final class StatsScreen extends UiScreen {
         sbSidebarScroll += (targetSbSidebarScroll - sbSidebarScroll) * Math.min(1.0, delta * 0.45 + 0.25);
         sbSidebarScroll = Math.max(0, Math.min(sbSidebarScroll, maxS));
         if (players.isEmpty()) {
-            boolean searching = objectiveSearchField != null && !objectiveSearchField.getText().isBlank();
+            boolean searching = objectiveSearchField != null && !objectiveSearchField.getValue().isBlank();
             String msg = !playersLoaded ? "Cargando…" : searching ? "Nada coincide" : "Sin jugadores";
-            c.drawText(textRenderer, msg, panelX + 12, sTop + 6, Theme428.TEXT_MUTED, false);
+            c.text(font, msg, panelX + 12, sTop + 6, Theme428.TEXT_MUTED, false);
             return null;
         }
         String tip = null;
@@ -905,11 +904,11 @@ public final class StatsScreen extends UiScreen {
                 }
                 PlayerFaces.draw(c, p.owner, p.uuid, panelX + 10, y + 4, 10);
                 String count = p.score > 0 ? String.valueOf(p.score) : "";
-                int cw = textRenderer.getWidth(count);
-                c.drawText(textRenderer, count, right - 4 - cw, y + 5, Theme428.TEXT_MUTED, false);
+                int cw = font.width(count);
+                c.text(font, count, right - 4 - cw, y + 5, Theme428.TEXT_MUTED, false);
                 int nx = panelX + 25;
-                String label = Theme428.ellipsize(textRenderer, p.owner, right - 10 - cw - nx);
-                c.drawText(textRenderer, label, nx, y + 5, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                String label = Theme428.ellipsize(font, p.owner, right - 10 - cw - nx);
+                c.text(font, label, nx, y + 5, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
                 if (hover) tip = p.owner + (p.score > 0 ? "  ·  en " + p.score + (p.score == 1 ? " objetivo" : " objetivos") : "  ·  sin puntuaciones");
             }
             y += h;
@@ -931,14 +930,14 @@ public final class StatsScreen extends UiScreen {
     }
 
     /** Panel derecho en modo Jugadores: cara, nombre, sus estadísticas (como en Registro) y sus puntuaciones. */
-    private String drawPlayerView(DrawContext c, int mx, int my, float delta) {
+    private String drawPlayerView(GuiGraphicsExtractor c, int mx, int my, float delta) {
         int bodyTop = bodyTop();
         int cx = contentX(), cw = contentW();
         inlineBoxX = -1;
         if (inlineScoreField != null) inlineScoreField.setVisible(false);
         if (selectedPlayer == null) {
             String msg = playersLoaded && scorePlayers.isEmpty() ? "Sin jugadores." : "Selecciona un jugador.";
-            c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, bodyTop + (footerY() - bodyTop) / 2 - 4, Theme428.TEXT_SECONDARY);
+            c.centeredText(font, msg, cx + cw / 2, bodyTop + (footerY() - bodyTop) / 2 - 4, Theme428.TEXT_SECONDARY);
             return null;
         }
         ScoreboardEntrySnapshot snap = selectedPlayerSnapshot();
@@ -946,14 +945,14 @@ public final class StatsScreen extends UiScreen {
         Theme428.drawCard(c, cx - 1, bodyTop + 5, 30, 30, Theme428.CARD_ALT_BG, Theme428.BORDER_SUBTLE);
         PlayerFaces.draw(c, selectedPlayer, uuid, cx + 2, bodyTop + 8, 24);
         int tx = cx + 38;
-        c.drawTextWithShadow(textRenderer, selectedPlayer, tx, bodyTop + 9, Theme428.TEXT_PRIMARY);
+        c.text(font, selectedPlayer, tx, bodyTop + 9, Theme428.TEXT_PRIMARY);
         int metaX = tx;
         if (snap != null && snap.badge != null) {
-            Theme428.drawBadge(c, textRenderer, tx + textRenderer.getWidth(selectedPlayer) + 8, bodyTop + 7, snap.badge,
+            Theme428.drawBadge(c, font, tx + font.width(selectedPlayer) + 8, bodyTop + 7, snap.badge,
                 badgeBg(snap.badge), badgeFg(snap.badge));
         }
-        boolean online = client != null && client.getNetworkHandler() != null
-            && client.getNetworkHandler().getPlayerListEntry(selectedPlayer) != null;
+        boolean online = minecraft != null && minecraft.getConnection() != null
+            && minecraft.getConnection().getPlayerInfo(selectedPlayer) != null;
         String meta;
         if (!selectedPlayer.equals(loadedPlayer)) {
             meta = "Cargando…";
@@ -965,7 +964,7 @@ public final class StatsScreen extends UiScreen {
                 + playTimeMeta()
                 + (online ? "  ·  conectado" : "");
         }
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, meta, cx + cw - metaX), metaX, bodyTop + 22, Theme428.TEXT_MUTED, false);
+        c.text(font, Theme428.ellipsize(font, meta, cx + cw - metaX), metaX, bodyTop + 22, Theme428.TEXT_MUTED, false);
 
         String chipTip = drawPlayerChips(c, mx, my, bodyTop + 40);
         int lTop = listTop(), lBottom = listBottom();
@@ -976,7 +975,7 @@ public final class StatsScreen extends UiScreen {
         }
         if (!selectedPlayer.equals(loadedPlayer)) return null;
         if (playerScores.isEmpty()) {
-            c.drawCenteredTextWithShadow(textRenderer, "Sin puntuaciones.", cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
+            c.centeredText(font, "Sin puntuaciones.", cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
             return null;
         }
         int maxL = maxListScroll();
@@ -986,9 +985,9 @@ public final class StatsScreen extends UiScreen {
 
         int rowX = cx, rowW = rowW();
         int valueRight = contentX() + rowW - 8;
-        int rankColW = textRenderer.getWidth("#000") + 8;
+        int rankColW = font.width("#000") + 8;
         int barW = Math.max(40, Math.min(120, cw / 5));
-        int ofW = textRenderer.getWidth("de 0000") + 8;
+        int ofW = font.width("de 0000") + 8;
         boolean inArea = my >= lTop && my < lBottom;
         String tip = null;
         c.enableScissor(panelX + SIDEBAR_W + 2, lTop, panelX + panelW - 4, lBottom);
@@ -1006,7 +1005,7 @@ public final class StatsScreen extends UiScreen {
                 case 3 -> 0xFFD08A4A;
                 default -> Theme428.TEXT_MUTED;
             };
-            c.drawText(textRenderer, "#" + e.rank, rowX + 8, y + 6, rankColor, false);
+            c.text(font, "#" + e.rank, rowX + 8, y + 6, rankColor, false);
             int nameX = rowX + 8 + rankColW;
             int barRight = valueRight - VALUE_COL_W - 6;
             int barLeft = barRight - barW;
@@ -1016,9 +1015,9 @@ public final class StatsScreen extends UiScreen {
                 ofRight = barRight;
             }
             String of = "de " + e.of;
-            c.drawText(textRenderer, of, ofRight - textRenderer.getWidth(of), y + 6, Theme428.TEXT_MUTED, false);
-            String name = Theme428.ellipsize(textRenderer, e.owner, Math.max(30, ofRight - ofW - nameX));
-            c.drawText(textRenderer, name, nameX, y + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            c.text(font, of, ofRight - font.width(of), y + 6, Theme428.TEXT_MUTED, false);
+            String name = Theme428.ellipsize(font, e.owner, Math.max(30, ofRight - ofW - nameX));
+            c.text(font, name, nameX, y + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             if (barLeft < barRight) {
                 c.fill(barLeft, y + 8, barRight, y + 12, 0xFF22222A);
                 double frac = e.max > 0 ? Math.max(0, e.score) / (double) e.max : 0;
@@ -1026,7 +1025,7 @@ public final class StatsScreen extends UiScreen {
                 if (fill > 0) c.fill(barLeft, y + 8, barLeft + fill, y + 12, e.rank <= 3 ? rankColor : 0xFF7C828C);
             }
             String val = abbrev(e.score);
-            c.drawText(textRenderer, val, valueRight - textRenderer.getWidth(val), y + 6, Theme428.TEXT_PRIMARY, false);
+            c.text(font, val, valueRight - font.width(val), y + 6, Theme428.TEXT_PRIMARY, false);
             if (hover) tip = e.owner + ": " + exact(e.score) + "  ·  puesto " + e.rank + " de " + e.of + "  ·  clic para abrir el objetivo";
         }
         c.disableScissor();
@@ -1055,21 +1054,21 @@ public final class StatsScreen extends UiScreen {
         return out;
     }
 
-    private String drawPlayerChips(DrawContext c, int mx, int my, int y) {
+    private String drawPlayerChips(GuiGraphicsExtractor c, int mx, int my, int y) {
         chipHits.clear();
         int x = contentX();
         int maxX = contentX() + rowW();
         String tip = null;
         for (String[] cat : playerChips()) {
             int n = SCORES_CAT.equals(cat[0]) ? playerScores.size() : playerStatsByCat.getOrDefault(cat[0], List.of()).size();
-            int w = textRenderer.getWidth(cat[1]) + 10;
+            int w = font.width(cat[1]) + 10;
             if (x + w > maxX) break;
             boolean sel = cat[0].equals(playerCategory);
             boolean over = mx >= x && mx < x + w && my >= y && my < y + 16;
             Theme428.drawCard(c, x, y, w, 16,
                 sel ? Theme428.CARD_SELECTED : (over ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG),
                 sel ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE);
-            c.drawText(textRenderer, cat[1], x + 5, y + 4, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            c.text(font, cat[1], x + 5, y + 4, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             chipHits.add(new ChipHit(cat[0], x, x + w));
             if (over) tip = cat[1] + ": " + n + (n == 1 ? " registro" : " registros");
             x += w + 4;
@@ -1078,7 +1077,7 @@ public final class StatsScreen extends UiScreen {
     }
 
     /** Filas de estadísticas del jugador en la categoría activa, como en Registro. */
-    private String drawPlayerStats(DrawContext c, int mx, int my, float delta, int lTop, int lBottom) {
+    private String drawPlayerStats(GuiGraphicsExtractor c, int mx, int my, float delta, int lTop, int lBottom) {
         int cx = contentX(), cw = contentW();
         int viewH = Math.max(1, lBottom - lTop);
         List<PlayerStatSnapshot> rows = playerStatsByCat.getOrDefault(playerCategory, List.of());
@@ -1088,7 +1087,7 @@ public final class StatsScreen extends UiScreen {
         else if (!playerDetail.hasStats) msg = "Sin archivo de estadísticas.";
         else if (rows.isEmpty()) msg = "Sin registros en esta categoría.";
         if (msg != null) {
-            c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
+            c.centeredText(font, msg, cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
             return null;
         }
         int maxL = maxListScroll();
@@ -1109,16 +1108,16 @@ public final class StatsScreen extends UiScreen {
             Theme428.drawCard(c, rowX, y, rowW, ROW_H, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG,
                 hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
             String val = RegistryScreen.formatStatValue(st.category, st.key, st.value);
-            int vw = textRenderer.getWidth(val);
-            c.drawText(textRenderer, val, valueRight - vw, y + 6, AMBER, false);
+            int vw = font.width(val);
+            c.text(font, val, valueRight - vw, y + 6, AMBER, false);
             ItemStack icon = RegistryScreen.resolveStatIconStack(st.category, st.key);
             int labelX = rowX + 8;
             if (!icon.isEmpty()) {
-                c.drawItem(icon, rowX + 4, y + 2);
+                c.item(icon, rowX + 4, y + 2);
                 labelX = rowX + 24;
             }
             String label = RegistryScreen.resolveStatDisplayName(st.category, st.key);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, label, Math.max(30, valueRight - vw - labelX - 8)),
+            c.text(font, Theme428.ellipsize(font, label, Math.max(30, valueRight - vw - labelX - 8)),
                 labelX, y + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             if (hover) tip = label + ": " + String.format(Locale.US, "%,d", st.value) + "  ·  " + st.key;
         }
@@ -1176,7 +1175,7 @@ public final class StatsScreen extends UiScreen {
         targetSbSidebarScroll = sbSidebarScroll = 0;
         listScroll = targetListScroll = 0;
         clearInlineScoreEdit();
-        if (objectiveSearchField != null) objectiveSearchField.setText("");
+        if (objectiveSearchField != null) objectiveSearchField.setValue("");
         if (sbPanelMode != SbPanelMode.VIEW) sbPanelMode = SbPanelMode.VIEW;
         if (on) ClientPlayNetworking.send(new StatsRegistryActionPayload("list_score_players", "", ""));
         init();
@@ -1212,21 +1211,21 @@ public final class StatsScreen extends UiScreen {
         return sf.label + "  " + countScoreFilter(sel, sf);
     }
 
-    private String drawView(DrawContext c, int mx, int my, float delta) {
+    private String drawView(GuiGraphicsExtractor c, int mx, int my, float delta) {
         int bodyTop = bodyTop();
         int cx = contentX(), cw = contentW();
         ScoreboardObjectiveSnapshot sel = selectedObjectiveSnapshot();
         inlineBoxX = -1;
         if (sel == null) {
             String msg = scoreboards.isEmpty() ? "No hay scoreboards. Crea una con +" : "Selecciona una scoreboard.";
-            c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, bodyTop + (footerY() - bodyTop) / 2 - 4, Theme428.TEXT_SECONDARY);
+            c.centeredText(font, msg, cx + cw / 2, bodyTop + (footerY() - bodyTop) / 2 - 4, Theme428.TEXT_SECONDARY);
             return null;
         }
 
         // Cabecera del objetivo
         int titleRight = editButton != null && editButton.visible ? editButton.getX() - 8 : cx + cw;
-        List<OrderedText> titleLines = textRenderer.wrapLines(displayText(sel), Math.max(20, titleRight - cx));
-        if (!titleLines.isEmpty()) c.drawTextWithShadow(textRenderer, titleLines.get(0), cx, bodyTop + 7, Theme428.TEXT_PRIMARY);
+        List<FormattedCharSequence> titleLines = font.split(displayText(sel), Math.max(20, titleRight - cx));
+        if (!titleLines.isEmpty()) c.text(font, titleLines.get(0), cx, bodyTop + 7, Theme428.TEXT_PRIMARY);
         StringBuilder meta = new StringBuilder();
         String crit = sel.criterion != null && !sel.criterion.isEmpty() ? sel.criterion : "dummy";
         meta.append(crit).append("  ·  ").append(exact(sel.entryCount)).append(sel.entryCount == 1 ? " entrada" : " entradas");
@@ -1234,7 +1233,7 @@ public final class StatsScreen extends UiScreen {
         if (sel.areaMode != null && !"NONE".equals(sel.areaMode)) {
             meta.append("  ·  área ").append(shortDimName(sel.areaDimension));
         }
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, meta.toString(), titleRight - cx), cx, bodyTop + 20, Theme428.TEXT_MUTED, false);
+        c.text(font, Theme428.ellipsize(font, meta.toString(), titleRight - cx), cx, bodyTop + 20, Theme428.TEXT_MUTED, false);
 
         if (scoreSearchField != null) {
             scoreSearchField.renderBox(c, scoreSearchField.boxX(), scoreSearchField.boxY(), scoreSearchField.getWidth() + 12, 20, mx, my, delta);
@@ -1245,13 +1244,13 @@ public final class StatsScreen extends UiScreen {
         int chipX = cx;
         for (ScoreFilter sf : visibleChips(sel)) {
             String label = chipLabel(sel, sf);
-            int w = textRenderer.getWidth(label) + 12;
+            int w = font.width(label) + 12;
             boolean on = sf == activeScoreFilter;
             boolean over = mx >= chipX && mx < chipX + w && my >= chipY && my < chipY + 16;
             Theme428.drawCard(c, chipX, chipY, w, 16,
                 on ? Theme428.CARD_SELECTED : (over ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG),
                 on ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE);
-            c.drawText(textRenderer, label, chipX + 6, chipY + 4, on ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            c.text(font, label, chipX + 6, chipY + 4, on ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             chipX += w + 4;
         }
 
@@ -1259,7 +1258,7 @@ public final class StatsScreen extends UiScreen {
         int viewH = Math.max(1, lBottom - lTop);
         if (!sel.name.equals(loadedObjectiveName)) {
             if (inlineScoreField != null) inlineScoreField.setVisible(false);
-            c.drawCenteredTextWithShadow(textRenderer, "Cargando entradas…", cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
+            c.centeredText(font, "Cargando entradas…", cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
             return null;
         }
 
@@ -1273,9 +1272,9 @@ public final class StatsScreen extends UiScreen {
 
         if (totalRows == 0) {
             if (inlineScoreField != null) inlineScoreField.setVisible(false);
-            boolean searching = scoreSearchField != null && !scoreSearchField.getText().isBlank();
+            boolean searching = scoreSearchField != null && !scoreSearchField.getValue().isBlank();
             String msg = searching || activeScoreFilter != ScoreFilter.ALL ? "Ninguna entrada coincide." : "Sin entradas en esta scoreboard.";
-            c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
+            c.centeredText(font, msg, cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
             return null;
         }
 
@@ -1293,7 +1292,7 @@ public final class StatsScreen extends UiScreen {
 
         int rowX = cx, rowW = rowW();
         int valueRight = valueRight();
-        int rankColW = textRenderer.getWidth("000.") + 6;
+        int rankColW = font.width("000.") + 6;
         int barW = Math.max(40, Math.min(120, cw / 5));
         boolean inArea = my >= lTop && my < lBottom;
         boolean inlinePlaced = false;
@@ -1307,9 +1306,9 @@ public final class StatsScreen extends UiScreen {
             int y = lTop - scroll;
             if (y + ROW_H >= lTop && y <= lBottom) {
                 Theme428.drawCard(c, rowX, y, rowW, ROW_H, 0xFF1E1A12, Theme428.withAlpha(AMBER, 0x80));
-                c.drawText(textRenderer, "Σ Total", rowX + 8, y + 6, AMBER, false);
+                c.text(font, "Σ Total", rowX + 8, y + 6, AMBER, false);
                 String tot = exact(computeObjectiveTotal(sel));
-                c.drawText(textRenderer, tot, valueRight - textRenderer.getWidth(tot), y + 6, AMBER, false);
+                c.text(font, tot, valueRight - font.width(tot), y + 6, AMBER, false);
             }
         }
         for (int i = 0; i < shown.size(); i++) {
@@ -1327,7 +1326,7 @@ public final class StatsScreen extends UiScreen {
                 case 3 -> 0xFFD08A4A;
                 default -> Theme428.TEXT_MUTED;
             };
-            c.drawText(textRenderer, rank != null ? rank + "." : "–", rowX + 8, y + 6, rankColor, false);
+            c.text(font, rank != null ? rank + "." : "–", rowX + 8, y + 6, rankColor, false);
 
             int nameX = rowX + 8 + rankColW;
             boolean isPlayer = looksLikePlayer(item.owner);
@@ -1336,26 +1335,26 @@ public final class StatsScreen extends UiScreen {
             int barRight = valueRight - VALUE_COL_W - 6;
             int barLeft = barRight - barW;
             String badge = item.badge != null ? item.badge : "UNKNOWN";
-            int badgeW = textRenderer.getWidth(badge) + 10;
+            int badgeW = font.width(badge) + 10;
             if (barLeft - 8 - nameX - badgeW - 6 < 40) barLeft = barRight;
             int nameMax = Math.max(30, barLeft - 8 - nameX - badgeW - 6);
-            String owner = Theme428.ellipsize(textRenderer, item.owner, nameMax);
+            String owner = Theme428.ellipsize(font, item.owner, nameMax);
             if (isPlayer) {
-                int ow = textRenderer.getWidth(owner);
+                int ow = font.width(owner);
                 boolean overName = hover && mx >= faceX && mx < nameX + ow && my >= y + 2 && my < y + ROW_H - 2;
                 PlayerFaces.draw(c, item.owner, item.uuid, faceX, y + 5, 10);
-                c.drawText(textRenderer, owner, nameX, y + 6, overName ? AMBER : Theme428.TEXT_PRIMARY, false);
+                c.text(font, owner, nameX, y + 6, overName ? AMBER : Theme428.TEXT_PRIMARY, false);
                 if (overName) {
                     c.fill(nameX, y + 15, nameX + ow, y + 16, AMBER);
                     tip = "Ver stats de " + item.owner;
                 }
                 if (y >= lTop && y + ROW_H <= lBottom) nameHits.add(new NameHit(item.owner, faceX, y + 2, nameX + ow, y + ROW_H - 2));
             } else {
-                c.drawText(textRenderer, owner, nameX, y + 6, Theme428.TEXT_PRIMARY, false);
+                c.text(font, owner, nameX, y + 6, Theme428.TEXT_PRIMARY, false);
             }
-            int bx = nameX + textRenderer.getWidth(owner) + 6;
+            int bx = nameX + font.width(owner) + 6;
             if (bx + badgeW <= (barLeft < barRight ? barLeft - 4 : valueRight - VALUE_COL_W)) {
-                Theme428.drawBadge(c, textRenderer, bx, y + 4, badge, badgeBg(badge), badgeFg(badge));
+                Theme428.drawBadge(c, font, bx, y + 4, badge, badgeBg(badge), badgeFg(badge));
             }
             if (barLeft < barRight) {
                 c.fill(barLeft, y + 8, barRight, y + 12, 0xFF22222A);
@@ -1370,9 +1369,9 @@ public final class StatsScreen extends UiScreen {
                 inlinePlaced = y >= lTop && y + ROW_H <= lBottom;
             } else {
                 String val = abbrev(item.score);
-                int vw = textRenderer.getWidth(val);
+                int vw = font.width(val);
                 boolean overVal = hover && mx >= valueRight - VALUE_COL_W && mx < valueRight + 2;
-                c.drawText(textRenderer, val, valueRight - vw, y + 6, overVal ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                c.text(font, val, valueRight - vw, y + 6, overVal ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
                 if (overVal) {
                     c.fill(valueRight - vw, y + 15, valueRight, y + 16, Theme428.TEXT_PRIMARY);
                     tip = exact(item.score) + "  ·  clic para editar";
@@ -1386,7 +1385,7 @@ public final class StatsScreen extends UiScreen {
                 Theme428.drawCard(c, delX, delY, 14, 14,
                     armed ? 0xFF5A1D22 : (overDel ? 0xFF3A1A1F : Theme428.CARD_ALT_BG),
                     armed || overDel ? DANGER : Theme428.BORDER_SUBTLE);
-                c.drawCenteredTextWithShadow(textRenderer, armed ? "!" : "×", delX + 7, delY + 3, armed || overDel ? DANGER : Theme428.TEXT_MUTED);
+                c.centeredText(font, armed ? "!" : "×", delX + 7, delY + 3, armed || overDel ? DANGER : Theme428.TEXT_MUTED);
                 if (overDel) tip = armed ? "Clic otra vez para borrar la entrada" : "Borrar entrada";
             }
         }
@@ -1401,7 +1400,7 @@ public final class StatsScreen extends UiScreen {
         return tip;
     }
 
-    private void renderFormFields(DrawContext c, int mx, int my, float delta) {
+    private void renderFormFields(GuiGraphicsExtractor c, int mx, int my, float delta) {
         UiTextField[] fields = {
             sbNameField, sbCriterionField, sbDisplayField, sbAliasField,
             areaX1Field, areaZ1Field, areaX2Field, areaZ2Field,
@@ -1412,7 +1411,7 @@ public final class StatsScreen extends UiScreen {
         }
     }
 
-    private void drawFooter(DrawContext c) {
+    private void drawFooter(GuiGraphicsExtractor c) {
         int fy = footerY();
         Theme428.drawFooter(c, panelX, fy, panelW, panelY + panelH);
         int ty = fy + 12;
@@ -1427,7 +1426,7 @@ public final class StatsScreen extends UiScreen {
             statusUntil = now + STATUS_MS;
         }
         if (!statusMessage.isEmpty() && now < statusUntil) {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, statusMessage, avail), panelX + 14, ty,
+            c.text(font, Theme428.ellipsize(font, statusMessage, avail), panelX + 14, ty,
                 statusError ? DANGER : Theme428.TEXT_PRIMARY, false);
             return;
         }
@@ -1437,11 +1436,11 @@ public final class StatsScreen extends UiScreen {
         } else {
             hint = "Clic derecho en un objetivo: editar, sidebar, borrar  ·  clic en un valor para cambiarlo";
         }
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, hint, avail), panelX + 14, ty, Theme428.TEXT_MUTED, false);
+        c.text(font, Theme428.ellipsize(font, hint, avail), panelX + 14, ty, Theme428.TEXT_MUTED, false);
     }
 
-    private void drawPopup(DrawContext c, int mx, int my) {
-        c.createNewRootLayer();
+    private void drawPopup(GuiGraphicsExtractor c, int mx, int my) {
+        c.nextStratum();
         int h = popupItems.size() * POPUP_ROW_H + 4;
         Theme428.drawCard(c, popupX, popupY, popupW, h, Theme428.HEADER_BG, Theme428.BORDER_BRIGHT);
         for (int i = 0; i < popupItems.size(); i++) {
@@ -1449,14 +1448,15 @@ public final class StatsScreen extends UiScreen {
             int ry = popupY + 2 + i * POPUP_ROW_H;
             boolean hover = mx >= popupX + 2 && mx < popupX + popupW - 2 && my >= ry && my < ry + POPUP_ROW_H;
             if (hover) c.fill(popupX + 2, ry, popupX + popupW - 2, ry + POPUP_ROW_H, Theme428.CARD_HOVER);
-            c.drawText(textRenderer, it.label(), popupX + 8, ry + 4, it.color(), false);
+            c.text(font, it.label(), popupX + 8, ry + 4, it.color(), false);
         }
     }
 
     // ------------------------------------------------------------------ input
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (popupItems != null) {
             List<PopupItem> items = popupItems;
             popupItems = null;
@@ -1468,7 +1468,7 @@ public final class StatsScreen extends UiScreen {
             return true;
         }
         if (button == 0 && isCloseButtonHit(mx, my)) {
-            close();
+            onClose();
             return true;
         }
         if (button == 0 && sbPanelMode != SbPanelMode.VIEW && handleCriterionSuggestionClick(mx, my)) {
@@ -1479,7 +1479,7 @@ public final class StatsScreen extends UiScreen {
             clearInlineScoreEdit();
         }
         if (button == 0) clearTextFieldFocusIfOutside(mx, my);
-        if (super.mouseClicked(mx, my, button)) return true;
+        if (super.mouseClicked(event428, doubleClick428)) return true;
 
         // Selector Objetivos | Jugadores
         int ty = toggleY();
@@ -1539,7 +1539,7 @@ public final class StatsScreen extends UiScreen {
         if (my >= chipY && my < chipY + 16) {
             int chipX = contentX();
             for (ScoreFilter sf : visibleChips(sel)) {
-                int w = textRenderer.getWidth(chipLabel(sel, sf)) + 12;
+                int w = font.width(chipLabel(sel, sf)) + 12;
                 if (mx >= chipX && mx < chipX + w) {
                     activeScoreFilter = sf;
                     listScroll = targetListScroll = 0;
@@ -1674,39 +1674,42 @@ public final class StatsScreen extends UiScreen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (popupItems != null && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+    public boolean keyPressed(KeyEvent event428) {
+        int keyCode = event428.key(), scanCode = event428.keycode(), modifiers = event428.modifiers();
+        if (popupItems != null && keyCode == InputConstants.KEY_ESCAPE) {
             popupItems = null;
             return true;
         }
         if (editingScoreOwner != null && inlineScoreField != null && inlineScoreField.isFocused()) {
-            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+            if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) {
                 commitInlineScoreEdit();
                 return true;
             }
-            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (keyCode == InputConstants.KEY_ESCAPE) {
                 clearInlineScoreEdit();
                 return true;
             }
         }
-        if (sbPanelMode != SbPanelMode.VIEW && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+        if (sbPanelMode != SbPanelMode.VIEW && keyCode == InputConstants.KEY_ESCAPE) {
             sbPanelMode = SbPanelMode.VIEW;
             init();
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event428);
     }
 
     @Override
-    public boolean mouseReleased(double mx, double my, int button) {
+    public boolean mouseReleased(MouseButtonEvent event428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         draggingScrollbar = false;
         draggingSbSidebarScrollbar = false;
         draggingCriterionScrollbar = false;
-        return super.mouseReleased(mx, my, button);
+        return super.mouseReleased(event428);
     }
 
     @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+    public boolean mouseDragged(MouseButtonEvent event428, double dx, double dy) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (draggingCriterionScrollbar && sbCriterionField != null) {
             List<String> suggestions = criterionSuggestions();
             int visible = Math.min(8, suggestions.size());
@@ -1725,7 +1728,7 @@ public final class StatsScreen extends UiScreen {
             dragListTo(my);
             return true;
         }
-        return super.mouseDragged(mx, my, button, dx, dy);
+        return super.mouseDragged(event428, dx, dy);
     }
 
     @Override
@@ -1759,7 +1762,7 @@ public final class StatsScreen extends UiScreen {
 
     @Override
     public void removed() {
-        if (client != null && client.getNetworkHandler() != null) {
+        if (minecraft != null && minecraft.getConnection() != null) {
             ClientPlayNetworking.send(new StatsRegistryActionPayload("close_screen", "", ""));
         }
         super.removed();
@@ -1835,7 +1838,7 @@ public final class StatsScreen extends UiScreen {
 
     private List<ScoreboardEntrySnapshot> filteredScoreEntries(ScoreboardObjectiveSnapshot obj) {
         if (obj == null || !obj.name.equals(loadedObjectiveName) || selectedObjectiveEntries == null) return List.of();
-        String q = scoreSearchField != null ? scoreSearchField.getText().trim().toLowerCase(Locale.ROOT) : "";
+        String q = scoreSearchField != null ? scoreSearchField.getValue().trim().toLowerCase(Locale.ROOT) : "";
         List<ScoreboardEntrySnapshot> out = new ArrayList<>();
         for (ScoreboardEntrySnapshot e : selectedObjectiveEntries) {
             boolean matchFilter = switch (activeScoreFilter) {
@@ -1898,7 +1901,7 @@ public final class StatsScreen extends UiScreen {
     }
 
     private List<ScoreboardObjectiveSnapshot> filteredObjectives() {
-        String q = objectiveSearchField != null ? objectiveSearchField.getText().trim().toLowerCase(Locale.ROOT) : "";
+        String q = objectiveSearchField != null ? objectiveSearchField.getValue().trim().toLowerCase(Locale.ROOT) : "";
         List<ScoreboardObjectiveSnapshot> out = new ArrayList<>();
         for (ScoreboardObjectiveSnapshot obj : scoreboards) {
             if (obj == null || obj.name == null) continue;
@@ -1930,10 +1933,10 @@ public final class StatsScreen extends UiScreen {
         formAreaPreviewGrid = "";
         formAreaBlockId = "";
         init();
-        if (sbNameField != null) sbNameField.setText("");
-        if (sbCriterionField != null) sbCriterionField.setText("");
-        if (sbDisplayField != null) sbDisplayField.setText("");
-        if (sbAliasField != null) sbAliasField.setText("");
+        if (sbNameField != null) sbNameField.setValue("");
+        if (sbCriterionField != null) sbCriterionField.setValue("");
+        if (sbDisplayField != null) sbDisplayField.setValue("");
+        if (sbAliasField != null) sbAliasField.setValue("");
     }
 
     private void openEditObjectiveForm(ScoreboardObjectiveSnapshot obj) {
@@ -1957,30 +1960,30 @@ public final class StatsScreen extends UiScreen {
         formAreaBlockId = obj.areaBlockId != null ? obj.areaBlockId : "";
         init();
         if (sbNameField != null) {
-            sbNameField.setText(obj.name != null ? obj.name : "");
+            sbNameField.setValue(obj.name != null ? obj.name : "");
         }
         if (sbCriterionField != null) {
             String crit = obj.criterion != null ? obj.criterion : "";
-            sbCriterionField.setText("dummy".equalsIgnoreCase(crit) ? "" : crit);
+            sbCriterionField.setValue("dummy".equalsIgnoreCase(crit) ? "" : crit);
         }
         if (sbDisplayField != null) {
-            sbDisplayField.setText(obj.displayNameMarkup != null && !obj.displayNameMarkup.isEmpty()
+            sbDisplayField.setValue(obj.displayNameMarkup != null && !obj.displayNameMarkup.isEmpty()
                 ? obj.displayNameMarkup
                 : (obj.displayName != null ? obj.displayName : obj.name));
         }
         if (sbAliasField != null) {
-            sbAliasField.setText(obj.chatAlias != null ? obj.chatAlias : "");
+            sbAliasField.setValue(obj.chatAlias != null ? obj.chatAlias : "");
         }
-        if (areaX1Field != null) areaX1Field.setText(String.valueOf(obj.areaX1));
-        if (areaZ1Field != null) areaZ1Field.setText(String.valueOf(obj.areaZ1));
-        if (areaX2Field != null) areaX2Field.setText(String.valueOf(obj.areaX2));
-        if (areaZ2Field != null) areaZ2Field.setText(String.valueOf(obj.areaZ2));
+        if (areaX1Field != null) areaX1Field.setValue(String.valueOf(obj.areaX1));
+        if (areaZ1Field != null) areaZ1Field.setValue(String.valueOf(obj.areaZ1));
+        if (areaX2Field != null) areaX2Field.setValue(String.valueOf(obj.areaX2));
+        if (areaZ2Field != null) areaZ2Field.setValue(String.valueOf(obj.areaZ2));
     }
 
     private static int parseIntOrZero(UiTextField field) {
         if (field == null) return 0;
         try {
-            return Integer.parseInt(field.getText().trim());
+            return Integer.parseInt(field.getValue().trim());
         } catch (NumberFormatException ignored) {
             return 0;
         }
@@ -2016,7 +2019,7 @@ public final class StatsScreen extends UiScreen {
 
     private void submitScoreboardForm() {
         if (sbPanelMode == SbPanelMode.CREATE) {
-            String name = sbNameField != null ? sbNameField.getText().trim() : "";
+            String name = sbNameField != null ? sbNameField.getValue().trim() : "";
             String idErr = validateObjectiveId(name);
             if (idErr != null) {
                 statusMessage = idErr;
@@ -2030,11 +2033,11 @@ public final class StatsScreen extends UiScreen {
             }
             CreateObjectiveRequest req = new CreateObjectiveRequest();
             req.name = name;
-            req.criterion = sbCriterionField != null ? sbCriterionField.getText().trim() : "dummy";
-            req.displayName = sbDisplayField != null ? sbDisplayField.getText().trim() : "";
+            req.criterion = sbCriterionField != null ? sbCriterionField.getValue().trim() : "dummy";
+            req.displayName = sbDisplayField != null ? sbDisplayField.getValue().trim() : "";
             req.fillFromStats = formFillFromStats;
             req.slots = new ArrayList<>(formSlots);
-            req.chatAlias = sbAliasField != null ? sbAliasField.getText().trim() : "";
+            req.chatAlias = sbAliasField != null ? sbAliasField.getValue().trim() : "";
             req.totalEnabled = formTotalEnabled;
             req.totalHumans = formTotalHumans;
             req.totalBots = formTotalBots;
@@ -2053,7 +2056,7 @@ public final class StatsScreen extends UiScreen {
             ClientPlayNetworking.send(new StatsRegistryActionPayload("create_objective", "", GSON.toJson(req)));
             init();
         } else if (sbPanelMode == SbPanelMode.EDIT) {
-            String nextName = sbNameField != null ? sbNameField.getText().trim() : "";
+            String nextName = sbNameField != null ? sbNameField.getValue().trim() : "";
             String idErr = validateObjectiveId(nextName);
             if (idErr != null) {
                 statusMessage = idErr;
@@ -2068,10 +2071,10 @@ public final class StatsScreen extends UiScreen {
             EditObjectiveRequest req = new EditObjectiveRequest();
             req.originalName = editingObjectiveName;
             req.name = nextName;
-            req.criterion = sbCriterionField != null ? sbCriterionField.getText().trim() : "";
-            req.displayName = sbDisplayField != null ? sbDisplayField.getText().trim() : "";
+            req.criterion = sbCriterionField != null ? sbCriterionField.getValue().trim() : "";
+            req.displayName = sbDisplayField != null ? sbDisplayField.getValue().trim() : "";
             req.slots = new ArrayList<>(formSlots);
-            req.chatAlias = sbAliasField != null ? sbAliasField.getText().trim() : "";
+            req.chatAlias = sbAliasField != null ? sbAliasField.getValue().trim() : "";
             req.totalEnabled = formTotalEnabled;
             req.totalHumans = formTotalHumans;
             req.totalBots = formTotalBots;
@@ -2142,7 +2145,7 @@ public final class StatsScreen extends UiScreen {
         {"minecraft:the_end", "End"}
     };
 
-    private void renderScoreboardForm(DrawContext c, int mx, int my) {
+    private void renderScoreboardForm(GuiGraphicsExtractor c, int mx, int my) {
         int contentTop = panelY + 44;
         int contentX = panelX + SIDEBAR_W + 10;
         int contentW = panelW - SIDEBAR_W - 22;
@@ -2150,19 +2153,19 @@ public final class StatsScreen extends UiScreen {
         String header = sbPanelMode == SbPanelMode.CREATE
             ? "Crear nueva scoreboard"
             : ("Editando: " + editingObjectiveName);
-        c.drawTextWithShadow(textRenderer, header, contentX, contentTop + 8, Theme428.TEXT_PRIMARY);
+        c.text(font, header, contentX, contentTop + 8, Theme428.TEXT_PRIMARY);
 
         String idLabel = "ID interno (sin espacios)";
-        c.drawText(textRenderer, idLabel, contentX, contentTop + 24, Theme428.TEXT_SECONDARY, false);
-        String currentIdText = sbNameField != null ? sbNameField.getText() : "";
+        c.text(font, idLabel, contentX, contentTop + 24, Theme428.TEXT_SECONDARY, false);
+        String currentIdText = sbNameField != null ? sbNameField.getValue() : "";
         String idErr = validateObjectiveId(currentIdText);
         if (sbSaveButton != null) {
             sbSaveButton.visible = (idErr == null);
         }
-        int idStatusX = contentX + textRenderer.getWidth(idLabel) + 6;
+        int idStatusX = contentX + font.width(idLabel) + 6;
         int idStatusAvail = contentX + contentW - idStatusX;
         if (idErr != null && idStatusAvail > 24) {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "\u00B7 " + idErr, idStatusAvail),
+            c.text(font, Theme428.ellipsize(font, "\u00B7 " + idErr, idStatusAvail),
                 idStatusX, contentTop + 24, 0xFFFF6B6B, false);
             if (sbNameField != null) {
                 int fx = sbNameField.getX(), fy = sbNameField.getY(), fw = sbNameField.getWidth(), fh = sbNameField.getHeight();
@@ -2176,46 +2179,46 @@ public final class StatsScreen extends UiScreen {
             boolean showAvailable = sbPanelMode == SbPanelMode.CREATE
                 || (editingObjectiveName != null && !trimmedId.equals(editingObjectiveName));
             if (showAvailable) {
-                c.drawText(textRenderer, "\u00B7 Disponible", idStatusX, contentTop + 24, 0xFF4BA378, false);
+                c.text(font, "\u00B7 Disponible", idStatusX, contentTop + 24, 0xFF4BA378, false);
             }
         }
-        c.drawText(textRenderer, "Criterio", contentX, contentTop + 58, Theme428.TEXT_SECONDARY, false);
+        c.text(font, "Criterio", contentX, contentTop + 58, Theme428.TEXT_SECONDARY, false);
 
         int pillY = contentTop + 90;
         int px = contentX;
         for (String[] preset : CRITERION_PRESETS) {
-            int pw = textRenderer.getWidth(preset[0]) + 10;
+            int pw = font.width(preset[0]) + 10;
             boolean over = mx >= px && mx < px + pw && my >= pillY && my < pillY + 15;
             Theme428.drawCard(c, px, pillY, pw, 15,
                 over ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG,
                 over ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-            c.drawText(textRenderer, preset[0], px + 5, pillY + 4, Theme428.TEXT_SECONDARY, false);
+            c.text(font, preset[0], px + 5, pillY + 4, Theme428.TEXT_SECONDARY, false);
             px += pw + 4;
         }
-        String curCrit = sbCriterionField != null ? sbCriterionField.getText().trim() : "";
+        String curCrit = sbCriterionField != null ? sbCriterionField.getValue().trim() : "";
         if (curCrit.isEmpty() || "dummy".equalsIgnoreCase(curCrit)) {
             String hint = "Vacío = dummy  \u00B7  o elige dig_all/placed_blocks/mined/used/...";
             int hx = px + 4;
             int avail = contentX + contentW - hx;
             if (avail > 50) {
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, hint, avail), hx, pillY + 4, Theme428.TEXT_MUTED, false);
+                c.text(font, Theme428.ellipsize(font, hint, avail), hx, pillY + 4, Theme428.TEXT_MUTED, false);
             }
         }
 
         int dispLabelY = formDisplayLabelY(contentTop);
-        c.drawText(textRenderer, "Título visible (soporta \\gold, \\aqua, \\bold, \\reset...)", contentX, dispLabelY, Theme428.TEXT_SECONDARY, false);
-        String dispRaw = sbDisplayField != null ? sbDisplayField.getText() : "";
+        c.text(font, "Título visible (soporta \\gold, \\aqua, \\bold, \\reset...)", contentX, dispLabelY, Theme428.TEXT_SECONDARY, false);
+        String dispRaw = sbDisplayField != null ? sbDisplayField.getValue() : "";
         String previewSrc = dispRaw.isBlank()
-            ? (sbPanelMode == SbPanelMode.CREATE ? (sbNameField != null ? sbNameField.getText() : "") : editingObjectiveName)
+            ? (sbPanelMode == SbPanelMode.CREATE ? (sbNameField != null ? sbNameField.getValue() : "") : editingObjectiveName)
             : dispRaw;
-        Text preview = MotdMarkup.parse(previewSrc);
-        c.drawText(textRenderer, "Vista previa: ", contentX, dispLabelY + 33, Theme428.TEXT_MUTED, false);
-        c.drawTextWithShadow(textRenderer, preview, contentX + textRenderer.getWidth("Vista previa: "), dispLabelY + 33, Theme428.TEXT_PRIMARY);
+        Component preview = MotdMarkup.parse(previewSrc);
+        c.text(font, "Vista previa: ", contentX, dispLabelY + 33, Theme428.TEXT_MUTED, false);
+        c.text(font, preview, contentX + font.width("Vista previa: "), dispLabelY + 33, Theme428.TEXT_PRIMARY);
 
         int aliasLabelY = dispLabelY + 49;
-        c.drawText(textRenderer, "Atajo chat (!!)", contentX, aliasLabelY, Theme428.TEXT_SECONDARY, false);
+        c.text(font, "Atajo chat (!!)", contentX, aliasLabelY, Theme428.TEXT_SECONDARY, false);
         int slotX = contentX + 162;
-        c.drawText(textRenderer, "Slot en pantalla", slotX, aliasLabelY, Theme428.TEXT_SECONDARY, false);
+        c.text(font, "Slot en pantalla", slotX, aliasLabelY, Theme428.TEXT_SECONDARY, false);
         int slotPillY = aliasLabelY + 11;
         int sx = slotX;
         for (String opt : SLOT_OPTIONS) {
@@ -2225,8 +2228,8 @@ public final class StatsScreen extends UiScreen {
 
         int totalLabelY = aliasLabelY + 37;
         int includeX = contentX + 108;
-        c.drawText(textRenderer, "Cálculo de Total", contentX, totalLabelY, Theme428.TEXT_SECONDARY, false);
-        c.drawText(textRenderer, "Incluir en scoreboard", includeX, totalLabelY, Theme428.TEXT_SECONDARY, false);
+        c.text(font, "Cálculo de Total", contentX, totalLabelY, Theme428.TEXT_SECONDARY, false);
+        c.text(font, "Incluir en scoreboard", includeX, totalLabelY, Theme428.TEXT_SECONDARY, false);
         int ty = totalLabelY + 11;
         drawTogglePill(c, contentX, ty, "Total: " + (formTotalEnabled ? "ON" : "OFF"), formTotalEnabled, 0xFF7AD694, mx, my);
         int tx = includeX;
@@ -2236,49 +2239,49 @@ public final class StatsScreen extends UiScreen {
 
         // Area scoreboard section
         int areaHeaderY = contentTop + 233;
-        c.drawText(textRenderer, "Scoreboard de área", contentX, areaHeaderY + 3, Theme428.TEXT_SECONDARY, false);
-        int amx = contentX + textRenderer.getWidth("Scoreboard de área") + 8;
+        c.text(font, "Scoreboard de área", contentX, areaHeaderY + 3, Theme428.TEXT_SECONDARY, false);
+        int amx = contentX + font.width("Scoreboard de área") + 8;
         for (String[] modeOpt : AREA_MODES) {
-            int mw = textRenderer.getWidth(modeOpt[1]) + 10;
+            int mw = font.width(modeOpt[1]) + 10;
             boolean sel = modeOpt[0].equals(formAreaMode);
             boolean over = mx >= amx && mx < amx + mw && my >= areaHeaderY && my < areaHeaderY + 16;
             Theme428.drawCard(c, amx, areaHeaderY, mw, 16,
                 sel ? Theme428.CARD_SELECTED : (over ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG),
                 sel ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE);
-            c.drawText(textRenderer, modeOpt[1], amx + 5, areaHeaderY + 4, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            c.text(font, modeOpt[1], amx + 5, areaHeaderY + 4, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             amx += mw + 4;
         }
 
         if ("RECTANGLE".equals(formAreaMode)) {
             int dimY = contentTop + 254;
             int dx = contentX;
-            c.drawText(textRenderer, "Dim:", dx, dimY + 4, Theme428.TEXT_MUTED, false);
-            dx += textRenderer.getWidth("Dim:") + 6;
+            c.text(font, "Dim:", dx, dimY + 4, Theme428.TEXT_MUTED, false);
+            dx += font.width("Dim:") + 6;
             for (String[] dimOpt : AREA_DIMENSIONS) {
-                int dw = textRenderer.getWidth(dimOpt[1]) + 10;
+                int dw = font.width(dimOpt[1]) + 10;
                 boolean sel = dimOpt[0].equals(formAreaDimension);
                 boolean over = mx >= dx && mx < dx + dw && my >= dimY && my < dimY + 16;
                 Theme428.drawCard(c, dx, dimY, dw, 16,
                     sel ? Theme428.CARD_SELECTED : (over ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG),
                     sel ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE);
-                c.drawText(textRenderer, dimOpt[1], dx + 5, dimY + 4, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                c.text(font, dimOpt[1], dx + 5, dimY + 4, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
                 dx += dw + 4;
             }
 
             int rectY = contentTop + 278;
-            c.drawText(textRenderer, "X1", contentX, rectY + 5, Theme428.TEXT_MUTED, false);
-            c.drawText(textRenderer, "Z1", contentX + 74, rectY + 5, Theme428.TEXT_MUTED, false);
+            c.text(font, "X1", contentX, rectY + 5, Theme428.TEXT_MUTED, false);
+            c.text(font, "Z1", contentX + 74, rectY + 5, Theme428.TEXT_MUTED, false);
             drawSmallActionButton(c, contentX + 150, rectY + 1, 36, 16, "Pos1", mx, my);
 
             int x2Start = contentX + 196;
-            c.drawText(textRenderer, "X2", x2Start, rectY + 5, Theme428.TEXT_MUTED, false);
-            c.drawText(textRenderer, "Z2", x2Start + 74, rectY + 5, Theme428.TEXT_MUTED, false);
+            c.text(font, "X2", x2Start, rectY + 5, Theme428.TEXT_MUTED, false);
+            c.text(font, "Z2", x2Start + 74, rectY + 5, Theme428.TEXT_MUTED, false);
             drawSmallActionButton(c, x2Start + 150, rectY + 1, 36, 16, "Pos2", mx, my);
         } else if ("CUSTOM".equals(formAreaMode)) {
             int seedY = contentTop + 254;
-            c.drawText(textRenderer, "X", contentX, seedY + 5, Theme428.TEXT_MUTED, false);
-            c.drawText(textRenderer, "Y", contentX + 72, seedY + 5, Theme428.TEXT_MUTED, false);
-            c.drawText(textRenderer, "Z", contentX + 134, seedY + 5, Theme428.TEXT_MUTED, false);
+            c.text(font, "X", contentX, seedY + 5, Theme428.TEXT_MUTED, false);
+            c.text(font, "Y", contentX + 72, seedY + 5, Theme428.TEXT_MUTED, false);
+            c.text(font, "Z", contentX + 134, seedY + 5, Theme428.TEXT_MUTED, false);
 
             int btnRowY = contentTop + 278;
             int bx = contentX;
@@ -2291,9 +2294,9 @@ public final class StatsScreen extends UiScreen {
                 String dimShort = shortDimName(formAreaDimension);
                 String info = formAreaPreviewCols + " cols \u00B7 " + dimShort
                     + (formAreaBlockId.isEmpty() ? "" : (" \u00B7 " + formAreaBlockId.replace("minecraft:", "")));
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, info, contentW - 84), contentX, infoY, 0xFF9DF0B4, false);
+                c.text(font, Theme428.ellipsize(font, info, contentW - 84), contentX, infoY, 0xFF9DF0B4, false);
             } else {
-                c.drawText(textRenderer, "Sin contorno escaneado", contentX, infoY, Theme428.TEXT_MUTED, false);
+                c.text(font, "Sin contorno escaneado", contentX, infoY, Theme428.TEXT_MUTED, false);
             }
 
             // 2D mini preview on the right
@@ -2316,7 +2319,7 @@ public final class StatsScreen extends UiScreen {
                     }
                 }
             } else {
-                c.drawCenteredTextWithShadow(textRenderer, "2D", boxX + boxSize / 2, boxY + boxSize / 2 - 4, Theme428.TEXT_MUTED);
+                c.centeredText(font, "2D", boxX + boxSize / 2, boxY + boxSize / 2 - 4, Theme428.TEXT_MUTED);
             }
         }
 
@@ -2325,21 +2328,21 @@ public final class StatsScreen extends UiScreen {
             boolean isStat = curCrit.contains(":");
             String box = (formFillFromStats && isStat) ? "[x] " : "[ ] ";
             String lbl = box + "Poblar con stats previas";
-            int fw = textRenderer.getWidth(lbl) + 14;
+            int fw = font.width(lbl) + 14;
             boolean over = isStat && mx >= contentX && mx < contentX + fw && my >= btnY && my < btnY + 20;
             int bg = !isStat ? 0xFF121216 : (formFillFromStats ? 0xFF1A281E : (over ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG));
             int border = !isStat ? Theme428.BORDER_SUBTLE : (formFillFromStats ? 0xFF7AD694 : Theme428.BORDER_BRIGHT);
             int fg = !isStat ? Theme428.TEXT_MUTED : (formFillFromStats ? 0xFF9DF0B4 : Theme428.TEXT_PRIMARY);
             Theme428.drawCard(c, contentX, btnY, fw, 20, bg, border);
-            c.drawTextWithShadow(textRenderer, lbl, contentX + 7, btnY + 6, fg);
+            c.text(font, lbl, contentX + 7, btnY + 6, fg);
         }
     }
 
-    private int drawSmallActionButton(DrawContext c, int x, int y, int w, int h, String label, int mx, int my) {
+    private int drawSmallActionButton(GuiGraphicsExtractor c, int x, int y, int w, int h, String label, int mx, int my) {
         boolean over = mx >= x && mx < x + w && my >= y && my < y + h;
         Theme428.drawCard(c, x, y, w, h, over ? 0xFF2B2B36 : 0xFF1A1A22,
             over ? Theme428.TEXT_PRIMARY : Theme428.BORDER_BRIGHT);
-        c.drawTextWithShadow(textRenderer, label, x + (w - textRenderer.getWidth(label)) / 2, y + (h - 8) / 2,
+        c.text(font, label, x + (w - font.width(label)) / 2, y + (h - 8) / 2,
             over ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
         return w;
     }
@@ -2350,15 +2353,15 @@ public final class StatsScreen extends UiScreen {
         return "Overworld";
     }
 
-    private int drawTogglePill(DrawContext c, int x, int y, String label, boolean on, int accent, int mx, int my) {
-        int w = textRenderer.getWidth(label) + 14;
+    private int drawTogglePill(GuiGraphicsExtractor c, int x, int y, String label, boolean on, int accent, int mx, int my) {
+        int w = font.width(label) + 14;
         int h = 18;
         boolean over = mx >= x && mx < x + w && my >= y && my < y + h;
         int bg = on ? Theme428.lerpColor(0xFF18181E, accent, 0.20f) : (over ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG);
         int border = on ? accent : Theme428.BORDER_SUBTLE;
         int fg = on ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED;
         Theme428.drawCard(c, x, y, w, h, bg, border);
-        c.drawTextWithShadow(textRenderer, label, x + 7, y + 5, fg);
+        c.text(font, label, x + 7, y + 5, fg);
         return w;
     }
 
@@ -2371,12 +2374,12 @@ public final class StatsScreen extends UiScreen {
         if (my >= pillY && my < pillY + 15) {
             int px = contentX;
             for (String[] preset : CRITERION_PRESETS) {
-                int pw = textRenderer.getWidth(preset[0]) + 10;
+                int pw = font.width(preset[0]) + 10;
                 if (mx >= px && mx < px + pw) {
                     if (sbCriterionField != null) {
                         if (sbNameField != null) sbNameField.setFocused(false);
-                        sbCriterionField.setText(preset[1]);
-                        sbCriterionField.setCursorToEnd(false);
+                        sbCriterionField.setValue(preset[1]);
+                        sbCriterionField.moveCursorToEnd(false);
                         boolean keepFocus = preset[1].endsWith(".");
                         sbCriterionField.setFocused(keepFocus);
                         if (!keepFocus && getFocused() == sbCriterionField) {
@@ -2391,10 +2394,10 @@ public final class StatsScreen extends UiScreen {
 
         if (sbPanelMode == SbPanelMode.CREATE) {
             int btnY = panelY + panelH - 64;
-            String curCrit = sbCriterionField != null ? sbCriterionField.getText().trim() : "";
+            String curCrit = sbCriterionField != null ? sbCriterionField.getValue().trim() : "";
             if (curCrit.contains(":") && my >= btnY && my < btnY + 20) {
                 String box = formFillFromStats ? "[x] " : "[ ] ";
-                int fw = textRenderer.getWidth(box + "Poblar con stats previas") + 14;
+                int fw = font.width(box + "Poblar con stats previas") + 14;
                 if (mx >= contentX && mx < contentX + fw) {
                     formFillFromStats = !formFillFromStats;
                     return true;
@@ -2409,7 +2412,7 @@ public final class StatsScreen extends UiScreen {
         if (my >= slotPillY && my < slotPillY + 18) {
             int sx = slotX;
             for (String opt : SLOT_OPTIONS) {
-                int sw = textRenderer.getWidth(opt) + 14;
+                int sw = font.width(opt) + 14;
                 if (mx >= sx && mx < sx + sw) {
                     if (!formSlots.remove(opt)) {
                         formSlots.add(opt);
@@ -2423,25 +2426,25 @@ public final class StatsScreen extends UiScreen {
         int totalLabelY = aliasLabelY + 37;
         int ty = totalLabelY + 11;
         if (my >= ty && my < ty + 18) {
-            int wTot = textRenderer.getWidth("Total: " + (formTotalEnabled ? "ON" : "OFF")) + 14;
+            int wTot = font.width("Total: " + (formTotalEnabled ? "ON" : "OFF")) + 14;
             if (mx >= contentX && mx < contentX + wTot) {
                 formTotalEnabled = !formTotalEnabled;
                 return true;
             }
             int tx = contentX + 108;
-            int wHum = textRenderer.getWidth("Humans") + 14;
+            int wHum = font.width("Humans") + 14;
             if (mx >= tx && mx < tx + wHum) {
                 formTotalHumans = !formTotalHumans;
                 return true;
             }
             tx += wHum + 4;
-            int wBot = textRenderer.getWidth("Bots") + 14;
+            int wBot = font.width("Bots") + 14;
             if (mx >= tx && mx < tx + wBot) {
                 formTotalBots = !formTotalBots;
                 return true;
             }
             tx += wBot + 4;
-            int wUnk = textRenderer.getWidth("Unknown") + 14;
+            int wUnk = font.width("Unknown") + 14;
             if (mx >= tx && mx < tx + wUnk) {
                 formTotalUnknown = !formTotalUnknown;
                 return true;
@@ -2450,14 +2453,14 @@ public final class StatsScreen extends UiScreen {
 
         int areaHeaderY = contentTop + 233;
         if (my >= areaHeaderY && my < areaHeaderY + 16) {
-            int amx = contentX + textRenderer.getWidth("Scoreboard de área") + 8;
+            int amx = contentX + font.width("Scoreboard de área") + 8;
             for (String[] modeOpt : AREA_MODES) {
-                int mw = textRenderer.getWidth(modeOpt[1]) + 10;
+                int mw = font.width(modeOpt[1]) + 10;
                 if (mx >= amx && mx < amx + mw) {
                     if (!modeOpt[0].equals(formAreaMode)) {
                         formAreaMode = modeOpt[0];
-                        if ("RECTANGLE".equals(formAreaMode) && client != null && client.player != null) {
-                            formAreaDimension = client.player.getWorld().getRegistryKey().getValue().toString();
+                        if ("RECTANGLE".equals(formAreaMode) && minecraft != null && minecraft.player != null) {
+                            formAreaDimension = minecraft.player.level().dimension().identifier().toString();
                         }
                         init();
                     }
@@ -2470,9 +2473,9 @@ public final class StatsScreen extends UiScreen {
         if ("RECTANGLE".equals(formAreaMode)) {
             int dimY = contentTop + 254;
             if (my >= dimY && my < dimY + 16) {
-                int dx = contentX + textRenderer.getWidth("Dim:") + 6;
+                int dx = contentX + font.width("Dim:") + 6;
                 for (String[] dimOpt : AREA_DIMENSIONS) {
-                    int dw = textRenderer.getWidth(dimOpt[1]) + 10;
+                    int dw = font.width(dimOpt[1]) + 10;
                     if (mx >= dx && mx < dx + dw) {
                         formAreaDimension = dimOpt[0];
                         return true;
@@ -2481,18 +2484,18 @@ public final class StatsScreen extends UiScreen {
                 }
             }
             int rectY = contentTop + 278;
-            if (my >= rectY + 1 && my < rectY + 17 && client != null && client.player != null) {
+            if (my >= rectY + 1 && my < rectY + 17 && minecraft != null && minecraft.player != null) {
                 if (mx >= contentX + 150 && mx < contentX + 186) {
-                    if (areaX1Field != null) areaX1Field.setText(String.valueOf(client.player.getBlockX()));
-                    if (areaZ1Field != null) areaZ1Field.setText(String.valueOf(client.player.getBlockZ()));
-                    formAreaDimension = client.player.getWorld().getRegistryKey().getValue().toString();
+                    if (areaX1Field != null) areaX1Field.setValue(String.valueOf(minecraft.player.getBlockX()));
+                    if (areaZ1Field != null) areaZ1Field.setValue(String.valueOf(minecraft.player.getBlockZ()));
+                    formAreaDimension = minecraft.player.level().dimension().identifier().toString();
                     return true;
                 }
                 int x2Start = contentX + 196;
                 if (mx >= x2Start + 150 && mx < x2Start + 186) {
-                    if (areaX2Field != null) areaX2Field.setText(String.valueOf(client.player.getBlockX()));
-                    if (areaZ2Field != null) areaZ2Field.setText(String.valueOf(client.player.getBlockZ()));
-                    formAreaDimension = client.player.getWorld().getRegistryKey().getValue().toString();
+                    if (areaX2Field != null) areaX2Field.setValue(String.valueOf(minecraft.player.getBlockX()));
+                    if (areaZ2Field != null) areaZ2Field.setValue(String.valueOf(minecraft.player.getBlockZ()));
+                    formAreaDimension = minecraft.player.level().dimension().identifier().toString();
                     return true;
                 }
             }
@@ -2501,12 +2504,12 @@ public final class StatsScreen extends UiScreen {
             if (my >= btnRowY && my < btnRowY + 17) {
                 int bx = contentX;
                 if (mx >= bx && mx < bx + 82) {
-                    if (client != null && client.crosshairTarget instanceof BlockHitResult hit
-                        && client.crosshairTarget.getType() == HitResult.Type.BLOCK) {
+                    if (minecraft != null && minecraft.hitResult instanceof BlockHitResult hit
+                        && minecraft.hitResult.getType() == HitResult.Type.BLOCK) {
                         BlockPos pos = hit.getBlockPos();
-                        if (areaSeedXField != null) areaSeedXField.setText(String.valueOf(pos.getX()));
-                        if (areaSeedYField != null) areaSeedYField.setText(String.valueOf(pos.getY()));
-                        if (areaSeedZField != null) areaSeedZField.setText(String.valueOf(pos.getZ()));
+                        if (areaSeedXField != null) areaSeedXField.setValue(String.valueOf(pos.getX()));
+                        if (areaSeedYField != null) areaSeedYField.setValue(String.valueOf(pos.getY()));
+                        if (areaSeedZField != null) areaSeedZField.setValue(String.valueOf(pos.getZ()));
                         statusMessage = "Bloque mirado: " + pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
                         statusError = false;
                     } else {
@@ -2517,11 +2520,11 @@ public final class StatsScreen extends UiScreen {
                 }
                 bx += 86;
                 if (mx >= bx && mx < bx + 80) {
-                    if (client != null && client.player != null) {
-                        BlockPos pos = client.player.getBlockPos().down();
-                        if (areaSeedXField != null) areaSeedXField.setText(String.valueOf(pos.getX()));
-                        if (areaSeedYField != null) areaSeedYField.setText(String.valueOf(pos.getY()));
-                        if (areaSeedZField != null) areaSeedZField.setText(String.valueOf(pos.getZ()));
+                    if (minecraft != null && minecraft.player != null) {
+                        BlockPos pos = minecraft.player.blockPosition().below();
+                        if (areaSeedXField != null) areaSeedXField.setValue(String.valueOf(pos.getX()));
+                        if (areaSeedYField != null) areaSeedYField.setValue(String.valueOf(pos.getY()));
+                        if (areaSeedZField != null) areaSeedZField.setValue(String.valueOf(pos.getZ()));
                         statusMessage = "Bajo tus pies: " + pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
                         statusError = false;
                     }
@@ -2530,18 +2533,18 @@ public final class StatsScreen extends UiScreen {
                 bx += 84;
                 if (mx >= bx && mx < bx + 102) {
                     if (areaSeedXField == null || areaSeedYField == null || areaSeedZField == null
-                        || areaSeedXField.getText().trim().isEmpty()
-                        || areaSeedYField.getText().trim().isEmpty()
-                        || areaSeedZField.getText().trim().isEmpty()) {
+                        || areaSeedXField.getValue().trim().isEmpty()
+                        || areaSeedYField.getValue().trim().isEmpty()
+                        || areaSeedZField.getValue().trim().isEmpty()) {
                         statusMessage = "Indica X, Y, Z de un bloque del contorno.";
                         statusError = true;
                         return true;
                     }
                     try {
                         ScanContourRequest scanReq = new ScanContourRequest();
-                        scanReq.x = Integer.parseInt(areaSeedXField.getText().trim());
-                        scanReq.y = Integer.parseInt(areaSeedYField.getText().trim());
-                        scanReq.z = Integer.parseInt(areaSeedZField.getText().trim());
+                        scanReq.x = Integer.parseInt(areaSeedXField.getValue().trim());
+                        scanReq.y = Integer.parseInt(areaSeedYField.getValue().trim());
+                        scanReq.z = Integer.parseInt(areaSeedZField.getValue().trim());
                         statusMessage = "Escaneando contorno…";
                         statusError = false;
                         ClientPlayNetworking.send(new StatsRegistryActionPayload("scan_area_contour", "", GSON.toJson(scanReq)));
@@ -2558,13 +2561,13 @@ public final class StatsScreen extends UiScreen {
 
     private List<String> criterionSuggestions() {
         if (sbCriterionField == null) return List.of();
-        String raw = sbCriterionField.getText().trim().toLowerCase(Locale.ROOT);
+        String raw = sbCriterionField.getValue().trim().toLowerCase(Locale.ROOT);
         if (raw.isEmpty()) return List.of();
 
         List<String> out = new ArrayList<>();
         if (raw.startsWith("minecraft.mined:")) {
             String q = raw.substring("minecraft.mined:".length()).replace("minecraft.", "");
-            for (var id : Registries.BLOCK.getIds()) {
+            for (var id : BuiltInRegistries.BLOCK.keySet()) {
                 String path = id.getPath();
                 if (q.isEmpty() || path.contains(q)) {
                     out.add("minecraft.mined:minecraft." + path);
@@ -2576,7 +2579,7 @@ public final class StatsScreen extends UiScreen {
             int colon = raw.indexOf(':');
             String prefix = raw.substring(0, colon + 1);
             String q = raw.substring(colon + 1).replace("minecraft.", "");
-            for (var id : Registries.ITEM.getIds()) {
+            for (var id : BuiltInRegistries.ITEM.keySet()) {
                 String path = id.getPath();
                 if (q.isEmpty() || path.contains(q)) {
                     out.add(prefix + "minecraft." + path);
@@ -2586,7 +2589,7 @@ public final class StatsScreen extends UiScreen {
             int colon = raw.indexOf(':');
             String prefix = raw.substring(0, colon + 1);
             String q = raw.substring(colon + 1).replace("minecraft.", "");
-            for (var id : Registries.ENTITY_TYPE.getIds()) {
+            for (var id : BuiltInRegistries.ENTITY_TYPE.keySet()) {
                 String path = id.getPath();
                 if (q.isEmpty() || path.contains(q)) {
                     out.add(prefix + "minecraft." + path);
@@ -2594,7 +2597,7 @@ public final class StatsScreen extends UiScreen {
             }
         } else if (raw.startsWith("minecraft.custom:")) {
             String q = raw.substring("minecraft.custom:".length()).replace("minecraft.", "");
-            for (var id : Registries.CUSTOM_STAT.getIds()) {
+            for (var id : BuiltInRegistries.CUSTOM_STAT.keySet()) {
                 String path = id.getPath();
                 if (q.isEmpty() || path.contains(q)) {
                     out.add("minecraft.custom:minecraft." + path);
@@ -2622,7 +2625,7 @@ public final class StatsScreen extends UiScreen {
         return out;
     }
 
-    private void renderCriterionSuggestions(DrawContext c, int mx, int my) {
+    private void renderCriterionSuggestions(GuiGraphicsExtractor c, int mx, int my) {
         List<String> suggestions = criterionSuggestions();
         if (suggestions.isEmpty() || sbCriterionField == null) return;
         int visible = Math.min(8, suggestions.size());
@@ -2635,7 +2638,7 @@ public final class StatsScreen extends UiScreen {
         int rowH = 14;
         int h = visible * rowH + 2;
         c.fill(x, y, x + w, y + h, 0xFF0B0B0F);
-        c.drawBorder(x, y, w, h, Theme428.BORDER_BRIGHT);
+        c.outline(x, y, w, h, Theme428.BORDER_BRIGHT);
 
         int textMaxW = maxScroll > 0 ? (w - 16) : (w - 10);
         int rowRight = maxScroll > 0 ? (x + w - 9) : (x + w - 1);
@@ -2646,8 +2649,8 @@ public final class StatsScreen extends UiScreen {
             if (over) {
                 c.fill(x + 1, ry, rowRight, ry + rowH, Theme428.CARD_HOVER);
             }
-            String shown = Theme428.ellipsize(textRenderer, suggestions.get(idx), textMaxW);
-            c.drawText(textRenderer, shown, x + 5, ry + 3, over ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            String shown = Theme428.ellipsize(font, suggestions.get(idx), textMaxW);
+            c.text(font, shown, x + 5, ry + 3, over ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
         }
         if (maxScroll > 0) {
             Theme428.drawScrollbar(c, x + w - 6, y + 2, y + h - 2, suggestions.size(), visible, criterionSugScroll, draggingCriterionScrollbar);
@@ -2678,8 +2681,8 @@ public final class StatsScreen extends UiScreen {
 
         int idx = criterionSugScroll + (int) ((my - y - 1) / rowH);
         if (idx >= 0 && idx < suggestions.size()) {
-            sbCriterionField.setText(suggestions.get(idx));
-            sbCriterionField.setCursorToEnd(false);
+            sbCriterionField.setValue(suggestions.get(idx));
+            sbCriterionField.moveCursorToEnd(false);
             sbCriterionField.setFocused(false);
             if (getFocused() == sbCriterionField) {
                 setFocused(null);
@@ -2694,11 +2697,11 @@ public final class StatsScreen extends UiScreen {
     private void startInlineScoreEdit(String owner, int currentScore) {
         editingScoreOwner = owner;
         if (inlineScoreField != null) {
-            inlineScoreField.setText(String.valueOf(currentScore));
+            inlineScoreField.setValue(String.valueOf(currentScore));
             inlineScoreField.setVisible(true);
             setFocused(inlineScoreField);
             inlineScoreField.setFocused(true);
-            inlineScoreField.setCursorToEnd(false);
+            inlineScoreField.moveCursorToEnd(false);
         }
     }
 
@@ -2717,12 +2720,12 @@ public final class StatsScreen extends UiScreen {
             clearInlineScoreEdit();
             return;
         }
-        String raw = inlineScoreField.getText().trim().replace(",", "");
+        String raw = inlineScoreField.getValue().trim().replace(",", "");
         int nextScore;
         try {
             nextScore = Integer.parseInt(raw);
         } catch (NumberFormatException ex) {
-            statusMessage = "Número inválido: " + inlineScoreField.getText();
+            statusMessage = "Número inválido: " + inlineScoreField.getValue();
             statusError = true;
             return;
         }

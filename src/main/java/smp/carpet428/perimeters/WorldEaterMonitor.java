@@ -4,16 +4,15 @@ import com.google.gson.Gson;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import net.minecraft.entity.EntityType;
-import net.minecraft.entity.TntEntity;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.registry.RegistryKeys;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.world.World;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.phys.AABB;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.network.PerimeterNetworking;
@@ -57,7 +56,7 @@ public final class WorldEaterMonitor {
 
     public static void tick(MinecraftServer server) {
         if (!Carpet428Settings.commandPerimeters) return;
-        boolean frozen = server.getTickManager().isFrozen();
+        boolean frozen = server.tickRateManager().isFrozen();
         boolean anyTransition = false;
         boolean anyActive = false;
 
@@ -67,7 +66,7 @@ public final class WorldEaterMonitor {
             MonitorState st = STATES.computeIfAbsent(p.id, k -> new MonitorState());
 
             Identifier dimId = Identifier.tryParse(p.dimension);
-            ServerWorld world = dimId != null ? server.getWorld(RegistryKey.of(RegistryKeys.WORLD, dimId)) : null;
+            ServerLevel world = dimId != null ? server.getLevel(ResourceKey.create(Registries.DIMENSION, dimId)) : null;
             if (world == null) continue;
 
             // Update chunk load percentage once per second
@@ -92,21 +91,21 @@ public final class WorldEaterMonitor {
             st.unloadedNotified = false;
 
             // Check TNT entities inside perimeter bounds (covering full vertical range)
-            Box box = new Box(
-                p.minX - 4.0, world.getBottomY(), p.minZ - 4.0,
-                p.maxX + 5.0, world.getTopYInclusive() + 1.0, p.maxZ + 5.0
+            AABB box = new AABB(
+                p.minX - 4.0, world.getMinY(), p.minZ - 4.0,
+                p.maxX + 5.0, world.getMaxY() + 1.0, p.maxZ + 5.0
             );
-            List<TntEntity> tnts = world.getEntitiesByType(EntityType.TNT, box, t -> !t.isRemoved());
+            List<PrimedTnt> tnts = world.getEntities(net.minecraft.world.entity.EntityTypes.TNT, box, t -> !t.isRemoved());
             boolean sawExplosion = false;
             int lowestTntY = Integer.MAX_VALUE;
             BlockPos lastPos = null;
-            for (TntEntity tnt : tnts) {
+            for (PrimedTnt tnt : tnts) {
                 if (tnt.getFuse() <= 2) {
                     sawExplosion = true;
                     int y = (int) Math.floor(tnt.getY());
                     if (y < lowestTntY) {
                         lowestTntY = y;
-                        lastPos = tnt.getBlockPos();
+                        lastPos = tnt.blockPosition();
                     }
                 }
             }
@@ -175,7 +174,7 @@ public final class WorldEaterMonitor {
         }
     }
 
-    private static int computeLoadedPct(ServerWorld world, Perimeter p) {
+    private static int computeLoadedPct(ServerLevel world, Perimeter p) {
         int minCx = Math.floorDiv(p.minX, 16);
         int maxCx = Math.floorDiv(p.maxX, 16);
         int minCz = Math.floorDiv(p.minZ, 16);
@@ -185,7 +184,7 @@ public final class WorldEaterMonitor {
         int loaded = 0;
         for (int cx = minCx; cx <= maxCx; cx++) {
             for (int cz = minCz; cz <= maxCz; cz++) {
-                if (world.isChunkLoaded(cx, cz)) loaded++;
+                if (world.hasChunk(cx, cz)) loaded++;
             }
         }
         return (loaded * 100) / total;

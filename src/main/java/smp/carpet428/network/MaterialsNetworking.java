@@ -6,10 +6,10 @@ import java.util.Collection;
 import java.util.List;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.server.level.ServerPlayer;
 import smp.carpet428.Carpet428;
 import smp.carpet428.materials.MaterialEntry;
 import smp.carpet428.materials.MaterialList;
@@ -22,24 +22,24 @@ public final class MaterialsNetworking {
 	private MaterialsNetworking() {}
 
 	public static void registerPayloads() {
-		PayloadTypeRegistry.playS2C().register(MaterialsDataPayload.ID, MaterialsDataPayload.CODEC);
-		PayloadTypeRegistry.playS2C().register(MaterialsOverlayPayload.ID, MaterialsOverlayPayload.CODEC);
-		PayloadTypeRegistry.playS2C().register(ProjectDownloadDataPayload.ID, ProjectDownloadDataPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(MaterialsDataPayload.ID, MaterialsDataPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(MaterialsOverlayPayload.ID, MaterialsOverlayPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(ProjectDownloadDataPayload.ID, ProjectDownloadDataPayload.CODEC);
 
-		PayloadTypeRegistry.playC2S().register(MaterialsActionPayload.ID, MaterialsActionPayload.CODEC);
-		PayloadTypeRegistry.playC2S().register(MaterialsRefreshPayload.ID, MaterialsRefreshPayload.CODEC);
-		PayloadTypeRegistry.playC2S().register(MaterialsDeletePayload.ID, MaterialsDeletePayload.CODEC);
-		PayloadTypeRegistry.playC2S().register(MaterialsScanPayload.ID, MaterialsScanPayload.CODEC);
-		PayloadTypeRegistry.playC2S().register(ProjectUploadPayload.ID, ProjectUploadPayload.CODEC);
-		PayloadTypeRegistry.playC2S().register(ProjectUploadV2Payload.ID, ProjectUploadV2Payload.CODEC);
-		PayloadTypeRegistry.playC2S().register(ProjectSubregionActionPayload.ID, ProjectSubregionActionPayload.CODEC);
-		PayloadTypeRegistry.playC2S().register(ProjectPlacementPayload.ID, ProjectPlacementPayload.CODEC);
-		PayloadTypeRegistry.playC2S().register(ProjectDownloadRequestPayload.ID, ProjectDownloadRequestPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(MaterialsActionPayload.ID, MaterialsActionPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(MaterialsRefreshPayload.ID, MaterialsRefreshPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(MaterialsDeletePayload.ID, MaterialsDeletePayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(MaterialsScanPayload.ID, MaterialsScanPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(ProjectUploadPayload.ID, ProjectUploadPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(ProjectUploadV2Payload.ID, ProjectUploadV2Payload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(ProjectSubregionActionPayload.ID, ProjectSubregionActionPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(ProjectPlacementPayload.ID, ProjectPlacementPayload.CODEC);
+		PayloadTypeRegistry.serverboundPlay().register(ProjectDownloadRequestPayload.ID, ProjectDownloadRequestPayload.CODEC);
 
 		ServerPlayNetworking.registerGlobalReceiver(MaterialsActionPayload.ID, (p, c) -> c.server().execute(() -> {
-			ServerPlayerEntity player = c.player();
+			ServerPlayer player = c.player();
 			String actor = player.getName().getString();
-			boolean isOp = player.hasPermissionLevel(2);
+			boolean isOp = player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
 			boolean changed = p.claim()
 				? MaterialsStore.claim(p.listName(), p.itemId(), actor)
 				: MaterialsStore.unclaim(p.listName(), p.itemId(), actor, isOp);
@@ -57,7 +57,7 @@ public final class MaterialsNetworking {
 		));
 
 		ServerPlayNetworking.registerGlobalReceiver(MaterialsDeletePayload.ID, (p, c) -> c.server().execute(() -> {
-			if (!c.player().hasPermissionLevel(2)) return;
+			if (!c.player().permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
 			MaterialsStore.delete(p.listName());
 			broadcastData(c.server());
 		}));
@@ -69,19 +69,18 @@ public final class MaterialsNetworking {
 
 		// Legacy 2.0.0 upload guard — keep friendly notice intact
 		ServerPlayNetworking.registerGlobalReceiver(ProjectUploadPayload.ID, (p, c) -> c.server().execute(() -> {
-			ServerPlayerEntity player = c.player();
-			player.closeHandledScreen();
-			player.sendMessage(
-				Text.literal("[Proyectos] Necesitas actualizar Carpet428 a 0.1.0-alpha para subir proyectos (disponible en " + ProtocolHandshake.UPDATE_LOCATION + ").")
-					.formatted(Formatting.YELLOW),
-				false
+			ServerPlayer player = c.player();
+			player.closeContainer();
+			player.sendSystemMessage(
+				Component.literal("[Proyectos] Necesitas actualizar Carpet428 a 0.1.0-alpha para subir proyectos (disponible en " + ProtocolHandshake.UPDATE_LOCATION + ").")
+					.withStyle(ChatFormatting.YELLOW)
 			);
 		}));
 
 		ServerPlayNetworking.registerGlobalReceiver(ProjectUploadV2Payload.ID, (p, c) -> c.server().execute(() -> {
-			ServerPlayerEntity player = c.player();
-			if (!player.hasPermissionLevel(2)) {
-				player.sendMessage(Text.literal("[Proyectos] Solo administradores pueden subir proyectos.").formatted(Formatting.RED), false);
+			ServerPlayer player = c.player();
+			if (!player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) {
+				player.sendSystemMessage(Component.literal("[Proyectos] Solo administradores pueden subir proyectos.").withStyle(ChatFormatting.RED));
 				return;
 			}
 			MaterialList.PlacementInfo placement = p.hasPlacement()
@@ -94,22 +93,22 @@ public final class MaterialsNetworking {
 				uploader,
 				placement,
 				savedName -> {
-					if (!player.isDisconnected()) {
-						player.sendMessage(Text.literal("[Proyectos] Proyecto '" + savedName + "' cargado correctamente.").formatted(Formatting.GREEN), false);
+					if (!player.hasDisconnected()) {
+						player.sendSystemMessage(Component.literal("[Proyectos] Proyecto '" + savedName + "' cargado correctamente.").withStyle(ChatFormatting.GREEN));
 					}
 				},
 				errorMsg -> {
-					if (!player.isDisconnected()) {
-						player.sendMessage(Text.literal("[Proyectos] Error al leer el .litematic: " + errorMsg).formatted(Formatting.RED), false);
+					if (!player.hasDisconnected()) {
+						player.sendSystemMessage(Component.literal("[Proyectos] Error al leer el .litematic: " + errorMsg).withStyle(ChatFormatting.RED));
 					}
 				}
 			);
 		}));
 
 		ServerPlayNetworking.registerGlobalReceiver(ProjectSubregionActionPayload.ID, (p, c) -> c.server().execute(() -> {
-			ServerPlayerEntity player = c.player();
+			ServerPlayer player = c.player();
 			String playerName = player.getName().getString();
-			boolean isOp = player.hasPermissionLevel(2);
+			boolean isOp = player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
 			if (MaterialsStore.subregionAction(p.projectName(), p.subregionName(), p.action(), playerName, isOp)) {
 				broadcastData(c.server());
 			} else {
@@ -118,7 +117,7 @@ public final class MaterialsNetworking {
 		}));
 
 		ServerPlayNetworking.registerGlobalReceiver(ProjectPlacementPayload.ID, (p, c) -> c.server().execute(() -> {
-			if (!c.player().hasPermissionLevel(2)) return;
+			if (!c.player().permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
 			MaterialList.PlacementInfo info = new MaterialList.PlacementInfo(
 				p.dimension(), p.x(), p.y(), p.z(), p.rotation(), p.mirror()
 			);
@@ -129,20 +128,19 @@ public final class MaterialsNetworking {
 
 		// Legacy 2.0.0 download/load guard — keep friendly notice intact
 		ServerPlayNetworking.registerGlobalReceiver(ProjectDownloadRequestPayload.ID, (p, c) -> c.server().execute(() -> {
-			ServerPlayerEntity player = c.player();
+			ServerPlayer player = c.player();
 			if (!ProtocolHandshake.hasVersion(player, 2)) {
-				player.closeHandledScreen();
-				player.sendMessage(
-					Text.literal("[Proyectos] Necesitas actualizar Carpet428 a 0.1.0-alpha para descargar/cargar proyectos en Litematica (está en el canal de " + ProtocolHandshake.UPDATE_LOCATION + ").")
-						.formatted(Formatting.YELLOW),
-					false
+				player.closeContainer();
+				player.sendSystemMessage(
+					Component.literal("[Proyectos] Necesitas actualizar Carpet428 a 0.1.0-alpha para descargar/cargar proyectos en Litematica (está en el canal de " + ProtocolHandshake.UPDATE_LOCATION + ").")
+						.withStyle(ChatFormatting.YELLOW)
 				);
 				return;
 			}
 			MaterialList project = MaterialsStore.get(p.projectName());
 			byte[] bytes = MaterialsStore.readSchematicBytes(p.projectName());
 			if (project == null || bytes == null) {
-				player.sendMessage(Text.literal("[Proyectos] No se encontró el archivo .litematic de '" + p.projectName() + "'.").formatted(Formatting.RED), false);
+				player.sendSystemMessage(Component.literal("[Proyectos] No se encontró el archivo .litematic de '" + p.projectName() + "'.").withStyle(ChatFormatting.RED));
 				return;
 			}
 			MaterialList.PlacementInfo pl = project.placement != null ? project.placement : new MaterialList.PlacementInfo();
@@ -165,14 +163,14 @@ public final class MaterialsNetworking {
 	}
 
 	/** Opens the Projects screen on the player and refreshes their HUD overlay. */
-	public static void send(ServerPlayerEntity player) {
+	public static void send(ServerPlayer player) {
 		sendSnapshot(player, true);
 		MaterialsStore.syncPlayerOverlay(player, true);
 	}
 
 	/** Sends compact MaterialsDataPayload to a single player. */
-	public static void sendSnapshot(ServerPlayerEntity player, boolean open) {
-		if (player == null || player.isDisconnected()) return;
+	public static void sendSnapshot(ServerPlayer player, boolean open) {
+		if (player == null || player.hasDisconnected()) return;
 		if (!ServerPlayNetworking.canSend(player, MaterialsDataPayload.ID)) return;
 		String json = encodeWireDataJson();
 		if (json == null) return;
@@ -182,13 +180,13 @@ public final class MaterialsNetworking {
 	/** Serializes MaterialsDataPayload once and broadcasts it to all connected capable clients. */
 	public static void broadcastData(MinecraftServer server) {
 		if (server == null) return;
-		List<ServerPlayerEntity> players = server.getPlayerManager().getPlayerList();
+		List<ServerPlayer> players = server.getPlayerList().getPlayers();
 		if (players.isEmpty()) return;
 
 		String json = null;
 		MaterialsDataPayload payload = null;
-		for (ServerPlayerEntity p : players) {
-			if (p.isDisconnected() || !ServerPlayNetworking.canSend(p, MaterialsDataPayload.ID)) continue;
+		for (ServerPlayer p : players) {
+			if (p.hasDisconnected() || !ServerPlayNetworking.canSend(p, MaterialsDataPayload.ID)) continue;
 			if (payload == null) {
 				json = encodeWireDataJson();
 				if (json == null) return;
@@ -198,11 +196,11 @@ public final class MaterialsNetworking {
 		}
 	}
 
-	public static boolean canSendOverlay(ServerPlayerEntity player) {
-		return player != null && !player.isDisconnected() && ServerPlayNetworking.canSend(player, MaterialsOverlayPayload.ID);
+	public static boolean canSendOverlay(ServerPlayer player) {
+		return player != null && !player.hasDisconnected() && ServerPlayNetworking.canSend(player, MaterialsOverlayPayload.ID);
 	}
 
-	public static void sendOverlayJson(ServerPlayerEntity player, String json) {
+	public static void sendOverlayJson(ServerPlayer player, String json) {
 		if (!canSendOverlay(player) || json == null) return;
 		ServerPlayNetworking.send(player, new MaterialsOverlayPayload(json));
 	}

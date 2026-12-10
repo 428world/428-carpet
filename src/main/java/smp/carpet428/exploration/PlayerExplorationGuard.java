@@ -1,11 +1,11 @@
 package smp.carpet428.exploration;
 
-import net.minecraft.network.packet.s2c.play.PositionFlag;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.text.Text;
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Relative;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.config.Carpet428Config;
@@ -16,7 +16,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class PlayerExplorationGuard {
-    private static final Text EXPLORATION_DISABLED_MESSAGE = Text.literal("Zona no permitida. Si quieres ir a este lugar, pide a los administradores que permitan el uso de esta zona.");
+    private static final Component EXPLORATION_DISABLED_MESSAGE = Component.literal("Zona no permitida. Si quieres ir a este lugar, pide a los administradores que permitan el uso de esta zona.");
     private static final int MESSAGE_COOLDOWN_TICKS = 100;
 
     private static final Map<UUID, Integer> nextMessageTickByPlayer = new ConcurrentHashMap<>();
@@ -32,18 +32,18 @@ public final class PlayerExplorationGuard {
             return;
         }
 
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             handlePlayer(player);
         }
     }
 
-    private static void handlePlayer(ServerPlayerEntity player) {
-        String dimension = player.getWorld().getRegistryKey().getValue().toString();
+    private static void handlePlayer(ServerPlayer player) {
+        String dimension = player.level().dimension().identifier().toString();
         // A safe position only authorizes movement inside the dimension where it was earned.
         // Crossing a portal must never pull a player back using an old world's coordinates.
-        LastValidPosition remembered = lastValidPositionByPlayer.get(player.getUuid());
+        LastValidPosition remembered = lastValidPositionByPlayer.get(player.getUUID());
         if (remembered != null && !remembered.dimension().equals(dimension)) {
-            lastValidPositionByPlayer.remove(player.getUuid());
+            lastValidPositionByPlayer.remove(player.getUUID());
         }
         if (Carpet428Config.findAreasByDimension(dimension).isEmpty()) {
             if (missingDimensionsWarningLogged.add(dimension)) {
@@ -59,47 +59,47 @@ public final class PlayerExplorationGuard {
             return;
         }
 
-        ServerWorld world = (ServerWorld) player.getWorld();
-        LastValidPosition lastValidPosition = lastValidPositionByPlayer.get(player.getUuid());
+        ServerLevel world = (ServerLevel) player.level();
+        LastValidPosition lastValidPosition = lastValidPositionByPlayer.get(player.getUUID());
         if (teleportToLastValidPosition(player, world, dimension, lastValidPosition)) {
             maybeSendMessage(player);
         }
         return;
     }
 
-    private static void rememberLastValidPosition(ServerPlayerEntity player, String dimension) {
-        rememberLastValidPosition(player, dimension, player.getX(), player.getY(), player.getZ(), player.getYaw(), player.getPitch());
+    private static void rememberLastValidPosition(ServerPlayer player, String dimension) {
+        rememberLastValidPosition(player, dimension, player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
     }
 
-    private static void rememberLastValidPosition(ServerPlayerEntity player, String dimension, double x, double y, double z, float yaw, float pitch) {
-        lastValidPositionByPlayer.put(player.getUuid(), new LastValidPosition(dimension, x, y, z, yaw, pitch));
+    private static void rememberLastValidPosition(ServerPlayer player, String dimension, double x, double y, double z, float yaw, float pitch) {
+        lastValidPositionByPlayer.put(player.getUUID(), new LastValidPosition(dimension, x, y, z, yaw, pitch));
     }
 
-    private static boolean teleportToLastValidPosition(ServerPlayerEntity player, ServerWorld world, String dimension, LastValidPosition lastValidPosition) {
+    private static boolean teleportToLastValidPosition(ServerPlayer player, ServerLevel world, String dimension, LastValidPosition lastValidPosition) {
         if (lastValidPosition == null || !lastValidPosition.dimension().equals(dimension)) {
             return false;
         }
 
-        BlockPos lastPos = BlockPos.ofFloored(lastValidPosition.x(), lastValidPosition.y(), lastValidPosition.z());
+        BlockPos lastPos = BlockPos.containing(lastValidPosition.x(), lastValidPosition.y(), lastValidPosition.z());
         int chunkX = Math.floorDiv(lastPos.getX(), 16);
         int chunkZ = Math.floorDiv(lastPos.getZ(), 16);
         if (!Carpet428Config.isChunkInsideAllowedGenerationArea(dimension, chunkX, chunkZ)) {
             return false;
         }
 
-        player.teleport(world, lastValidPosition.x(), lastValidPosition.y(), lastValidPosition.z(), Set.<PositionFlag>of(), lastValidPosition.yaw(), lastValidPosition.pitch(), false);
+        player.teleportTo(world, lastValidPosition.x(), lastValidPosition.y(), lastValidPosition.z(), Set.<Relative>of(), lastValidPosition.yaw(), lastValidPosition.pitch(), false);
         return true;
     }
 
-    private static void maybeSendMessage(ServerPlayerEntity player) {
-        int currentTick = player.age;
-        int nextAllowedTick = nextMessageTickByPlayer.getOrDefault(player.getUuid(), 0);
+    private static void maybeSendMessage(ServerPlayer player) {
+        int currentTick = player.tickCount;
+        int nextAllowedTick = nextMessageTickByPlayer.getOrDefault(player.getUUID(), 0);
         if (currentTick < nextAllowedTick) {
             return;
         }
 
-        nextMessageTickByPlayer.put(player.getUuid(), currentTick + MESSAGE_COOLDOWN_TICKS);
-        player.sendMessage(EXPLORATION_DISABLED_MESSAGE, true);
+        nextMessageTickByPlayer.put(player.getUUID(), currentTick + MESSAGE_COOLDOWN_TICKS);
+        player.sendOverlayMessage(EXPLORATION_DISABLED_MESSAGE);
     }
 
     private record LastValidPosition(String dimension, double x, double y, double z, float yaw, float pitch) {

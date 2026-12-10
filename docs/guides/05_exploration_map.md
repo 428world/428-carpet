@@ -10,7 +10,7 @@ Mapa interactivo **1 píxel por bloque** gestionado por el servidor para visuali
 
 | Regla | Default | Valores | Descripción |
 | --- | --- | --- | --- |
-| `explorationManager` | `false` | `true`, `false` | Habilita el comando `/exploration` y el mapa. **Mientras está en `true`, no aplica restricciones de exploración.** |
+| `explorationManager` | `true` | `true`, `false` | Habilita el comando `/exploration` y el mapa. **Mientras está en `true`, no aplica restricciones de exploración.** |
 | `allowPlayerExploration` | `true` | `true`, `false` | Cuando está en `false` (y `explorationManager=false`), restringe la exploración/generación de chunks a las áreas configuradas. |
 
 - `/exploration map`: Abre el mapa visual (requiere `explorationManager=true`).

@@ -3,24 +3,24 @@ package smp.carpet428.materials;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.Arrays;
 import java.util.BitSet;
-import net.minecraft.block.Block;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
-import net.minecraft.block.CandleBlock;
-import net.minecraft.block.FluidBlock;
-import net.minecraft.block.MultifaceBlock;
-import net.minecraft.block.SeaPickleBlock;
-import net.minecraft.block.Segmented;
-import net.minecraft.block.SlabBlock;
-import net.minecraft.block.SnowBlock;
-import net.minecraft.block.TurtleEggBlock;
-import net.minecraft.block.enums.SlabType;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.state.property.IntProperty;
-import net.minecraft.util.math.Direction;
-import net.minecraft.world.World;
-import net.minecraft.world.chunk.ChunkSection;
-import net.minecraft.world.chunk.WorldChunk;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CandleBlock;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.SeaPickleBlock;
+import net.minecraft.world.level.block.SegmentableBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.TurtleEggBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 
 /**
  * Compact chunk-partitioned runtime representation of a configured project schematic.
@@ -43,7 +43,7 @@ public final class ProjectRuntime {
 	public final String projectName;
 	public final String schematicHash;
 	public final String placementKey;
-	public final RegistryKey<World> dimensionKey;
+	public final ResourceKey<Level> dimensionKey;
 	public final PaletteEntry[] palette;
 	public final Long2ObjectOpenHashMap<ChunkBlueprint> chunks;
 	public final long[] chunkKeys;
@@ -55,7 +55,7 @@ public final class ProjectRuntime {
 		String projectName,
 		String schematicHash,
 		String placementKey,
-		RegistryKey<World> dimensionKey,
+		ResourceKey<Level> dimensionKey,
 		PaletteEntry[] palette,
 		Long2ObjectOpenHashMap<ChunkBlueprint> chunks,
 		long[] chunkKeys,
@@ -108,7 +108,7 @@ public final class ProjectRuntime {
 		public final byte itemWeight;
 		public final byte checkKind;
 		public final byte checkParam;
-		private final IntProperty segmentedProp;
+		private final IntegerProperty segmentedProp;
 
 		public PaletteEntry(Block expectedBlock, int itemEntryIdx, byte itemWeight, byte checkKind, byte checkParam) {
 			this.expectedBlock = expectedBlock;
@@ -116,23 +116,23 @@ public final class ProjectRuntime {
 			this.itemWeight = itemWeight;
 			this.checkKind = checkKind;
 			this.checkParam = checkParam;
-			this.segmentedProp = (checkKind == CHECK_SEGMENTED && expectedBlock instanceof Segmented seg)
-				? seg.getAmountProperty()
+			this.segmentedProp = (checkKind == CHECK_SEGMENTED && expectedBlock instanceof SegmentableBlock seg)
+				? seg.getSegmentAmountProperty()
 				: null;
 		}
 
 		public boolean matches(BlockState state) {
-			if (state == null || !state.isOf(expectedBlock)) return false;
+			if (state == null || !state.is(expectedBlock)) return false;
 			return switch (checkKind) {
 				case CHECK_BLOCK_ONLY -> true;
-				case CHECK_DOUBLE_SLAB -> state.contains(SlabBlock.TYPE) && state.get(SlabBlock.TYPE) == SlabType.DOUBLE;
-				case CHECK_CANDLES -> state.contains(CandleBlock.CANDLES) && state.get(CandleBlock.CANDLES) >= checkParam;
-				case CHECK_PICKLES -> state.contains(SeaPickleBlock.PICKLES) && state.get(SeaPickleBlock.PICKLES) >= checkParam;
-				case CHECK_EGGS -> state.contains(TurtleEggBlock.EGGS) && state.get(TurtleEggBlock.EGGS) >= checkParam;
-				case CHECK_SNOW_LAYERS -> state.contains(SnowBlock.LAYERS) && state.get(SnowBlock.LAYERS) >= checkParam;
-				case CHECK_SEGMENTED -> segmentedProp != null && state.contains(segmentedProp) && state.get(segmentedProp) >= checkParam;
+				case CHECK_DOUBLE_SLAB -> state.hasProperty(SlabBlock.TYPE) && state.getValue(SlabBlock.TYPE) == SlabType.DOUBLE;
+				case CHECK_CANDLES -> state.hasProperty(CandleBlock.CANDLES) && state.getValue(CandleBlock.CANDLES) >= checkParam;
+				case CHECK_PICKLES -> state.hasProperty(SeaPickleBlock.PICKLES) && state.getValue(SeaPickleBlock.PICKLES) >= checkParam;
+				case CHECK_EGGS -> state.hasProperty(TurtleEggBlock.EGGS) && state.getValue(TurtleEggBlock.EGGS) >= checkParam;
+				case CHECK_SNOW_LAYERS -> state.hasProperty(SnowLayerBlock.LAYERS) && state.getValue(SnowLayerBlock.LAYERS) >= checkParam;
+				case CHECK_SEGMENTED -> segmentedProp != null && state.hasProperty(segmentedProp) && state.getValue(segmentedProp) >= checkParam;
 				case CHECK_MULTIFACE -> countMultiface(state) >= checkParam;
-				case CHECK_FLUID_SOURCE -> state.contains(FluidBlock.LEVEL) && state.get(FluidBlock.LEVEL) == 0;
+				case CHECK_FLUID_SOURCE -> state.hasProperty(LiquidBlock.LEVEL) && state.getValue(LiquidBlock.LEVEL) == 0;
 				default -> true;
 			};
 		}
@@ -140,7 +140,7 @@ public final class ProjectRuntime {
 		private static int countMultiface(BlockState state) {
 			int count = 0;
 			for (Direction dir : DIRECTIONS) {
-				if (MultifaceBlock.hasDirection(state, dir)) count++;
+				if (MultifaceBlock.hasFace(state, dir)) count++;
 			}
 			return count;
 		}
@@ -233,11 +233,11 @@ public final class ProjectRuntime {
 		 * Avoids BlockPos allocations, skips empty sections, and only resolves section index
 		 * when crossing 16-block Y boundaries.
 		 */
-		public int verifyAgainstChunk(WorldChunk chunk, PaletteEntry[] palette, DeltaConsumer deltaConsumer) {
-			ChunkSection[] sections = chunk.getSectionArray();
-			BlockState air = Blocks.AIR.getDefaultState();
+		public int verifyAgainstChunk(LevelChunk chunk, PaletteEntry[] palette, DeltaConsumer deltaConsumer) {
+			LevelChunkSection[] sections = chunk.getSections();
+			BlockState air = Blocks.AIR.defaultBlockState();
 			int lastSectionY = Integer.MIN_VALUE;
-			ChunkSection currentSection = null;
+			LevelChunkSection currentSection = null;
 			boolean currentEmpty = true;
 
 			int changes = 0;
@@ -251,7 +251,7 @@ public final class ProjectRuntime {
 					int secIdx = chunk.getSectionIndex(y);
 					if (secIdx >= 0 && secIdx < sections.length) {
 						currentSection = sections[secIdx];
-						currentEmpty = (currentSection == null || currentSection.isEmpty());
+						currentEmpty = (currentSection == null || currentSection.hasOnlyAir());
 					} else {
 						currentSection = null;
 						currentEmpty = true;

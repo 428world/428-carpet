@@ -13,7 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.world.level.storage.LevelResource;
 import smp.carpet428.Carpet428;
 
 /** World-persistent reusable block palette presets (World Eater, Quarry, custom). */
@@ -27,7 +27,7 @@ public final class PerimeterPresetStore {
 
     public static void load(MinecraftServer server) {
         PRESETS.clear();
-        file = server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve("carpet428_perimeter_presets.json");
+        file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_perimeter_presets.json");
         if (!Files.exists(file)) {
             seedDefaults();
             save();

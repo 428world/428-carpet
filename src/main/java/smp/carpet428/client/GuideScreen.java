@@ -1,4 +1,7 @@
 package smp.carpet428.client;
+import net.minecraft.client.input.CharacterEvent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
@@ -10,12 +13,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Stream;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.widget.EditBoxWidget;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.MultiLineEditBox;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiButton;
 import smp.carpet428.client.ui.UiScreen;
@@ -55,7 +58,7 @@ public final class GuideScreen extends UiScreen {
 
     private UiTextField searchField;
     private @Nullable UiTextField titleField, folderNameField;
-    private @Nullable EditBoxWidget editor;
+    private @Nullable MultiLineEditBox editor;
     private @Nullable UiButton renameButton, refreshButton, deleteButton, helpButton, folderButton, exportButton;
     private @Nullable UiButton folderRenameButton, folderDeleteButton, importButton;
     private UiButton esButton, enButton;
@@ -87,7 +90,7 @@ public final class GuideScreen extends UiScreen {
     private @Nullable Popup popup;
 
     public GuideScreen(String json, boolean canEdit, String lang) {
-        super(Text.literal("Guias"));
+        super(Component.literal("Guias"));
         decode(json);
         this.canEdit = canEdit;
         this.currentLang = lang;
@@ -156,7 +159,7 @@ public final class GuideScreen extends UiScreen {
 
     /** Reconstruye los campos de edición solo si cambió lo que muestran, para no mover el cursor al guardar. */
     private void refreshEditWidgets(boolean force) {
-        if (client == null) return;
+        if (minecraft == null) return;
         if (force || !shownKey.equals(selectionKey())) build();
     }
 
@@ -215,8 +218,8 @@ public final class GuideScreen extends UiScreen {
     private int contentW() { return panelW - SIDEBAR_W - 22; }
 
     private void build() {
-        String prevFilter = searchField != null ? searchField.getText() : "";
-        clearChildren();
+        String prevFilter = searchField != null ? searchField.getValue() : "";
+        clearWidgets();
         editor = null;
         titleField = null;
         folderNameField = null;
@@ -233,20 +236,20 @@ public final class GuideScreen extends UiScreen {
         enButton = UiButton.secondary(langX + 30, panelY + 11, 28, 22, "EN", b -> switchLang("en"));
         esButton.setVariant(currentLang.equals("es") ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
         enButton.setVariant(currentLang.equals("en") ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-        addDrawableChild(esButton);
-        addDrawableChild(enButton);
+        addRenderableWidget(esButton);
+        addRenderableWidget(enButton);
 
-        searchField = new UiTextField(textRenderer, panelX + 8, panelY + 52, SIDEBAR_W - 16, 18,
+        searchField = new UiTextField(font, panelX + 8, panelY + 52, SIDEBAR_W - 16, 18,
             tr("Buscar en guías…  ( / )", "Search guides…  ( / )"));
         searchField.setMaxLength(64);
-        searchField.setText(prevFilter);
-        searchField.setChangedListener(s -> {
+        searchField.setValue(prevFilter);
+        searchField.setResponder(s -> {
             targetSidebarScroll = 0;
             sidebarScroll = 0;
             model = null;
             jumpToFirstMatch();
         });
-        addDrawableChild(searchField);
+        addRenderableWidget(searchField);
 
         int cx = contentX(), cw = contentW();
         int footerY = panelY + panelH - 28;
@@ -258,55 +261,55 @@ public final class GuideScreen extends UiScreen {
             } else if (current() != null) {
                 GuideDocument g = current();
                 int folderW = 104;
-                titleField = new UiTextField(textRenderer, cx, panelY + 52, cw - 24 - folderW - 8, 20, tr("Título de la guía", "Guide title"));
-                titleField.setText(g.title);
+                titleField = new UiTextField(font, cx, panelY + 52, cw - 24 - folderW - 8, 20, tr("Título de la guía", "Guide title"));
+                titleField.setValue(g.title);
                 titleField.setMaxLength(64);
-                addDrawableChild(titleField);
+                addRenderableWidget(titleField);
 
                 folderButton = UiButton.secondary(cx + cw - 24 - folderW - 4, panelY + 52, folderW, 20,
-                    Theme428.ellipsize(textRenderer, "▤ " + (g.folder.isEmpty() ? tr("Sin carpeta", "No folder") : g.folder), folderW - 16) + " ▾",
+                    Theme428.ellipsize(font, "▤ " + (g.folder.isEmpty() ? tr("Sin carpeta", "No folder") : g.folder), folderW - 16) + " ▾",
                     b -> openFolderMenu(b));
-                addDrawableChild(folderButton);
+                addRenderableWidget(folderButton);
 
                 renameButton = UiButton.success(cx + cw - 24, panelY + 52, 24, 20, "✓", b -> renameGuide());
                 renameButton.active = false;
-                addDrawableChild(renameButton);
+                addRenderableWidget(renameButton);
 
                 int editorH = panelH - 118;
-                editor = EditBoxWidget.builder().x(cx).y(panelY + 78).hasOverlay(false)
-                    .build(textRenderer, cw, Math.max(80, editorH), Text.literal("Texto de guia"));
-                editor.setMaxLength(GuideFiles.MAX_CHARS);
-                editor.setText(g.markdown);
-                editor.setChangeListener(v -> {
+                editor = MultiLineEditBox.builder().setX(cx).setY(panelY + 78).setShowDecorations(false)
+                    .build(font, cw, Math.max(80, editorH), Component.literal("Texto de guia"));
+                editor.setCharacterLimit(GuideFiles.MAX_CHARS);
+                editor.setValue(g.markdown);
+                editor.setValueListener(v -> {
                     dirty = true;
                     saveAt = System.currentTimeMillis() + 700;
                 });
-                addDrawableChild(editor);
+                addRenderableWidget(editor);
             }
 
             int x = panelX + 10;
-            addDrawableChild(UiButton.primary(x, footerY, 50, 20, tr("+ Guía", "+ Guide"), b -> newGuide(contextFolder())));
+            addRenderableWidget(UiButton.primary(x, footerY, 50, 20, tr("+ Guía", "+ Guide"), b -> newGuide(contextFolder())));
             x += 54;
-            addDrawableChild(UiButton.secondary(x, footerY, 64, 20, tr("+ Carpeta", "+ Folder"), b -> newFolder()));
+            addRenderableWidget(UiButton.secondary(x, footerY, 64, 20, tr("+ Carpeta", "+ Folder"), b -> newFolder()));
             x += 68;
             importButton = UiButton.secondary(x, footerY, 58, 20, tr("Importar", "Import"), b -> importDialog(contextFolder()));
-            addDrawableChild(importButton);
+            addRenderableWidget(importButton);
             x += 62;
             helpButton = UiButton.secondary(x, footerY, 20, 20, "?", b -> helpOpen = !helpOpen);
-            addDrawableChild(helpButton);
+            addRenderableWidget(helpButton);
             x += 24;
             if (folderSel == null && current() != null) {
                 deleteButton = UiButton.danger(x, footerY, 20, 20, "×", b -> {
-                    if (hasShiftDown() && current() != null) {
+                    if (net.minecraft.client.Minecraft.getInstance().hasShiftDown() && current() != null) {
                         dirty = false;
                         GuideRequest.send("delete", current().folder, current().title, "", currentLang);
                     }
                 });
                 deleteButton.active = false;
-                addDrawableChild(deleteButton);
+                addRenderableWidget(deleteButton);
             }
 
-            addDrawableChild(UiButton.secondary(right - 72, footerY, 72, 20, tr("Leer", "Read"), b -> {
+            addRenderableWidget(UiButton.secondary(right - 72, footerY, 72, 20, tr("Leer", "Read"), b -> {
                 flushSave();
                 editing = false;
                 helpOpen = false;
@@ -317,7 +320,7 @@ public final class GuideScreen extends UiScreen {
         } else {
             int x = right;
             if (canEdit) {
-                addDrawableChild(UiButton.primary(x - 72, footerY, 72, 20, tr("Editar", "Edit"), b -> {
+                addRenderableWidget(UiButton.primary(x - 72, footerY, 72, 20, tr("Editar", "Edit"), b -> {
                     editing = true;
                     build();
                 }));
@@ -328,22 +331,22 @@ public final class GuideScreen extends UiScreen {
                     refreshEnableAt = System.currentTimeMillis() + 150;
                     GuideRequest.send("reload", "", "", "", currentLang);
                 });
-                addDrawableChild(refreshButton);
+                addRenderableWidget(refreshButton);
                 x -= 80;
             }
             exportButton = UiButton.secondary(x - 76, footerY, 76, 20, tr("Exportar ▴", "Export ▴"), this::openExportMenu);
-            addDrawableChild(exportButton);
+            addRenderableWidget(exportButton);
         }
     }
 
     private void buildFolderPanel(int cx, int cw) {
         String name = folderSel;
-        folderNameField = new UiTextField(textRenderer, cx, panelY + 70, cw - 28, 20, tr("Nombre de la carpeta", "Folder name"));
-        folderNameField.setText(name);
+        folderNameField = new UiTextField(font, cx, panelY + 70, cw - 28, 20, tr("Nombre de la carpeta", "Folder name"));
+        folderNameField.setValue(name);
         folderNameField.setMaxLength(64);
-        addDrawableChild(folderNameField);
+        addRenderableWidget(folderNameField);
         folderRenameButton = UiButton.success(cx + cw - 24, panelY + 70, 24, 20, "✓", b -> {
-            String n = folderNameField.getText().trim();
+            String n = folderNameField.getValue().trim();
             if (!n.isEmpty() && !n.equals(folderSel)) {
                 GuideRequest.send("folder_rename", "", folderSel, n, currentLang);
                 if (collapsed.remove(folderSel)) collapsed.add(n);
@@ -351,17 +354,17 @@ public final class GuideScreen extends UiScreen {
             }
         });
         folderRenameButton.active = false;
-        addDrawableChild(folderRenameButton);
+        addRenderableWidget(folderRenameButton);
 
         int y = panelY + 100;
-        addDrawableChild(UiButton.primary(cx, y, 92, 20, tr("+ Guía aquí", "+ Guide here"), b -> newGuide(name)));
-        addDrawableChild(UiButton.secondary(cx + 96, y, 96, 20, tr("Importar aquí", "Import here"), b -> importDialog(name)));
-        addDrawableChild(UiButton.secondary(cx + 196, y, 76, 20, tr("Exportar", "Export"), b -> exportFolder(name)));
+        addRenderableWidget(UiButton.primary(cx, y, 92, 20, tr("+ Guía aquí", "+ Guide here"), b -> newGuide(name)));
+        addRenderableWidget(UiButton.secondary(cx + 96, y, 96, 20, tr("Importar aquí", "Import here"), b -> importDialog(name)));
+        addRenderableWidget(UiButton.secondary(cx + 196, y, 76, 20, tr("Exportar", "Export"), b -> exportFolder(name)));
         folderDeleteButton = UiButton.danger(cx + cw - 110, y, 110, 20, tr("Eliminar carpeta", "Delete folder"), b -> {
-            if (hasShiftDown()) GuideRequest.send("folder_delete", "", name, "", currentLang);
+            if (net.minecraft.client.Minecraft.getInstance().hasShiftDown()) GuideRequest.send("folder_delete", "", name, "", currentLang);
         });
         folderDeleteButton.active = false;
-        addDrawableChild(folderDeleteButton);
+        addRenderableWidget(folderDeleteButton);
     }
 
     private void switchLang(String lang) {
@@ -385,14 +388,14 @@ public final class GuideScreen extends UiScreen {
     }
 
     private String query() {
-        return searchField != null ? searchField.getText().trim().toLowerCase(Locale.ROOT) : "";
+        return searchField != null ? searchField.getValue().trim().toLowerCase(Locale.ROOT) : "";
     }
 
     // ---- Acciones ----
 
     private void flushSave() {
         if (dirty && editor != null && current() != null) {
-            GuideRequest.send("save", current().folder, current().title, editor.getText(), currentLang);
+            GuideRequest.send("save", current().folder, current().title, editor.getValue(), currentLang);
         }
         dirty = false;
     }
@@ -412,7 +415,7 @@ public final class GuideScreen extends UiScreen {
     private void renameGuide() {
         GuideDocument g = current();
         if (g == null || titleField == null) return;
-        String n = titleField.getText().trim();
+        String n = titleField.getValue().trim();
         if (n.isEmpty() || n.equals(g.title)) return;
         flushSave();
         pendingSelect = new String[] {g.folder, n};
@@ -528,7 +531,7 @@ public final class GuideScreen extends UiScreen {
     }
 
     @Override
-    public void onFilesDropped(List<Path> paths) {
+    public void onFilesDrop(List<Path> paths) {
         if (!canEdit) {
             showFlash(tr("Solo los OP pueden importar guías.", "Only operators can import guides."));
             return;
@@ -600,7 +603,7 @@ public final class GuideScreen extends UiScreen {
 
     // ---- Modelo del lector ----
 
-    private int chipW() { return textRenderer.getWidth("Copiar") + 10; }
+    private int chipW() { return font.width("Copiar") + 10; }
 
     private int readerTextW(boolean showIndex) {
         return readerW() - 10 - (showIndex ? INDEX_W + 12 : 0);
@@ -624,7 +627,7 @@ public final class GuideScreen extends UiScreen {
         }
         modelIndex = headingCount >= 2 && readerW() >= 380;
         int textW = Math.max(60, readerTextW(modelIndex));
-        return model = GuideMarkdown.render(textRenderer, g.markdown, textW - 4, q, chipW(), en());
+        return model = GuideMarkdown.render(font, g.markdown, textW - 4, q, chipW(), en());
     }
 
     private void jumpToFirstMatch() {
@@ -639,7 +642,7 @@ public final class GuideScreen extends UiScreen {
             refreshButton.active = true;
         }
         if (dirty && editor != null && System.currentTimeMillis() >= saveAt && current() != null) {
-            GuideRequest.send("save", current().folder, current().title, editor.getText(), currentLang);
+            GuideRequest.send("save", current().folder, current().title, editor.getValue(), currentLang);
             dirty = false;
         }
     }
@@ -654,9 +657,9 @@ public final class GuideScreen extends UiScreen {
     // ---- Dibujo ----
 
     @Override
-    public void render(DrawContext c, int mx, int my, float d) {
+    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float d) {
         layoutPanel();
-        renderBackground(c, mx, my, d);
+        extractBackground(c, mx, my, d);
 
         String subTitle;
         GuideDocument cur = current();
@@ -667,7 +670,7 @@ public final class GuideScreen extends UiScreen {
         } else {
             subTitle = guides.size() + tr(" guías", " guides");
         }
-        drawWindowFrame(c, tr("GUÍAS", "GUIDES"), Theme428.ellipsize(textRenderer, subTitle, panelW - 250));
+        drawWindowFrame(c, tr("GUÍAS", "GUIDES"), Theme428.ellipsize(font, subTitle, panelW - 250));
         drawCloseButton(c, mx, my);
 
         c.fill(panelX + 1, panelY + 44, panelX + SIDEBAR_W, panelY + panelH - 36, Theme428.SIDEBAR_BG);
@@ -678,14 +681,14 @@ public final class GuideScreen extends UiScreen {
         if (!editing && cur != null) {
             renderReader(c, mx, my, d);
         } else if (!editing) {
-            c.drawText(textRenderer, tr("Elige una guía de la lista.", "Pick a guide from the list."), readerX(), readerTop() + 4, Theme428.TEXT_MUTED, false);
-            if (guides.isEmpty()) c.drawText(textRenderer, tr("Todavía no hay guías.", "No guides yet."), readerX(), readerTop() + 18, Theme428.TEXT_MUTED, false);
+            c.text(font, tr("Elige una guía de la lista.", "Pick a guide from the list."), readerX(), readerTop() + 4, Theme428.TEXT_MUTED, false);
+            if (guides.isEmpty()) c.text(font, tr("Todavía no hay guías.", "No guides yet."), readerX(), readerTop() + 18, Theme428.TEXT_MUTED, false);
         } else if (folderSel != null) {
             renderFolderPanel(c);
         } else if (cur == null) {
             int y = readerTop() + 4;
-            c.drawText(textRenderer, tr("Crea una guía o una carpeta con los botones de abajo,", "Create a guide or folder with the buttons below,"), readerX(), y, Theme428.TEXT_SECONDARY, false);
-            c.drawText(textRenderer, tr("o arrastra archivos .md a esta ventana para importarlos.", "or drag .md files onto this window to import them."), readerX(), y + 12, Theme428.TEXT_SECONDARY, false);
+            c.text(font, tr("Crea una guía o una carpeta con los botones de abajo,", "Create a guide or folder with the buttons below,"), readerX(), y, Theme428.TEXT_SECONDARY, false);
+            c.text(font, tr("o arrastra archivos .md a esta ventana para importarlos.", "or drag .md files onto this window to import them."), readerX(), y + 12, Theme428.TEXT_SECONDARY, false);
         }
 
         Theme428.drawFooter(c, panelX, panelY + panelH - 36, panelW, panelY + panelH);
@@ -693,24 +696,24 @@ public final class GuideScreen extends UiScreen {
         boolean flashing = flash != null && System.currentTimeMillis() < flashUntil;
         if (editing && canEdit) {
             if (renameButton != null && titleField != null && cur != null) {
-                String t = titleField.getText().trim();
+                String t = titleField.getValue().trim();
                 renameButton.active = !t.isEmpty() && !t.equals(cur.title);
             }
             if (folderRenameButton != null && folderNameField != null) {
-                String t = folderNameField.getText().trim();
+                String t = folderNameField.getValue().trim();
                 folderRenameButton.active = !t.isEmpty() && !t.equals(folderSel);
             }
-            if (deleteButton != null) deleteButton.active = hasShiftDown();
-            if (folderDeleteButton != null) folderDeleteButton.active = hasShiftDown();
+            if (deleteButton != null) deleteButton.active = net.minecraft.client.Minecraft.getInstance().hasShiftDown();
+            if (folderDeleteButton != null) folderDeleteButton.active = net.minecraft.client.Minecraft.getInstance().hasShiftDown();
             int leftEnd = panelX + 10 + 54 + 68 + 62 + 24 + (deleteButton != null ? 24 : 0) + 4;
             if (flashing) {
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, flash, panelX + panelW - 92 - leftEnd), leftEnd, panelY + panelH - 22, Theme428.TEXT_PRIMARY, false);
+                c.text(font, Theme428.ellipsize(font, flash, panelX + panelW - 92 - leftEnd), leftEnd, panelY + panelH - 22, Theme428.TEXT_PRIMARY, false);
             } else if (editor != null) {
                 String statusText = dirty ? tr("Guardando…", "Saving…") : tr("Guardado", "Saved");
                 int statusBg = dirty ? 0xFF2D2514 : 0xFF152920;
                 int statusFg = dirty ? Theme428.ACCENT_GOLD : Theme428.ACCENT_GREEN;
-                int bw = textRenderer.getWidth(statusText) + 10;
-                Theme428.drawBadge(c, textRenderer, panelX + panelW - 92 - bw, panelY + panelH - 25, statusText, statusBg, statusFg);
+                int bw = font.width(statusText) + 10;
+                Theme428.drawBadge(c, font, panelX + panelW - 92 - bw, panelY + panelH - 25, statusText, statusBg, statusFg);
             }
         } else {
             String hint;
@@ -727,13 +730,13 @@ public final class GuideScreen extends UiScreen {
                 hint = tr("Rueda o ↑↓ para leer  ·  / buscar  ·  Esc cerrar", "Wheel or ↑↓ to read  ·  / search  ·  Esc close");
             }
             int maxW = (exportButton != null ? exportButton.getX() : panelX + panelW - 12) - panelX - 20;
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, hint, maxW), panelX + 12, panelY + panelH - 22, color, false);
+            c.text(font, Theme428.ellipsize(font, hint, maxW), panelX + 12, panelY + panelH - 22, color, false);
         }
 
         if (searchField != null) searchField.renderBox(c, panelX + 8, panelY + 52, SIDEBAR_W - 16, 18, mx, my, d);
         if (titleField != null) titleField.renderBox(c, titleField.boxX(), titleField.boxY(), contentW() - 24 - 104 - 8, 20, mx, my, d);
         if (folderNameField != null) folderNameField.renderBox(c, folderNameField.boxX(), folderNameField.boxY(), contentW() - 28, 20, mx, my, d);
-        super.render(c, mx, my, d);
+        super.extractRenderState(c, mx, my, d);
 
         if (editing && canEdit && helpOpen) renderHelp(c);
         if (popup != null) renderPopup(c, mx, my);
@@ -775,7 +778,7 @@ public final class GuideScreen extends UiScreen {
         return out;
     }
 
-    private void renderSidebar(DrawContext c, int mx, int my, float d) {
+    private void renderSidebar(GuiGraphicsExtractor c, int mx, int my, float d) {
         buildRows();
         int sTop = sidebarTop(), sBottom = sidebarBottom();
         int maxSidebarScroll = Math.max(0, sidebarContentH - (sBottom - sTop));
@@ -783,11 +786,11 @@ public final class GuideScreen extends UiScreen {
         sidebarScroll += (targetSidebarScroll - sidebarScroll) * Math.min(1.0, d * 0.45 + 0.25);
 
         if (guides.isEmpty() && folders.isEmpty()) {
-            c.drawText(textRenderer, tr("Sin guías.", "No guides."), panelX + 12, sTop + 8, Theme428.TEXT_MUTED, false);
+            c.text(font, tr("Sin guías.", "No guides."), panelX + 12, sTop + 8, Theme428.TEXT_MUTED, false);
             return;
         }
         if (rows.isEmpty()) {
-            c.drawText(textRenderer, tr("Sin coincidencias.", "No matches."), panelX + 12, sTop + 8, Theme428.TEXT_MUTED, false);
+            c.text(font, tr("Sin coincidencias.", "No matches."), panelX + 12, sTop + 8, Theme428.TEXT_MUTED, false);
             return;
         }
         boolean arrows = canEdit && editing;
@@ -807,18 +810,18 @@ public final class GuideScreen extends UiScreen {
                 } else if (hover) {
                     c.fill(panelX + 4, ry, panelX + SIDEBAR_W - 4, ry + row.h - 2, Theme428.CARD_HOVER);
                 }
-                c.drawText(textRenderer, open ? "▾" : "▸", panelX + 10, ry + 6, Theme428.TEXT_SECONDARY, false);
+                c.text(font, open ? "▾" : "▸", panelX + 10, ry + 6, Theme428.TEXT_SECONDARY, false);
                 if (arrows) {
                     int fi = folders.indexOf(row.folder);
                     right = drawArrows(c, ry, fi > 0, fi < folders.size() - 1);
                 } else {
                     String n = String.valueOf(row.matches);
-                    int nw = textRenderer.getWidth(n);
-                    c.drawText(textRenderer, n, right - nw, ry + 6, Theme428.TEXT_MUTED, false);
+                    int nw = font.width(n);
+                    c.text(font, n, right - nw, ry + 6, Theme428.TEXT_MUTED, false);
                     right -= nw + 6;
                 }
-                String name = Theme428.ellipsize(textRenderer, row.folder, right - (panelX + 22));
-                c.drawTextWithShadow(textRenderer, name, panelX + 21, ry + 6, Theme428.TEXT_PRIMARY);
+                String name = Theme428.ellipsize(font, row.folder, right - (panelX + 22));
+                c.text(font, name, panelX + 21, ry + 6, Theme428.TEXT_PRIMARY);
                 continue;
             }
 
@@ -839,28 +842,28 @@ public final class GuideScreen extends UiScreen {
                 right = drawArrows(c, ry, si > 0, si < sib.size() - 1);
             } else if (row.matches > 0) {
                 String n = String.valueOf(row.matches);
-                int nw = textRenderer.getWidth(n);
-                c.drawText(textRenderer, n, right - nw, ry + 6, Theme428.TEXT_MUTED, false);
+                int nw = font.width(n);
+                c.text(font, n, right - nw, ry + 6, Theme428.TEXT_MUTED, false);
                 right -= nw + 6;
             }
-            String title = Theme428.ellipsize(textRenderer, g.title, right - (left + 7));
-            c.drawTextWithShadow(textRenderer, title, left + 7, ry + 6, isSel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
+            String title = Theme428.ellipsize(font, g.title, right - (left + 7));
+            c.text(font, title, left + 7, ry + 6, isSel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
         }
         c.disableScissor();
         Theme428.drawScrollbar(c, panelX + SIDEBAR_W - 5, sTop, sBottom, sidebarContentH, sBottom - sTop, sidebarScroll, false);
     }
 
     /** Dibuja ▲▼ (solo los que se pueden usar) y devuelve dónde termina el texto. */
-    private int drawArrows(DrawContext c, int ry, boolean up, boolean down) {
+    private int drawArrows(GuiGraphicsExtractor c, int ry, boolean up, boolean down) {
         int upX = panelX + SIDEBAR_W - 28, dnX = panelX + SIDEBAR_W - 16;
-        if (up) c.drawText(textRenderer, "▲", upX, ry + 6, Theme428.TEXT_SECONDARY, false);
-        if (down) c.drawText(textRenderer, "▼", dnX, ry + 6, Theme428.TEXT_SECONDARY, false);
+        if (up) c.text(font, "▲", upX, ry + 6, Theme428.TEXT_SECONDARY, false);
+        if (down) c.text(font, "▼", dnX, ry + 6, Theme428.TEXT_SECONDARY, false);
         return upX - 4;
     }
 
-    private void renderFolderPanel(DrawContext c) {
+    private void renderFolderPanel(GuiGraphicsExtractor c) {
         int cx = contentX();
-        c.drawText(textRenderer, tr("CARPETA", "FOLDER"), cx, panelY + 57, Theme428.TEXT_MUTED, false);
+        c.text(font, tr("CARPETA", "FOLDER"), cx, panelY + 57, Theme428.TEXT_MUTED, false);
         long count = guides.stream().filter(g -> g.folder.equals(folderSel)).count();
         int y = panelY + 134;
         String[] lines = {
@@ -872,12 +875,12 @@ public final class GuideScreen extends UiScreen {
             tr("· Eliminar (con Shift) manda la carpeta y sus guías a .papelera del mundo.", "· Delete (hold Shift) moves the folder and its guides to the world's .papelera.")
         };
         for (String l : lines) {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, l, contentW()), cx, y, Theme428.TEXT_SECONDARY, false);
+            c.text(font, Theme428.ellipsize(font, l, contentW()), cx, y, Theme428.TEXT_SECONDARY, false);
             y += 12;
         }
     }
 
-    private void renderReader(DrawContext c, int mx, int my, float d) {
+    private void renderReader(GuiGraphicsExtractor c, int mx, int my, float d) {
         int rTop = readerTop(), rBottom = readerBottom(), rX = readerX(), rW = readerW();
         GuideMarkdown.Result m = model();
         Theme428.drawCard(c, rX - 6, rTop - 4, rW + 12, rBottom - rTop + 8, Theme428.CARD_ALT_BG, Theme428.BORDER_SUBTLE);
@@ -927,18 +930,18 @@ public final class GuideScreen extends UiScreen {
                 }
                 default -> { }
             }
-            for (GuideMarkdown.Seg seg : line.segs) c.drawTextWithShadow(textRenderer, seg.text(), base + seg.x(), ly, 0xFFFFFFFF);
+            for (GuideMarkdown.Seg seg : line.segs) c.text(font, seg.text(), base + seg.x(), ly, 0xFFFFFFFF);
             if (line.kind == GuideMarkdown.Kind.HEADING && line.level == 1 && line.last) {
                 c.fill(base + line.indent, ly + LINE_H - 1, base + textW, ly + LINE_H, Theme428.BORDER_SUBTLE);
             }
 
             if (line.copy != null && line.first && ly >= rTop - 2 && ly + 9 <= rBottom) {
                 String label = tr("Copiar", "Copy");
-                int cw = Math.max(chipW, textRenderer.getWidth(label) + 10);
+                int cw = Math.max(chipW, font.width(label) + 10);
                 int cx = rX + textW - cw - (line.kind == GuideMarkdown.Kind.CODE ? 3 : 0);
                 boolean hover = mx >= cx && mx < cx + cw && my >= ly - 1 && my < ly + 10;
                 Theme428.drawCard(c, cx, ly - 1, cw, 11, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG, hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-                c.drawText(textRenderer, label, cx + 5, ly + 1, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                c.text(font, label, cx + 5, ly + 1, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
                 String text = line.copy;
                 boolean code = line.kind == GuideMarkdown.Kind.CODE;
                 readerHits.add(new Hit(cx, ly - 1, cw, 11, () -> copy(text, code),
@@ -953,9 +956,9 @@ public final class GuideScreen extends UiScreen {
     }
 
     /** "En esta guía": títulos de la guía; clic para saltar, resalta la sección que estás leyendo. */
-    private void renderIndex(DrawContext c, GuideMarkdown.Result m, int x, int top, int right, int bottom, int mx, int my) {
+    private void renderIndex(GuiGraphicsExtractor c, GuideMarkdown.Result m, int x, int top, int right, int bottom, int mx, int my) {
         c.fill(x - 6, top - 3, x - 5, bottom + 3, Theme428.BORDER_SUBTLE);
-        c.drawText(textRenderer, tr("EN ESTA GUÍA", "IN THIS GUIDE"), x, top, Theme428.TEXT_MUTED, false);
+        c.text(font, tr("EN ESTA GUÍA", "IN THIS GUIDE"), x, top, Theme428.TEXT_MUTED, false);
         List<GuideMarkdown.Heading> hs = m.headings();
         int currentHeading = -1;
         for (int i = 0; i < hs.size(); i++) if (hs.get(i).line() <= Math.round(readerScroll) + 1) currentHeading = i;
@@ -967,7 +970,7 @@ public final class GuideScreen extends UiScreen {
             boolean hover = mx >= x && mx < right && my >= y - 1 && my < y + 10;
             boolean cur = i == currentHeading;
             if (cur) c.fill(x - 5, y - 1, x - 3, y + 9, Theme428.TEXT_PRIMARY);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, h.title(), w), x + indent, y, hover || cur ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            c.text(font, Theme428.ellipsize(font, h.title(), w), x + indent, y, hover || cur ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             int target = h.line();
             readerHits.add(new Hit(x - 4, y - 1, right - x + 4, 11, () -> targetReaderScroll = Math.max(0, Math.min(maxReaderScroll(), target)), null));
             y += 11;
@@ -986,17 +989,26 @@ public final class GuideScreen extends UiScreen {
         int base = readerX() + 2;
         for (GuideMarkdown.Seg s : line.segs) if (mx >= base + s.x() && (best == null || s.x() > best.x())) best = s;
         if (best == null) return null;
-        Style st = textRenderer.getTextHandler().getStyleAt(best.text(), (int) (mx - base - best.x()));
+        float target = (float) (mx - base - best.x());
+        Style[] hit = {null};
+        float[] acc = {0};
+        best.text().accept((idx, style, cp) -> {
+            float cw = font.width(net.minecraft.util.FormattedCharSequence.codepoint(cp, style));
+            if (acc[0] + cw > target) { hit[0] = style; return false; }
+            acc[0] += cw;
+            return true;
+        });
+        Style st = hit[0];
         return st != null && (st.getClickEvent() != null || st.getHoverEvent() != null) ? st : null;
     }
 
     private void copy(String text, boolean code) {
-        if (client == null) return;
-        client.keyboard.setClipboard(text);
+        if (minecraft == null) return;
+        minecraft.keyboardHandler.setClipboard(text);
         showFlash(code ? tr("Código copiado al portapapeles", "Code copied to clipboard") : tr("Copiado: ", "Copied: ") + text);
     }
 
-    private void renderPopup(DrawContext c, int mx, int my) {
+    private void renderPopup(GuiGraphicsExtractor c, int mx, int my) {
         Popup p = popup;
         int x = Math.max(4, Math.min(p.x(), width - p.w() - 4));
         int y = Math.max(4, Math.min(p.y(), height - p.h() - 4));
@@ -1006,7 +1018,7 @@ public final class GuideScreen extends UiScreen {
             int ey = y + 3 + i * 16;
             boolean hover = mx >= x && mx < x + p.w() && my >= ey && my < ey + 16;
             if (hover) c.fill(x + 1, ey, x + p.w() - 1, ey + 16, Theme428.CARD_HOVER);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, e.label(), p.w() - 14), x + 7, ey + 4,
+            c.text(font, Theme428.ellipsize(font, e.label(), p.w() - 14), x + 7, ey + 4,
                 e.danger() ? Theme428.ACCENT_RED : hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
         }
     }
@@ -1022,7 +1034,7 @@ public final class GuideScreen extends UiScreen {
         return true;
     }
 
-    private void renderHelp(DrawContext c) {
+    private void renderHelp(GuiGraphicsExtractor c) {
         String[] help = {
             "# Título  ## Sección  ### Apartado   (van al índice)",
             "**negrita**  *cursiva*  ~~tachado~~  `código`",
@@ -1037,18 +1049,18 @@ public final class GuideScreen extends UiScreen {
             "Importar: botón o arrastra .md / carpetas aquí"
         };
         int hw = 0;
-        for (String h : help) hw = Math.max(hw, textRenderer.getWidth(h));
+        for (String h : help) hw = Math.max(hw, font.width(h));
         hw += 24;
         int hh = 40 + help.length * 16;
         int hx = panelX + SIDEBAR_W + (panelW - SIDEBAR_W - hw) / 2;
         int hy = panelY + (panelH - hh) / 2;
         Theme428.drawPanel(c, hx, hy, hw, hh);
         Theme428.drawHeader(c, hx, hy, hw, 28);
-        c.drawTextWithShadow(textRenderer, "MARKDOWN", hx + 12, hy + 10, Theme428.ACCENT_GOLD);
-        for (int i = 0; i < help.length; i++) c.drawText(textRenderer, help[i], hx + 12, hy + 36 + i * 16, Theme428.TEXT_SECONDARY, false);
+        c.text(font, "MARKDOWN", hx + 12, hy + 10, Theme428.ACCENT_GOLD);
+        for (int i = 0; i < help.length; i++) c.text(font, help[i], hx + 12, hy + 36 + i * 16, Theme428.TEXT_SECONDARY, false);
     }
 
-    private void renderTooltips(DrawContext c, int mx, int my) {
+    private void renderTooltips(GuiGraphicsExtractor c, int mx, int my) {
         String tip = null;
         if (isCloseButtonHit(mx, my)) tip = tr("Cerrar", "Close");
         else if (esButton != null && esButton.isMouseOver(mx, my)) tip = "Cambiar idioma a Español";
@@ -1058,22 +1070,22 @@ public final class GuideScreen extends UiScreen {
         else if (folderButton != null && folderButton.isMouseOver(mx, my)) tip = tr("Mover a otra carpeta", "Move to another folder");
         else if (helpButton != null && helpButton.isMouseOver(mx, my)) tip = tr("Ver sintaxis Markdown", "Markdown syntax");
         else if (importButton != null && importButton.isMouseOver(mx, my)) tip = tr("Importar archivos .md como guías nuevas (también puedes arrastrarlos)", "Import .md files as new guides (or drag them here)");
-        else if (deleteButton != null && deleteButton.isMouseOver(mx, my)) tip = hasShiftDown() ? tr("Eliminar esta guía (va a .papelera)", "Delete this guide (goes to .papelera)") : tr("Mantén Shift para eliminar", "Hold Shift to delete");
-        else if (folderDeleteButton != null && folderDeleteButton.isMouseOver(mx, my)) tip = hasShiftDown() ? tr("Eliminar la carpeta y sus guías", "Delete the folder and its guides") : tr("Mantén Shift para eliminar", "Hold Shift to delete");
+        else if (deleteButton != null && deleteButton.isMouseOver(mx, my)) tip = net.minecraft.client.Minecraft.getInstance().hasShiftDown() ? tr("Eliminar esta guía (va a .papelera)", "Delete this guide (goes to .papelera)") : tr("Mantén Shift para eliminar", "Hold Shift to delete");
+        else if (folderDeleteButton != null && folderDeleteButton.isMouseOver(mx, my)) tip = net.minecraft.client.Minecraft.getInstance().hasShiftDown() ? tr("Eliminar la carpeta y sus guías", "Delete the folder and its guides") : tr("Mantén Shift para eliminar", "Hold Shift to delete");
         else if (refreshButton != null && refreshButton.isMouseOver(mx, my)) tip = tr("Recargar guías desde el servidor", "Reload guides from the server");
         else if (exportButton != null && exportButton.isMouseOver(mx, my)) tip = tr("Guardar guías como archivos .md", "Save guides as .md files");
         if (tip != null) {
-            c.drawTooltip(textRenderer, Text.literal(tip), mx, my);
+            c.setTooltipForNextFrame(font, Component.literal(tip), mx, my);
             return;
         }
         for (Hit h : readerHits) {
             if (h.tip != null && h.contains(mx, my)) {
-                c.drawTooltip(textRenderer, Text.literal(h.tip), mx, my);
+                c.setTooltipForNextFrame(font, Component.literal(h.tip), mx, my);
                 return;
             }
         }
         Style st = styleAt(mx, my);
-        if (st != null) c.drawHoverEvent(textRenderer, st, mx, my);
+        if (st != null && st.getHoverEvent() instanceof net.minecraft.network.chat.HoverEvent.ShowText show) c.setTooltipForNextFrame(font, show.value(), mx, my);
     }
 
     private int maxReaderScroll() {
@@ -1110,13 +1122,14 @@ public final class GuideScreen extends UiScreen {
     // ---- Entrada ----
 
     @Override
-    public boolean mouseClicked(double mx, double my, int b) {
+    public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
+        double mx = event428.x(), my = event428.y(); int b = MouseButtons428.classic(event428);
         if (popup != null) return popupClick(mx, my);
         if (b == 0 && isCloseButtonHit(mx, my)) {
-            client.setScreen(null);
+            minecraft.gui.setScreen(null);
             return true;
         }
-        if (super.mouseClicked(mx, my, b)) return true;
+        if (super.mouseClicked(event428, doubleClick428)) return true;
         if (b != 0) return false;
 
         if (!editing) {
@@ -1127,7 +1140,7 @@ public final class GuideScreen extends UiScreen {
                 }
             }
             Style st = styleAt(mx, my);
-            if (st != null && st.getClickEvent() != null && handleTextClick(st)) return true;
+            if (st != null && st.getClickEvent() != null) { defaultHandleClickEvent(st.getClickEvent(), minecraft, this); return true; }
         }
 
         int rTop = readerTop(), rBottom = readerBottom();
@@ -1190,21 +1203,23 @@ public final class GuideScreen extends UiScreen {
     }
 
     @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+    public boolean mouseDragged(MouseButtonEvent event428, double dx, double dy) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (draggingReaderScrollbar && button == 0) {
             updateReaderScroll(my);
             return true;
         }
-        return super.mouseDragged(mx, my, button, dx, dy);
+        return super.mouseDragged(event428, dx, dy);
     }
 
     @Override
-    public boolean mouseReleased(double mx, double my, int button) {
+    public boolean mouseReleased(MouseButtonEvent event428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (button == 0 && draggingReaderScrollbar) {
             draggingReaderScrollbar = false;
             return true;
         }
-        return super.mouseReleased(mx, my, button);
+        return super.mouseReleased(event428);
     }
 
     private void updateReaderScroll(double my) {
@@ -1235,14 +1250,15 @@ public final class GuideScreen extends UiScreen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (popup != null && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+    public boolean keyPressed(KeyEvent event428) {
+        int keyCode = event428.key(), scanCode = event428.keycode(), modifiers = event428.modifiers();
+        if (popup != null && keyCode == InputConstants.KEY_ESCAPE) {
             popup = null;
             return true;
         }
         if (!editing && current() != null) {
             boolean inSearch = searchField != null && searchField.isFocused();
-            if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) && inSearch && !query().isEmpty()) {
+            if ((keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER) && inSearch && !query().isEmpty()) {
                 if (contentMatches(current(), query()) == 0) {
                     List<Integer> idx = filteredIndices();
                     if (!idx.isEmpty()) selectGuide(idx.get(0));
@@ -1253,12 +1269,12 @@ public final class GuideScreen extends UiScreen {
             }
             int page = Math.max(1, (readerBottom() - readerTop()) / LINE_H - 2);
             double delta = switch (keyCode) {
-                case GLFW.GLFW_KEY_DOWN -> 3;
-                case GLFW.GLFW_KEY_UP -> -3;
-                case GLFW.GLFW_KEY_PAGE_DOWN -> page;
-                case GLFW.GLFW_KEY_PAGE_UP -> -page;
-                case GLFW.GLFW_KEY_HOME -> inSearch ? 0 : -1_000_000;
-                case GLFW.GLFW_KEY_END -> inSearch ? 0 : 1_000_000;
+                case InputConstants.KEY_DOWN -> 3;
+                case InputConstants.KEY_UP -> -3;
+                case InputConstants.KEY_PAGEDOWN -> page;
+                case InputConstants.KEY_PAGEUP -> -page;
+                case InputConstants.KEY_HOME -> inSearch ? 0 : -1_000_000;
+                case InputConstants.KEY_END -> inSearch ? 0 : 1_000_000;
                 default -> 0;
             };
             if (delta != 0) {
@@ -1266,21 +1282,22 @@ public final class GuideScreen extends UiScreen {
                 return true;
             }
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event428);
     }
 
     @Override
-    public boolean charTyped(char chr, int modifiers) {
+    public boolean charTyped(CharacterEvent event428) {
+        char chr = (char) event428.codepoint(); int modifiers = 0;
         if (chr == '/' && !editing && searchField != null && !searchField.isFocused()) {
             setFocused(searchField);
             searchField.setFocused(true);
             return true;
         }
-        return super.charTyped(chr, modifiers);
+        return super.charTyped(event428);
     }
 
     @Override
-    public void close() {
+    public void onClose() {
         if (popup != null) {
             popup = null;
         } else if (editing) {
@@ -1291,7 +1308,7 @@ public final class GuideScreen extends UiScreen {
             if (selected < 0 && !guides.isEmpty()) selected = 0;
             build();
         } else {
-            client.setScreen(null);
+            minecraft.gui.setScreen(null);
         }
     }
 

@@ -1,8 +1,8 @@
 package smp.carpet428.network;
 
-import net.minecraft.network.RegistryByteBuf;
-import net.minecraft.network.codec.PacketCodec;
-import net.minecraft.network.packet.CustomPayload;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import smp.carpet428.Carpet428;
 
 public record ProjectPlacementPayload(
@@ -13,31 +13,31 @@ public record ProjectPlacementPayload(
 	int z,
 	String rotation,
 	String mirror
-) implements CustomPayload {
-	public static final Id<ProjectPlacementPayload> ID = new Id<>(Carpet428.id("project_placement"));
-	public static final PacketCodec<RegistryByteBuf, ProjectPlacementPayload> CODEC = PacketCodec.of(
+) implements CustomPacketPayload {
+	public static final Type<ProjectPlacementPayload> ID = new Type<>(Carpet428.id("project_placement"));
+	public static final StreamCodec<RegistryFriendlyByteBuf, ProjectPlacementPayload> CODEC = StreamCodec.ofMember(
 		(p, b) -> {
-			b.writeString(p.projectName, 64);
-			b.writeString(p.dimension, 128);
+			b.writeUtf(p.projectName, 64);
+			b.writeUtf(p.dimension, 128);
 			b.writeInt(p.x);
 			b.writeInt(p.y);
 			b.writeInt(p.z);
-			b.writeString(p.rotation, 32);
-			b.writeString(p.mirror, 32);
+			b.writeUtf(p.rotation, 32);
+			b.writeUtf(p.mirror, 32);
 		},
 		b -> new ProjectPlacementPayload(
-			b.readString(64),
-			b.readString(128),
+			b.readUtf(64),
+			b.readUtf(128),
 			b.readInt(),
 			b.readInt(),
 			b.readInt(),
-			b.readString(32),
-			b.readString(32)
+			b.readUtf(32),
+			b.readUtf(32)
 		)
 	);
 
 	@Override
-	public Id<? extends CustomPayload> getId() {
+	public Type<? extends CustomPacketPayload> type() {
 		return ID;
 	}
 }

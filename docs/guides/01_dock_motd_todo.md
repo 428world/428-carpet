@@ -16,12 +16,12 @@ Todas estas reglas pertenecen a la categoría `CARPET428` y se configuran con `/
 
 | Regla | Default | Valores | Qué habilita |
 | --- | --- | --- | --- |
-| `quickDock` | `false` | `true`, `false` | Activa la barra rápida sobre la hotbar al mantener la tecla **428 Dock**. |
-| `joinMotd` | `false` | `true`, `false` | Muestra el banner MOTD de 428 al entrar al servidor (5 segundos) y dentro del Dock. |
-| `todoList` | `false` | `true`, `false` | Habilita las notas personales **To-Do** en el Dock y su modo pineado en pantalla. |
-| `cameraMode` | `"off"` | `"off"`, `"on"`, `"restrictive"` | Muestra el botón rápido de `/cs` en el Dock si es distinto de `"off"`. |
-| `carefulBreak` | `false` | `true`, `false` | Muestra el botón rápido de `/carefulbreak` en el Dock. |
-| `commandDimension` | `false` | `true`, `false` | Muestra los botones de Overworld, Nether y End en el Dock (solo en Creativo o Espectador). |
+| `quickDock` | `true` | `true`, `false` | Activa la barra rápida sobre la hotbar al mantener la tecla **428 Dock**. |
+| `joinMotd` | `true` | `true`, `false` | Muestra el banner MOTD de 428 al entrar al servidor (5 segundos) y dentro del Dock. |
+| `todoList` | `true` | `true`, `false` | Habilita las notas personales **To-Do** en el Dock y su modo pineado en pantalla. |
+| `cameraMode` | `"on"` | `"off"`, `"on"`, `"restrictive"` | Muestra el botón rápido de `/cs` en el Dock si es distinto de `"off"`. |
+| `carefulBreak` | `true` | `true`, `false` | Muestra el botón rápido de `/carefulbreak` en el Dock. |
+| `commandDimension` | `true` | `true`, `false` | Muestra los botones de Overworld, Nether y End en el Dock (solo en Creativo o Espectador). |
 
 > [!TIP]
 > Si quieres que estas reglas persistan tras reiniciar el servidor, usa `/carpet setDefault <regla> <valor>` o activa **Guardar Default: SÍ** en `/rules`.

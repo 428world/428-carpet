@@ -10,12 +10,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ServerInfo;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import smp.carpet428.network.ScreenOpenNetworking.DockState;
 import smp.carpet428.network.ScreenOpenNetworking.WaypointInfo;
 
@@ -30,9 +30,9 @@ final class WaypointDock {
     private WaypointDock() {}
 
     private static String serverKey() {
-        MinecraftClient client = MinecraftClient.getInstance();
-        ServerInfo info = client.getCurrentServerEntry();
-        if (info != null && info.address != null) return info.address.toLowerCase(Locale.ROOT);
+        Minecraft client = Minecraft.getInstance();
+        ServerData info = client.getCurrentServer();
+        if (info != null && info.ip != null) return info.ip.toLowerCase(Locale.ROOT);
         return "local";
     }
 
@@ -103,8 +103,8 @@ final class WaypointDock {
 
     static ItemStack iconStack(String id) {
         Identifier ident = id == null ? null : Identifier.tryParse(id);
-        if (ident == null || !Registries.ITEM.containsId(ident)) return ItemStack.EMPTY;
-        var item = Registries.ITEM.get(ident);
+        if (ident == null || !BuiltInRegistries.ITEM.containsKey(ident)) return ItemStack.EMPTY;
+        var item = BuiltInRegistries.ITEM.getValue(ident);
         return item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item);
     }
 

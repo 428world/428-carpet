@@ -3,8 +3,8 @@ package smp.carpet428.stats;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.registry.RegistryKey;
-import net.minecraft.world.World;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 
 public final class AreaRegion {
     public enum Mode {
@@ -56,11 +56,11 @@ public final class AreaRegion {
         return mode != null && mode != Mode.NONE;
     }
 
-    public boolean contains(RegistryKey<World> worldKey, int x, int z) {
+    public boolean contains(ResourceKey<Level> worldKey, int x, int z) {
         if (mode == null || mode == Mode.NONE) {
             return true;
         }
-        if (worldKey == null || !worldKey.getValue().toString().equals(dimension)) {
+        if (worldKey == null || !worldKey.identifier().toString().equals(dimension)) {
             return false;
         }
         if (mode == Mode.RECTANGLE) {

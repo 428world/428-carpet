@@ -8,8 +8,8 @@ Guía de referencia de todas las reglas técnicas de servidor, persistencia de b
 
 | Regla | Default | Opciones | Comportamiento |
 | --- | --- | --- | --- |
-| `reloadFakePlayers` | `false` | `true`, `false` | Guarda los fake players de Carpet activos y los **respawnea automáticamente** reanudando sus acciones **20 ticks** tras iniciar el servidor. |
-| `editBotInventory` | `false` | `true`, `false` | Permite abrir y editar inventario, armadura y manos de bots haciendo clic derecho sobre ellos. |
+| `reloadFakePlayers` | `true` | `true`, `false` | Guarda los fake players de Carpet activos y los **respawnea automáticamente** reanudando sus acciones **20 ticks** tras iniciar el servidor. |
+| `editBotInventory` | `true` | `true`, `false` | Permite abrir y editar inventario, armadura y manos de bots haciendo clic derecho sobre ellos. |
 
 ---
 

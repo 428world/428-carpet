@@ -1,6 +1,6 @@
 package smp.carpet428.perimeters;
 
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 
 /** Contiguous/clustered group of matched blocks inside a perimeter. */
 public final class BlockCluster {
@@ -83,9 +83,9 @@ public final class BlockCluster {
             int nMaxX = Integer.MIN_VALUE, nMaxY = Integer.MIN_VALUE, nMaxZ = Integer.MIN_VALUE;
             long sumX = 0, sumY = 0, sumZ = 0;
             for (long p : next) {
-                int bx = BlockPos.unpackLongX(p);
-                int by = BlockPos.unpackLongY(p);
-                int bz = BlockPos.unpackLongZ(p);
+                int bx = BlockPos.getX(p);
+                int by = BlockPos.getY(p);
+                int bz = BlockPos.getZ(p);
                 if (bx < nMinX) nMinX = bx;
                 if (by < nMinY) nMinY = by;
                 if (bz < nMinZ) nMinZ = bz;

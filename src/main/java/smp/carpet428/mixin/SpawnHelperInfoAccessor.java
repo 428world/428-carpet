@@ -1,12 +1,12 @@
 package smp.carpet428.mixin;
 
-import net.minecraft.entity.SpawnGroup;
-import net.minecraft.world.SpawnHelper;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.level.NaturalSpawner;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
-@Mixin(SpawnHelper.Info.class)
+@Mixin(NaturalSpawner.SpawnState.class)
 public interface SpawnHelperInfoAccessor {
-    @Invoker("isBelowCap")
-    boolean carpet428$invokeIsBelowCap(SpawnGroup group);
+    @Invoker("canSpawnForCategoryGlobal")
+    boolean carpet428$invokeIsBelowCap(MobCategory group);
 }

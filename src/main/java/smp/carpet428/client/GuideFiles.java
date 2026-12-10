@@ -1,6 +1,7 @@
 package smp.carpet428.client;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -8,12 +9,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.Util;
+import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.PointerBuffer;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.tinyfd.TinyFileDialogs;
+import org.lwjgl.sdl.SDLDialog;
+import org.lwjgl.sdl.SDLMisc;
+import org.lwjgl.sdl.SDL_DialogFileCallback;
+import org.lwjgl.sdl.SDL_DialogFileFilter;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.Pointer;
 import smp.carpet428.guides.GuideDocument;
 
 /** Importar y exportar guías como archivos .md, con los diálogos del sistema (fuera del hilo del juego). */
@@ -59,42 +62,26 @@ final class GuideFiles {
 
     /** Abre el selector de archivos .md (varios a la vez) y devuelve las rutas en el hilo del juego. */
     static void pickMarkdown(Consumer<List<Path>> done) {
-        runDialog(() -> {
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                PointerBuffer filters = stack.mallocPointer(3);
-                filters.put(stack.UTF8("*.md")).put(stack.UTF8("*.markdown")).put(stack.UTF8("*.txt")).flip();
-                String result = TinyFileDialogs.tinyfd_openFileDialog("Importar guías (.md)", home(), filters, "Markdown", true);
-                List<Path> paths = new ArrayList<>();
-                if (result != null) for (String s : result.split("\\|")) if (!s.isBlank()) paths.add(Path.of(s));
-                return paths;
-            }
-        }, done);
+        show(Kind.OPEN, new String[][] {{"Markdown", "md;markdown;txt"}}, home(), done);
     }
 
     /** Pregunta dónde guardar un .md; null si se cancela. */
     static void pickSaveFile(String suggested, Consumer<@Nullable Path> done) {
-        runDialog(() -> {
-            try (MemoryStack stack = MemoryStack.stackPush()) {
-                PointerBuffer filters = stack.mallocPointer(1);
-                filters.put(stack.UTF8("*.md")).flip();
-                String result = TinyFileDialogs.tinyfd_saveFileDialog("Exportar guía", home() + suggested + ".md", filters, "Markdown");
-                if (result == null) return null;
-                return Path.of(result.toLowerCase().endsWith(".md") ? result : result + ".md");
-            }
-        }, done);
+        show(Kind.SAVE, new String[][] {{"Markdown", "md"}}, home() + suggested + ".md", paths -> {
+            if (paths == null || paths.isEmpty()) { done.accept(null); return; }
+            String r = paths.get(0).toString();
+            done.accept(Path.of(r.toLowerCase().endsWith(".md") ? r : r + ".md"));
+        });
     }
 
     /** Pregunta una carpeta; null si se cancela. */
     static void pickFolder(String title, Consumer<@Nullable Path> done) {
-        runDialog(() -> {
-            String result = TinyFileDialogs.tinyfd_selectFolderDialog(title, home());
-            return result == null ? null : Path.of(result);
-        }, done);
+        show(Kind.FOLDER, null, home(), paths -> done.accept(paths == null || paths.isEmpty() ? null : paths.get(0)));
     }
 
     /** Carpeta de respaldo si los diálogos no funcionan: .minecraft/carpet428/guias. */
     static Path fallbackDir() {
-        return MinecraftClient.getInstance().runDirectory.toPath().resolve("carpet428").resolve("guias");
+        return Minecraft.getInstance().gameDirectory.toPath().resolve("carpet428").resolve("guias");
     }
 
     static void writeGuide(Path file, GuideDocument g) throws IOException {
@@ -113,7 +100,8 @@ final class GuideFiles {
 
     static void open(Path path) {
         try {
-            Util.getOperatingSystem().open(Files.isDirectory(path) ? path : path.toAbsolutePath().getParent());
+            Path dir = Files.isDirectory(path) ? path : path.toAbsolutePath().getParent();
+            SDLMisc.SDL_OpenURL(dir.toUri().toString());
         } catch (Exception ignored) {
             // Abrir el explorador es un extra; si falla, el mensaje ya dice dónde quedó.
         }
@@ -126,30 +114,71 @@ final class GuideFiles {
         return base.isEmpty() ? "" : base + java.io.File.separator;
     }
 
-    private interface Dialog<T> { T run(); }
+    private enum Kind { OPEN, SAVE, FOLDER }
 
     private static volatile boolean open;
     /** true si el último diálogo no se pudo abrir (sin diálogos nativos): toca usar la carpeta de respaldo. */
     static volatile boolean lastFailed;
 
-    /** Los diálogos bloquean, así que van en otro hilo; el resultado vuelve al hilo del juego. */
-    private static <T> void runDialog(Dialog<T> dialog, Consumer<T> done) {
+    /**
+     * Diálogos nativos de SDL3 (26.x ya no trae tinyfd). No bloquean: SDL llama al callback al cerrarse, quizá
+     * desde otro hilo, y el resultado vuelve al hilo del juego. Cancelar da lista vacía; si falla, null.
+     */
+    private static void show(Kind kind, String @Nullable [][] filters, String location, Consumer<@Nullable List<Path>> done) {
         if (open) return;
         open = true;
-        Thread t = new Thread(() -> {
-            T result = null;
-            lastFailed = false;
-            try {
-                result = dialog.run();
-            } catch (Throwable ignored) {
-                lastFailed = true;
-            } finally {
-                open = false;
+        lastFailed = false;
+        List<ByteBuffer> strings = new ArrayList<>();
+        SDL_DialogFileFilter.Buffer buf = null;
+        if (filters != null) {
+            buf = SDL_DialogFileFilter.calloc(filters.length);
+            for (int i = 0; i < filters.length; i++) {
+                ByteBuffer name = MemoryUtil.memUTF8(filters[i][0]);
+                ByteBuffer pattern = MemoryUtil.memUTF8(filters[i][1]);
+                strings.add(name);
+                strings.add(pattern);
+                buf.get(i).name(name).pattern(pattern);
             }
-            T value = result;
-            MinecraftClient.getInstance().execute(() -> done.accept(value));
-        }, "carpet428-guide-dialog");
-        t.setDaemon(true);
-        t.start();
+        }
+        SDL_DialogFileFilter.Buffer filterBuf = buf;
+        SDL_DialogFileCallback[] cb = new SDL_DialogFileCallback[1];
+        Runnable free = () -> {
+            for (ByteBuffer b : strings) MemoryUtil.memFree(b);
+            if (filterBuf != null) filterBuf.free();
+            if (cb[0] != null) cb[0].free();
+            open = false;
+        };
+        cb[0] = SDL_DialogFileCallback.create((userdata, filelist, filter) -> {
+            List<Path> paths = null;
+            if (filelist == 0L) {
+                lastFailed = true;
+            } else {
+                paths = new ArrayList<>();
+                for (int i = 0; ; i++) {
+                    long p = MemoryUtil.memGetAddress(filelist + (long) i * Pointer.POINTER_SIZE);
+                    if (p == 0L) break;
+                    String s = MemoryUtil.memUTF8(p);
+                    if (!s.isBlank()) paths.add(Path.of(s));
+                }
+            }
+            List<Path> value = paths;
+            // El callback no se puede liberar desde dentro de sí mismo: se hace en el hilo del juego.
+            Minecraft.getInstance().execute(() -> {
+                free.run();
+                done.accept(value);
+            });
+        });
+        String loc = location == null || location.isEmpty() ? null : location;
+        try {
+            switch (kind) {
+                case OPEN -> SDLDialog.SDL_ShowOpenFileDialog(cb[0], 0L, 0L, filterBuf, loc, true);
+                case SAVE -> SDLDialog.SDL_ShowSaveFileDialog(cb[0], 0L, 0L, filterBuf, loc);
+                case FOLDER -> SDLDialog.SDL_ShowOpenFolderDialog(cb[0], 0L, 0L, loc, false);
+            }
+        } catch (Throwable t) {
+            lastFailed = true;
+            free.run();
+            Minecraft.getInstance().execute(() -> done.accept(null));
+        }
     }
 }

@@ -1,4 +1,6 @@
 package smp.carpet428.client;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
@@ -11,14 +13,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.ChatInputSuggestor;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Style;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.network.ClientPlayNetworkHandler;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.CommandSuggestions;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 import smp.carpet428.actions.CommandPack;
 import smp.carpet428.actions.CommandStep;
 import smp.carpet428.client.ui.Theme428;
@@ -52,7 +54,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
     private UiTextField name, description, stepField;
     private int editing = -1;
     /** Autocompletado del chat para el comando que se está editando (null si no se edita un comando). */
-    private @Nullable ChatInputSuggestor suggestor;
+    private @Nullable CommandSuggestions suggestor;
     /** El sugeridor pinta siempre en y=72; se desplaza con la matriz hasta debajo (o encima) del campo. */
     private int suggestOffset;
 
@@ -90,28 +92,28 @@ final class CommandPackEditorScreen extends MenuSubScreen {
     @Override
     protected void init() {
         layout();
-        name = new UiTextField(textRenderer, 0, 0, 100, 20, "Nombre del paquete");
+        name = new UiTextField(font, 0, 0, 100, 20, "Nombre del paquete");
         name.setMaxLength(80);
-        name.setText(nz(pack.name));
+        name.setValue(nz(pack.name));
         name.setEditable(canEdit);
-        name.setChangedListener(t -> { pack.name = t; confirmDiscard = false; });
-        addSelectableChild(name);
+        name.setResponder(t -> { pack.name = t; confirmDiscard = false; });
+        addWidget(name);
 
-        description = new UiTextField(textRenderer, 0, 0, 100, 20, canEdit ? "Descripción opcional" : "Sin descripción");
+        description = new UiTextField(font, 0, 0, 100, 20, canEdit ? "Descripción opcional" : "Sin descripción");
         description.setMaxLength(240);
-        description.setText(nz(pack.description));
+        description.setValue(nz(pack.description));
         description.setEditable(canEdit);
-        description.setChangedListener(t -> { pack.description = t; confirmDiscard = false; });
-        addSelectableChild(description);
+        description.setResponder(t -> { pack.description = t; confirmDiscard = false; });
+        addWidget(description);
 
-        stepField = new UiTextField(textRenderer, 0, 0, 100, 16, "");
+        stepField = new UiTextField(font, 0, 0, 100, 16, "");
         stepField.setVisible(false);
-        stepField.setChangedListener(t -> {
+        stepField.setResponder(t -> {
             if (editing >= 0 && editing < pack.commands.size()) pack.commands.get(editing).value = t;
             confirmDiscard = false;
-            if (suggestor != null) suggestor.refresh();
+            if (suggestor != null) suggestor.updateCommandInfo();
         });
-        addSelectableChild(stepField);
+        addWidget(stepField);
         if (editing >= 0) startEdit(editing);
     }
 
@@ -186,20 +188,19 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         editing = i;
         CommandStep s = pack.commands.get(i);
         boolean wait = s.type == CommandStep.Type.WAIT;
-        stepField.setTextPredicate(wait ? t -> t.matches("\\d{0,4}") : t -> true);
+        stepField.setFilter(wait ? t -> t.matches("\\d{0,4}") : t -> true);
         stepField.setMaxLength(wait ? 4 : 2048);
         suggestor = null;
-        stepField.setRenderTextProvider((text, first) -> OrderedText.styledForwardsVisitedString(text, Style.EMPTY));
-        stepField.setText(nz(s.value));
+        stepField.setValue(nz(s.value));
         stepField.setVisible(true);
-        if (!wait && client != null) {
-            suggestor = new ChatInputSuggestor(client, this, stepField, textRenderer, true, true, 0, 7, false, 0xD0000000);
-            suggestor.setWindowActive(true);
-            suggestor.refresh();
+        if (!wait && minecraft != null) {
+            suggestor = new CommandSuggestions(minecraft, this, stepField, font, true, true, 0, 7, false, 0xD0000000);
+            suggestor.setAllowSuggestions(true);
+            suggestor.updateCommandInfo();
         }
         setFocused(stepField);
         stepField.setFocused(true);
-        stepField.setCursorToEnd(false);
+        stepField.moveCursorToEnd(false);
     }
 
     private void stopEdit() {
@@ -234,7 +235,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
 
     private void pasteMany() {
         stopEdit();
-        String clip = client == null ? "" : nz(client.keyboard.getClipboard());
+        String clip = minecraft == null ? "" : nz(minecraft.keyboardHandler.getClipboard());
         int added = 0;
         for (String raw : clip.split("\\R")) {
             String line = raw.strip();
@@ -287,10 +288,10 @@ final class CommandPackEditorScreen extends MenuSubScreen {
     }
 
     private void runStep(int i) {
-        if (client == null || client.player == null) return;
+        if (minecraft == null || minecraft.player == null) return;
         String cmd = stripSlash(pack.commands.get(i).value);
         if (cmd.isEmpty()) return;
-        client.player.networkHandler.sendChatCommand(cmd);
+        minecraft.player.connection.sendCommand(cmd);
         setFooter("Probado como tú: /" + cmd, false);
     }
 
@@ -323,7 +324,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         }
         pack.name = n;
         pack.description = nz(pack.description).strip();
-        if (!name.getText().equals(pack.name)) name.setText(pack.name);
+        if (!name.getValue().equals(pack.name)) name.setValue(pack.name);
         packs.sort(Comparator.comparing(p -> nz(p.name), String.CASE_INSENSITIVE_ORDER));
         CommandPacksRequest.save(packs);
         captureSavedState();
@@ -347,7 +348,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
     private void deletePack() {
         packs.remove(pack);
         if (!isNew) CommandPacksRequest.save(packs);
-        if (client != null) client.setScreen(parent);
+        if (minecraft != null) minecraft.gui.setScreen(parent);
     }
 
     /** Sale a target. Con cambios sin guardar pide confirmación la primera vez. */
@@ -361,11 +362,11 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             restoreSavedState();
             if (isNew) packs.remove(pack);
         }
-        if (client != null) client.setScreen(target);
+        if (minecraft != null) minecraft.gui.setScreen(target);
     }
 
     @Override
-    public void close() {
+    public void onClose() {
         leave(parent);
     }
 
@@ -373,13 +374,13 @@ final class CommandPackEditorScreen extends MenuSubScreen {
 
     /** "" si el comando parece válido para el árbol de comandos que conoce el cliente; si no, el aviso. */
     private String check(String value) {
-        if (!canEdit || client == null || client.getNetworkHandler() == null) return "";
+        if (!canEdit || minecraft == null || minecraft.getConnection() == null) return "";
         String cmd = stripSlash(value);
         if (cmd.isEmpty()) return "";
         return checkCache.computeIfAbsent(cmd, k -> {
             try {
-                ClientPlayNetworkHandler nh = client.getNetworkHandler();
-                return parse(nh.getCommandDispatcher(), nh.getCommandSource(), k);
+                ClientPacketListener nh = minecraft.getConnection();
+                return parse(nh.getCommands(), nh.getSuggestionsProvider(), k);
             } catch (RuntimeException e) {
                 return "";
             }
@@ -401,8 +402,8 @@ final class CommandPackEditorScreen extends MenuSubScreen {
     // ---------------------------------------------------------------- render
 
     @Override
-    public void render(DrawContext c, int mx, int my, float delta) {
-        super.render(c, mx, my, delta);
+    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
+        super.extractRenderState(c, mx, my, delta);
         hits.clear();
         menuHits.clear();
         layout();
@@ -413,24 +414,24 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         Theme428.drawHeader(c, panelX, panelY, panelW, HEADER_H);
         c.fill(panelX + 1, panelY + 1, panelX + 4, panelY + HEADER_H - 1, Theme428.ACCENT_GOLD);
         String back = "← Acciones";
-        int bw = textRenderer.getWidth(back) + 14;
+        int bw = font.width(back) + 14;
         boolean hb = over(panelX + 10, panelY + 12, bw, 20, mx, my);
         if (hb) Theme428.drawCard(c, panelX + 10, panelY + 12, bw, 20, Theme428.CARD_HOVER, Theme428.BORDER_SUBTLE);
-        c.drawText(textRenderer, back, panelX + 17, panelY + 18, hb ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+        c.text(font, back, panelX + 17, panelY + 18, hb ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
         hits.add(new Hit(panelX + 10, panelY + 12, bw, 20, () -> leave(parent)));
 
         boolean dirty = canEdit && dirty();
         int tx = panelX + 10 + bw + 10;
         String title = nz(pack.name).isBlank() ? "Paquete sin nombre" : pack.name.strip();
-        title = Theme428.ellipsize(textRenderer, title, panelW - (tx - panelX) - 60);
-        c.drawTextWithShadow(textRenderer, title, tx, panelY + 10, Theme428.TEXT_PRIMARY);
-        if (dirty) c.drawText(textRenderer, "●", tx + textRenderer.getWidth(title) + 5, panelY + 10, AMBER, false);
+        title = Theme428.ellipsize(font, title, panelW - (tx - panelX) - 60);
+        c.text(font, title, tx, panelY + 10, Theme428.TEXT_PRIMARY);
+        if (dirty) c.text(font, "●", tx + font.width(title) + 5, panelY + 10, AMBER, false);
         int cmds = commandCount();
         String sub = (!canEdit ? "Solo lectura" : dirty ? (isNew ? "Nuevo · sin guardar" : "Sin guardar") : "Guardado")
             + " · " + cmds + (cmds == 1 ? " comando" : " comandos");
         int secs = totalSeconds();
         if (secs > 0) sub += " · " + duration(secs) + " en total";
-        c.drawText(textRenderer, sub, tx, panelY + 25, dirty ? AMBER : Theme428.TEXT_SECONDARY, false);
+        c.text(font, sub, tx, panelY + 25, dirty ? AMBER : Theme428.TEXT_SECONDARY, false);
         drawCloseButton(c, mx, my);
         hits.add(new Hit(panelX + panelW - 28, panelY + 10, 20, 20, () -> leave(null)));
 
@@ -448,7 +449,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
 
         label(c, "PASOS", x + 2, py);
         String note = "CMD se ejecuta como servidor";
-        c.drawText(textRenderer, note, x + w - textRenderer.getWidth(note), py, Theme428.TEXT_MUTED, false);
+        c.text(font, note, x + w - font.width(note), py, Theme428.TEXT_MUTED, false);
         py += 12;
 
         drawFooter(c, mx, my);
@@ -480,7 +481,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         int top = listTop - scroll;
         if (pack.commands.isEmpty()) {
             String msg = canEdit ? "Sin pasos · añade un comando o pega varios a la vez" : "Este paquete no tiene pasos.";
-            c.drawCenteredTextWithShadow(textRenderer, msg, x + w / 2, top + 14, Theme428.TEXT_SECONDARY);
+            c.centeredText(font, msg, x + w / 2, top + 14, Theme428.TEXT_SECONDARY);
             addY = 34;
         }
         for (int i = 0; i < pack.commands.size(); i++) {
@@ -508,15 +509,15 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             // Ventana de sugerencias debajo del campo; si no cabe, encima.
             int fieldTop = stepField.boxY();
             suggestOffset = fieldTop + 17 + 7 * 12 <= height ? fieldTop + 17 - 72 : fieldTop - 1 - 7 * 12 - 72;
-            c.createNewRootLayer();
-            c.getMatrices().pushMatrix();
-            c.getMatrices().translate(0, suggestOffset);
-            suggestor.render(c, mx, my - suggestOffset);
-            c.getMatrices().popMatrix();
+            c.nextStratum();
+            c.pose().pushMatrix();
+            c.pose().translate(0, suggestOffset);
+            suggestor.extractRenderState(c, mx, my - suggestOffset);
+            c.pose().popMatrix();
         }
     }
 
-    private void drawFooter(DrawContext c, int mx, int my) {
+    private void drawFooter(GuiGraphicsExtractor c, int mx, int my) {
         Theme428.drawFooter(c, panelX, bodyBottom(), panelW, panelY + panelH);
         int fy = bodyBottom() + 2;
         int fh = FOOTER_H - 4;
@@ -526,26 +527,26 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         if (canEdit) {
             String sv = "Guardar";
             String kb = "Ctrl S";
-            int sw = textRenderer.getWidth(sv) + 8 + textRenderer.getWidth(kb) + 16;
+            int sw = font.width(sv) + 8 + font.width(kb) + 16;
             int sx = right - sw;
             boolean hover = over(sx, fy, sw, fh, mx, my) && menuFor < 0;
             Theme428.drawCard(c, sx, fy, sw, fh, hover ? 0xFF28503A : 0xFF1F3A2A, 0xFF5FD38A);
-            c.drawText(textRenderer, sv, sx + 8, fy + (fh - 7) / 2, 0xFFC8F5D8, false);
-            c.drawText(textRenderer, kb, sx + 8 + textRenderer.getWidth(sv) + 8, fy + (fh - 7) / 2, 0xFF5FD38A, false);
+            c.text(font, sv, sx + 8, fy + (fh - 7) / 2, 0xFFC8F5D8, false);
+            c.text(font, kb, sx + 8 + font.width(sv) + 8, fy + (fh - 7) / 2, 0xFF5FD38A, false);
             hits.add(new Hit(sx, fy, sw, fh, this::save));
             right = sx - 4;
         }
         String pr = "▶ Probar";
-        int pw = textRenderer.getWidth(pr) + 16;
+        int pw = font.width(pr) + 16;
         button(c, right - pw, fy, pw, fh, pr, false, mx, my, this::test);
         right -= pw + 8;
 
         if (canEdit) {
             String del = confirmDelete ? "¿Seguro? Pulsa otra vez" : "Eliminar";
-            int dw = textRenderer.getWidth(del) + 16;
+            int dw = font.width(del) + 16;
             boolean hover = over(left, fy, dw, fh, mx, my) && menuFor < 0;
             Theme428.drawCard(c, left, fy, dw, fh, confirmDelete ? 0xFF5A2229 : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG, 0xFF6A2A28);
-            c.drawText(textRenderer, del, left + 8, fy + (fh - 7) / 2, 0xFFFF9B95, false);
+            c.text(font, del, left + 8, fy + (fh - 7) / 2, 0xFFFF9B95, false);
             deleteHit = new Hit(left, fy, dw, fh, () -> {
                 if (confirmDelete) deletePack();
                 else confirmDelete = true;
@@ -556,10 +557,10 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         String hint = footer != null ? footer
             : canEdit ? "⠿ arrastra para ordenar · clic en un paso para editarlo" : "Solo lectura · solo los OP pueden editar";
         int color = footer != null ? footerColor : Theme428.TEXT_MUTED;
-        if (right - left > 20) c.drawText(textRenderer, Theme428.ellipsize(textRenderer, hint, right - left), left, bodyBottom() + 7, color, false);
+        if (right - left > 20) c.text(font, Theme428.ellipsize(font, hint, right - left), left, bodyBottom() + 7, color, false);
     }
 
-    private void drawCommand(DrawContext c, int i, int x, int y, int w, boolean interactive, int mx, int my, float delta) {
+    private void drawCommand(GuiGraphicsExtractor c, int i, int x, int y, int w, boolean interactive, int mx, int my, float delta) {
         CommandStep s = pack.commands.get(i);
         String warn = editing == i ? "" : check(s.value);
         boolean dragged = dragFrom == i;
@@ -574,7 +575,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         for (int k = 0; k <= i; k++) if (pack.commands.get(k).type == CommandStep.Type.COMMAND) num++;
         if (canEdit) {
             boolean hh = interactive && over(x, y, 12, CMD_H, mx, my) && menuFor < 0;
-            c.drawText(textRenderer, "⠿", cx, ty, hh || dragged ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+            c.text(font, "⠿", cx, ty, hh || dragged ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
             if (interactive) hits.add(new Hit(x, y, 14, CMD_H, () -> {
                 stopEdit();
                 dragFrom = i;
@@ -583,11 +584,11 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             cx += 10;
         }
         String ns = Integer.toString(num);
-        c.drawText(textRenderer, ns, cx, ty, Theme428.TEXT_MUTED, false);
-        cx += Math.max(12, textRenderer.getWidth(ns) + 5);
+        c.text(font, ns, cx, ty, Theme428.TEXT_MUTED, false);
+        cx += Math.max(12, font.width(ns) + 5);
         // chip CMD
         Theme428.drawCard(c, cx, y + 4, 26, 12, 0xFF141C28, 0xFF2C4A73);
-        c.drawText(textRenderer, "CMD", cx + 13 - textRenderer.getWidth("CMD") / 2, y + 6, BLUE, false);
+        c.text(font, "CMD", cx + 13 - font.width("CMD") / 2, y + 6, BLUE, false);
         cx += 32;
 
         // Botones a la derecha (OP): ▶ y ⋯
@@ -597,7 +598,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             boolean open = menuFor == i;
             boolean hm = interactive && over(mxp, y + 2, 16, 16, mx, my) && menuFor < 0;
             if (open || hm) Theme428.drawCard(c, mxp, y + 2, 16, 16, Theme428.CARD_HOVER, Theme428.BORDER_SUBTLE);
-            c.drawText(textRenderer, "⋯", mxp + (16 - textRenderer.getWidth("⋯")) / 2, y + 6, open || hm ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+            c.text(font, "⋯", mxp + (16 - font.width("⋯")) / 2, y + 6, open || hm ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
             if (interactive) hits.add(new Hit(mxp, y + 2, 16, 16, () -> {
                 if (open) closeMenu();
                 else {
@@ -616,8 +617,8 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         }
         if (!warn.isEmpty()) {
             String wt = "⚠ " + warn;
-            int ww = Math.min(textRenderer.getWidth(wt), (right - cx) / 2);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, wt, ww), right - ww, ty, RED, false);
+            int ww = Math.min(font.width(wt), (right - cx) / 2);
+            c.text(font, Theme428.ellipsize(font, wt, ww), right - ww, ty, RED, false);
             right -= ww + 6;
         }
 
@@ -626,76 +627,76 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             stepField.renderBox(c, cx - 4, y + 2, right - cx + 4, 16, mx, my, delta);
         } else {
             String v = stripSlash(s.value);
-            if (v.isEmpty()) c.drawText(textRenderer, canEdit ? "(vacío · clic para escribir)" : "(vacío)", cx, ty, Theme428.TEXT_MUTED, false);
+            if (v.isEmpty()) c.text(font, canEdit ? "(vacío · clic para escribir)" : "(vacío)", cx, ty, Theme428.TEXT_MUTED, false);
             else drawHighlighted(c, "/" + v, cx, ty, right - cx);
             if (canEdit && interactive) hits.add(new Hit(cx - 4, y, right - cx + 4, CMD_H, () -> startEdit(i)));
         }
     }
 
     /** Raíz del comando en violeta, selectores en azul; recorta por la derecha. */
-    private void drawHighlighted(DrawContext c, String cmd, int x, int y, int maxW) {
+    private void drawHighlighted(GuiGraphicsExtractor c, String cmd, int x, int y, int maxW) {
         String[] parts = cmd.split(" ", -1);
         int cx = x;
         for (int k = 0; k < parts.length; k++) {
             String t = (k > 0 ? " " : "") + parts[k];
             int color = k == 0 ? VIOLET : parts[k].startsWith("@") ? BLUE : Theme428.TEXT_PRIMARY;
-            int tw = textRenderer.getWidth(t);
+            int tw = font.width(t);
             if (cx + tw > x + maxW) {
                 String rest = String.join(" ", java.util.Arrays.copyOfRange(parts, k, parts.length));
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, (k > 0 ? " " : "") + rest, x + maxW - cx), cx, y, color, false);
+                c.text(font, Theme428.ellipsize(font, (k > 0 ? " " : "") + rest, x + maxW - cx), cx, y, color, false);
                 return;
             }
-            c.drawText(textRenderer, t, cx, y, color, false);
+            c.text(font, t, cx, y, color, false);
             cx += tw;
         }
     }
 
-    private void drawWait(DrawContext c, int i, int x, int y, int w, boolean interactive, int mx, int my) {
+    private void drawWait(GuiGraphicsExtractor c, int i, int x, int y, int w, boolean interactive, int mx, int my) {
         CommandStep s = pack.commands.get(i);
         int cx = x + 34;
         if (editing == i) {
-            c.drawText(textRenderer, "⏱", cx, y + 3, AMBER, false);
+            c.text(font, "⏱", cx, y + 3, AMBER, false);
             stepField.setBoxBounds(cx + 10, y, 40, WAIT_H);
             stepField.renderBox(c, cx + 10, y, 40, WAIT_H, mx, my, 0);
-            c.drawText(textRenderer, "s · Enter para aceptar", cx + 56, y + 3, Theme428.TEXT_MUTED, false);
+            c.text(font, "s · Enter para aceptar", cx + 56, y + 3, Theme428.TEXT_MUTED, false);
             return;
         }
         boolean valid = nz(s.value).strip().matches("\\d{1,4}") && Integer.parseInt(nz(s.value).strip()) <= 3600;
         String label = "⏱ " + (valid ? duration(Integer.parseInt(s.value.strip())) : nz(s.value).strip() + " s?");
-        int cw = textRenderer.getWidth(label) + 10;
+        int cw = font.width(label) + 10;
         boolean hover = interactive && menuFor < 0 && dragFrom < 0 && over(cx, y, cw, WAIT_H, mx, my);
         int bc = valid ? 0xFF6B5426 : 0xFF6A2A28;
         Theme428.drawCard(c, cx, y + 1, cw, WAIT_H - 2, hover ? 0xFF2A2416 : 0xFF1C1912, hover ? AMBER : bc);
-        c.drawText(textRenderer, label, cx + 5, y + 3, valid ? AMBER : RED, false);
+        c.text(font, label, cx + 5, y + 3, valid ? AMBER : RED, false);
         if (canEdit && interactive) {
             hits.add(new Hit(cx, y, cw, WAIT_H, () -> startEdit(i)));
             boolean rowHover = menuFor < 0 && dragFrom < 0 && over(x, y, w, WAIT_H, mx, my);
             if (rowHover) {
                 int xx = cx + cw + 4;
                 boolean hx = over(xx, y, 12, WAIT_H, mx, my);
-                c.drawText(textRenderer, "×", xx + 3, y + 3, hx ? RED : Theme428.TEXT_MUTED, false);
+                c.text(font, "×", xx + 3, y + 3, hx ? RED : Theme428.TEXT_MUTED, false);
                 hits.add(new Hit(xx, y, 12, WAIT_H, () -> remove(i)));
             }
         }
     }
 
-    private void drawAddRow(DrawContext c, int x, int y, int mx, int my, boolean interactive) {
+    private void drawAddRow(GuiGraphicsExtractor c, int x, int y, int mx, int my, boolean interactive) {
         int cx = x;
         String[] labels = {"+ Comando", "+ Espera"};
         Runnable[] actions = {this::addCommand, () -> addWait(pack.commands.size())};
         for (int k = 0; k < labels.length; k++) {
-            int bw = textRenderer.getWidth(labels[k]) + 14;
+            int bw = font.width(labels[k]) + 14;
             button(c, cx, y, bw, ADD_H, labels[k], false, mx, my, interactive ? actions[k] : null);
             cx += bw + 4;
         }
         String paste = "Pegar varios…";
-        int pw = textRenderer.getWidth(paste) + 14;
+        int pw = font.width(paste) + 14;
         boolean hp = interactive && over(cx, y, pw, ADD_H, mx, my) && menuFor < 0;
-        c.drawText(textRenderer, paste, cx + 7, y + (ADD_H - 7) / 2, hp ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+        c.text(font, paste, cx + 7, y + (ADD_H - 7) / 2, hp ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
         if (interactive) hits.add(new Hit(cx, y, pw, ADD_H, this::pasteMany));
         if (hp) {
             String tip = "Pega del portapapeles, un comando por línea";
-            c.drawText(textRenderer, tip, cx + pw + 4, y + (ADD_H - 7) / 2, Theme428.TEXT_MUTED, false);
+            c.text(font, tip, cx + pw + 4, y + (ADD_H - 7) / 2, Theme428.TEXT_MUTED, false);
         }
     }
 
@@ -713,16 +714,16 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         return items;
     }
 
-    private void drawMenu(DrawContext c, int mx, int my) {
+    private void drawMenu(GuiGraphicsExtractor c, int mx, int my) {
         List<MenuItem> items = menuItems(menuFor);
         int mw = 0;
-        for (MenuItem it : items) mw = Math.max(mw, textRenderer.getWidth(it.text));
+        for (MenuItem it : items) mw = Math.max(mw, font.width(it.text));
         mw += 16;
         int mh = items.size() * MENU_ROW_H + 4;
         int x = Math.max(panelX + 6, menuX - mw);
         int y = menuY;
         if (y + mh > panelY + panelH - 4) y = Math.max(panelY + 4, menuY - 24 - mh);
-        c.createNewRootLayer();
+        c.nextStratum();
         Theme428.drawCard(c, x, y, mw, mh, Theme428.HEADER_BG, Theme428.BORDER_BRIGHT);
         for (int k = 0; k < items.size(); k++) {
             MenuItem it = items.get(k);
@@ -731,7 +732,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             if (hover) c.fill(x + 1, ry, x + mw - 1, ry + MENU_ROW_H, it.danger ? 0xFF5A2229 : Theme428.CARD_SELECTED);
             if (it.danger && k > 0) c.fill(x + 4, ry, x + mw - 4, ry + 1, Theme428.BORDER_SUBTLE);
             int color = it.danger ? 0xFFFCA5A5 : hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY;
-            c.drawText(textRenderer, it.text, x + 8, ry + 4, color, false);
+            c.text(font, it.text, x + 8, ry + 4, color, false);
             menuHits.add(new Hit(x, ry, mw, MENU_ROW_H, it.action));
         }
         menuHits.add(new Hit(x, y, mw, mh, () -> {}));
@@ -754,7 +755,8 @@ final class CommandPackEditorScreen extends MenuSubScreen {
     // ---------------------------------------------------------------- entrada
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (menuFor >= 0) {
             if (button == 0) {
                 for (Hit h : List.copyOf(menuHits)) {
@@ -767,7 +769,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             closeMenu();
             return true;
         }
-        if (suggestor != null && suggestor.mouseClicked(mx, my - suggestOffset, button)) return true;
+        if (suggestor != null && suggestor.mouseClicked(new MouseButtonEvent(mx, my - suggestOffset, event428.buttonInfo()))) return true;
         boolean wasConfirmDelete = confirmDelete;
         confirmDelete = false;
         if (button == 0 && contentH > listBottom - listTop && mx >= panelX + panelW - 20 && mx < panelX + panelW - 6 && my >= listTop && my < listBottom) {
@@ -780,7 +782,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             int bx = stepField.boxX(), by = stepField.boxY();
             boolean inside = mx >= bx && mx < bx + stepField.getWidth() + 12 && my >= by && my < by + 16;
             if (!inside) stopEdit();
-            else return super.mouseClicked(mx, my, button);
+            else return super.mouseClicked(event428, doubleClick428);
         }
         if (button == 0) {
             for (Hit h : List.copyOf(hits)) {
@@ -795,11 +797,12 @@ final class CommandPackEditorScreen extends MenuSubScreen {
                 }
             }
         }
-        return super.mouseClicked(mx, my, button);
+        return super.mouseClicked(event428, doubleClick428);
     }
 
     @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+    public boolean mouseDragged(MouseButtonEvent event428, double dx, double dy) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (button == 0 && dragFrom >= 0) {
             dragMouseY = (int) my;
             return true;
@@ -808,11 +811,12 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             dragTo(my);
             return true;
         }
-        return super.mouseDragged(mx, my, button, dx, dy);
+        return super.mouseDragged(event428, dx, dy);
     }
 
     @Override
-    public boolean mouseReleased(double mx, double my, int button) {
+    public boolean mouseReleased(MouseButtonEvent event428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (button == 0 && dragFrom >= 0) {
             int target = dropIndex((int) my);
             int from = dragFrom;
@@ -825,7 +829,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             draggingBar = false;
             return true;
         }
-        return super.mouseReleased(mx, my, button);
+        return super.mouseReleased(event428);
     }
 
     private void dragTo(double my) {
@@ -839,7 +843,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double h, double v) {
-        if (suggestor != null && suggestor.isOpen() && suggestor.mouseScrolled(v)) return true;
+        if (suggestor != null && suggestor.isVisible() && suggestor.mouseScrolled(v)) return true;
         if (v != 0) {
             closeMenu();
             scroll = Math.max(0, scroll - (int) Math.signum(v) * 24);
@@ -849,9 +853,10 @@ final class CommandPackEditorScreen extends MenuSubScreen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (suggestor != null && editing >= 0 && suggestor.keyPressed(keyCode, scanCode, modifiers)) return true;
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+    public boolean keyPressed(KeyEvent event428) {
+        int keyCode = event428.key(), scanCode = event428.keycode(), modifiers = event428.modifiers();
+        if (suggestor != null && editing >= 0 && suggestor.keyPressed(event428)) return true;
+        if (keyCode == InputConstants.KEY_ESCAPE) {
             if (menuFor >= 0) closeMenu();
             else if (editing >= 0) stopEdit();
             else if (getFocused() == name || getFocused() == description) {
@@ -860,14 +865,14 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             } else leave(parent);
             return true;
         }
-        if (canEdit && keyCode == GLFW.GLFW_KEY_S && hasControlDown()) {
+        if (canEdit && keyCode == InputConstants.KEY_S && net.minecraft.client.Minecraft.getInstance().hasControlDown()) {
             save();
             return true;
         }
-        if (editing >= 0 && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
+        if (editing >= 0 && (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER)) {
             stopEdit();
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event428);
     }
 }

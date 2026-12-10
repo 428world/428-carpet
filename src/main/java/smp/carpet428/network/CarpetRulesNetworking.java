@@ -13,8 +13,8 @@ import java.util.List;
 import java.util.Locale;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.server.level.ServerPlayer;
 import smp.carpet428.Carpet428;
 
 public final class CarpetRulesNetworking {
@@ -24,19 +24,19 @@ public final class CarpetRulesNetworking {
     }
 
     public static void registerPayloads() {
-        PayloadTypeRegistry.playS2C().register(CarpetRulesDataPayload.ID, CarpetRulesDataPayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(CarpetRuleSetPayload.ID, CarpetRuleSetPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(CarpetRulesDataPayload.ID, CarpetRulesDataPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(CarpetRuleSetPayload.ID, CarpetRuleSetPayload.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(CarpetRuleSetPayload.ID, (payload, context) ->
             context.server().execute(() -> handleSet(context.player(), payload)));
     }
 
-    public static void sendSnapshot(ServerPlayerEntity player, boolean openScreen) {
+    public static void sendSnapshot(ServerPlayer player, boolean openScreen) {
         sendSnapshot(player, openScreen, "", false);
     }
 
-    private static void sendSnapshot(ServerPlayerEntity player, boolean openScreen, String status, boolean error) {
-        if (!player.hasPermissionLevel(2)) return;
+    private static void sendSnapshot(ServerPlayer player, boolean openScreen, String status, boolean error) {
+        if (!player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
         List<RuleSnapshot> rules = new ArrayList<>();
         CarpetServer.forEachManager(manager -> {
             String managerId = manager.identifier();
@@ -49,8 +49,8 @@ public final class CarpetRulesNetworking {
         ServerPlayNetworking.send(player, new CarpetRulesDataPayload(GSON.toJson(rules), openScreen, status, error));
     }
 
-    private static void handleSet(ServerPlayerEntity player, CarpetRuleSetPayload payload) {
-        if (!player.hasPermissionLevel(2)) return;
+    private static void handleSet(ServerPlayer player, CarpetRuleSetPayload payload) {
+        if (!player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
         SettingsManager targetManager = findManager(payload.managerId());
         if (targetManager == null) {
             sendSnapshot(player, false, "Manager no encontrado: " + payload.managerId(), true);
@@ -62,7 +62,7 @@ public final class CarpetRulesNetworking {
             return;
         }
 
-        ServerCommandSource source = player.getCommandSource().withSilent();
+        CommandSourceStack source = player.createCommandSourceStack().withSuppressedOutput();
         try {
             if (payload.resetToDefault()) {
                 RuleHelper.resetToDefault(rule, source);
@@ -70,6 +70,7 @@ public final class CarpetRulesNetworking {
                     runSilent(player, targetManager.identifier() + " removeDefault " + rule.name());
                 }
                 sendSnapshot(player, false, rule.name() + " -> " + RuleHelper.toRuleString(rule.value()) + " (default)", false);
+                announce(player, rule, " (default)");
             } else {
                 rule.set(source, payload.value());
                 if (payload.saveDefault()) {
@@ -77,6 +78,7 @@ public final class CarpetRulesNetworking {
                 }
                 String suffix = payload.saveDefault() ? " (guardado)" : "";
                 sendSnapshot(player, false, rule.name() + " -> " + RuleHelper.toRuleString(rule.value()) + suffix, false);
+                announce(player, rule, suffix);
             }
         } catch (InvalidRuleValueException e) {
             sendSnapshot(player, false, "Valor inválido para " + rule.name() + ": " + payload.value(), true);
@@ -86,9 +88,16 @@ public final class CarpetRulesNetworking {
         }
     }
 
-    private static void runSilent(ServerPlayerEntity player, String command) {
-        if (player.getServer() == null) return;
-        player.getServer().getCommandManager().executeWithPrefix(player.getServer().getCommandSource().withSilent(), command);
+    /** Confirmación en el chat del que cambia la regla y en el log del servidor, como hace /carpet. */
+    private static void announce(ServerPlayer player, CarpetRule<?> rule, String suffix) {
+        String value = RuleHelper.toRuleString(rule.value());
+        Carpet428.LOGGER.info("{} cambió la regla {} a {}{}", player.getGameProfile().name(), rule.name(), value, suffix);
+        player.sendSystemMessage(net.minecraft.network.chat.Component.literal("§7[Rules] §f" + rule.name() + " §7→ §e" + value + "§7" + suffix));
+    }
+
+    private static void runSilent(ServerPlayer player, String command) {
+        if (player.level().getServer() == null) return;
+        player.level().getServer().getCommands().performPrefixedCommand(player.level().getServer().createCommandSourceStack().withSuppressedOutput(), command);
     }
 
     private static SettingsManager findManager(String id) {

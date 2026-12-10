@@ -1,9 +1,9 @@
 package smp.carpet428.client.ui;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.text.Text;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 
 public abstract class UiScreen extends Screen {
     protected int panelX;
@@ -13,7 +13,7 @@ public abstract class UiScreen extends Screen {
     /** Zona del botón "← Menú" del último frame (ancho 0 si no se dibujó). */
     private int backX, backY, backW, backH;
 
-    protected UiScreen(Text title) {
+    protected UiScreen(Component title) {
         super(title);
     }
 
@@ -34,15 +34,15 @@ public abstract class UiScreen extends Screen {
     }
 
     @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         try {
-            applyBlur(context);
+            extractBlurredBackground(context);
         } catch (RuntimeException ignored) {
         }
         context.fillGradient(0, 0, width, height, Theme428.BACKDROP_TOP, Theme428.BACKDROP_BOTTOM);
     }
 
-    protected void drawWindowFrame(DrawContext c, String title, String subtitle) {
+    protected void drawWindowFrame(GuiGraphicsExtractor c, String title, String subtitle) {
         Theme428.drawPanel(c, panelX, panelY, panelW, panelH);
         Theme428.drawHeader(c, panelX, panelY, panelW, 44);
         c.fill(panelX + 1, panelY + 1, panelX + 4, panelY + 43, Theme428.ACCENT_GOLD);
@@ -52,20 +52,20 @@ public abstract class UiScreen extends Screen {
             String label = "← Menú";
             backX = panelX + 10;
             backY = panelY + 12;
-            backW = textRenderer.getWidth(label) + 14;
+            backW = font.width(label) + 14;
             backH = 20;
-            MinecraftClient mc = MinecraftClient.getInstance();
-            double mx = mc.mouse.getX() * mc.getWindow().getScaledWidth() / Math.max(1, mc.getWindow().getWidth());
-            double my = mc.mouse.getY() * mc.getWindow().getScaledHeight() / Math.max(1, mc.getWindow().getHeight());
+            Minecraft mc = Minecraft.getInstance();
+            double mx = mc.mouseHandler.xpos() * mc.getWindow().getGuiScaledWidth() / Math.max(1, mc.getWindow().getScreenWidth());
+            double my = mc.mouseHandler.ypos() * mc.getWindow().getGuiScaledHeight() / Math.max(1, mc.getWindow().getScreenHeight());
             boolean hover = isMenuBackHit(mx, my);
             Theme428.drawCard(c, backX, backY, backW, backH, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG,
                 hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-            c.drawText(textRenderer, label, backX + 7, backY + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            c.text(font, label, backX + 7, backY + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             tx = backX + backW + 10;
         }
-        c.drawTextWithShadow(textRenderer, title, tx, panelY + 10, Theme428.TEXT_PRIMARY);
+        c.text(font, title, tx, panelY + 10, Theme428.TEXT_PRIMARY);
         if (subtitle != null && !subtitle.isEmpty()) {
-            c.drawText(textRenderer, subtitle, tx, panelY + 25, Theme428.TEXT_SECONDARY, false);
+            c.text(font, subtitle, tx, panelY + 25, Theme428.TEXT_SECONDARY, false);
         }
     }
 
@@ -74,15 +74,15 @@ public abstract class UiScreen extends Screen {
         return backW > 0 && mouseX >= backX && mouseX < backX + backW && mouseY >= backY && mouseY < backY + backH;
     }
 
-    protected void drawCloseButton(DrawContext c, int mouseX, int mouseY) {
+    protected void drawCloseButton(GuiGraphicsExtractor c, int mouseX, int mouseY) {
         int bx = panelX + panelW - 28;
         int by = panelY + 10;
         boolean hover = mouseX >= bx && mouseX < bx + 20 && mouseY >= by && mouseY < by + 20;
         if (hover) {
             c.fill(bx, by, bx + 20, by + 20, 0x40E55353);
-            c.drawBorder(bx, by, 20, 20, Theme428.withAlpha(Theme428.ACCENT_RED, 0x90));
+            c.outline(bx, by, 20, 20, Theme428.withAlpha(Theme428.ACCENT_RED, 0x90));
         }
-        c.drawTextWithShadow(textRenderer, "\u00D7", bx + 7, by + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
+        c.text(font, "\u00D7", bx + 7, by + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
     }
 
     protected boolean isCloseButtonHit(double mouseX, double mouseY) {
@@ -92,7 +92,7 @@ public abstract class UiScreen extends Screen {
     }
 
     @Override
-    public boolean shouldPause() {
+    public boolean isPauseScreen() {
         return false;
     }
 }

@@ -1,17 +1,19 @@
 package smp.carpet428.client;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 
 import com.google.gson.Gson;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.ChatFormatting;
 import net.minecraft.util.Util;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiTextField;
 import smp.carpet428.motd.MotdMarkup;
@@ -29,14 +31,14 @@ public final class MotdTasksScreen extends MenuSubScreen {
     private static final int GREEN = 0xFF5FD38A, GREEN_BG = 0xFF1F3A2A, GREEN_TEXT = 0xFFC8F5D8;
     private static final int AMBER = 0xFFF0B44C;
 
-    private record Swatch(String code, Formatting fmt) {}
+    private record Swatch(String code, ChatFormatting fmt) {}
 
     private static final Swatch[] COLORS = {
-        new Swatch("white", Formatting.WHITE), new Swatch("gray", Formatting.GRAY), new Swatch("dark_gray", Formatting.DARK_GRAY),
-        new Swatch("red", Formatting.RED), new Swatch("dark_red", Formatting.DARK_RED), new Swatch("gold", Formatting.GOLD),
-        new Swatch("yellow", Formatting.YELLOW), new Swatch("green", Formatting.GREEN), new Swatch("dark_green", Formatting.DARK_GREEN),
-        new Swatch("aqua", Formatting.AQUA), new Swatch("dark_aqua", Formatting.DARK_AQUA), new Swatch("blue", Formatting.BLUE),
-        new Swatch("light_purple", Formatting.LIGHT_PURPLE), new Swatch("dark_purple", Formatting.DARK_PURPLE)
+        new Swatch("white", ChatFormatting.WHITE), new Swatch("gray", ChatFormatting.GRAY), new Swatch("dark_gray", ChatFormatting.DARK_GRAY),
+        new Swatch("red", ChatFormatting.RED), new Swatch("dark_red", ChatFormatting.DARK_RED), new Swatch("gold", ChatFormatting.GOLD),
+        new Swatch("yellow", ChatFormatting.YELLOW), new Swatch("green", ChatFormatting.GREEN), new Swatch("dark_green", ChatFormatting.DARK_GREEN),
+        new Swatch("aqua", ChatFormatting.AQUA), new Swatch("dark_aqua", ChatFormatting.DARK_AQUA), new Swatch("blue", ChatFormatting.BLUE),
+        new Swatch("light_purple", ChatFormatting.LIGHT_PURPLE), new Swatch("dark_purple", ChatFormatting.DARK_PURPLE)
     };
     private static final String[][] STYLES = {{"B", "bold", "Negrita"}, {"I", "italic", "Cursiva"}, {"U", "underline", "Subrayado"}, {"S", "strikethrough", "Tachado"}};
 
@@ -71,7 +73,7 @@ public final class MotdTasksScreen extends MenuSubScreen {
     @Override
     protected void init() {
         layout();
-        if (editing >= 0 && field != null) addSelectableChild(field);
+        if (editing >= 0 && field != null) addWidget(field);
     }
 
     // ---------------------------------------------------------------- edición
@@ -80,22 +82,22 @@ public final class MotdTasksScreen extends MenuSubScreen {
         stopEdit();
         if (!canEdit || i < 0 || i >= tasks.size()) return;
         editing = i;
-        field = new UiTextField(textRenderer, 0, 0, 100, 18, "Texto de la tarea…");
+        field = new UiTextField(font, 0, 0, 100, 18, "Texto de la tarea…");
         field.setMaxLength(180);
-        field.setText(tasks.get(i));
-        field.setChangedListener(v -> {
+        field.setValue(tasks.get(i));
+        field.setResponder(v -> {
             if (editing >= 0 && editing < tasks.size() && !v.equals(tasks.get(editing))) {
                 tasks.set(editing, v);
                 dirty = true;
             }
         });
-        addSelectableChild(field);
+        addWidget(field);
         setFocused(field);
         field.setFocused(true);
     }
 
     private void stopEdit() {
-        if (field != null) remove(field);
+        if (field != null) removeWidget(field);
         field = null;
         if (editing >= 0 && editing < tasks.size() && tasks.get(editing).isBlank()) {
             tasks.remove(editing);
@@ -115,7 +117,7 @@ public final class MotdTasksScreen extends MenuSubScreen {
 
     private void removeTask(int i) {
         if (editing == i) {
-            if (field != null) remove(field);
+            if (field != null) removeWidget(field);
             field = null;
             editing = -1;
         } else if (editing > i) {
@@ -127,8 +129,8 @@ public final class MotdTasksScreen extends MenuSubScreen {
 
     private void insertCode(String code) {
         if (field == null) return;
-        String sel = field.getSelectedText();
-        field.write(sel.isEmpty() ? "\\" + code : "\\" + code + sel + "\\reset");
+        String sel = field.getHighlighted();
+        field.insertText(sel.isEmpty() ? "\\" + code : "\\" + code + sel + "\\reset");
         setFocused(field);
         field.setFocused(true);
     }
@@ -146,8 +148,8 @@ public final class MotdTasksScreen extends MenuSubScreen {
     // ---------------------------------------------------------------- render
 
     @Override
-    public void render(DrawContext c, int mx, int my, float delta) {
-        super.render(c, mx, my, delta);
+    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
+        super.extractRenderState(c, mx, my, delta);
         hits.clear();
         tooltip = null;
         layout();
@@ -169,10 +171,10 @@ public final class MotdTasksScreen extends MenuSubScreen {
         listBottom = actionsY - 6;
         drawList(c, x, w, mx, my, delta);
         if (canEdit) drawActions(c, x, actionsY, w, mx, my);
-        if (tooltip != null) c.drawTooltip(textRenderer, Text.literal(tooltip), mx, my);
+        if (tooltip != null) c.setTooltipForNextFrame(font, Component.literal(tooltip), mx, my);
     }
 
-    private int drawPreview(DrawContext c, int x, int y, int w) {
+    private int drawPreview(GuiGraphicsExtractor c, int x, int y, int w) {
         int shown = 0;
         for (String t : tasks) if (!t.isBlank() && shown < SHOWN_IN_BANNER) shown++;
         int h = 18 + Math.max(1, shown) * 12 + 4;
@@ -180,31 +182,32 @@ public final class MotdTasksScreen extends MenuSubScreen {
         label(c, "VISTA PREVIA DEL BANNER", x + 8, y + 5);
         int ty = y + 18;
         if (shown == 0) {
-            c.drawText(textRenderer, "Sin tareas: el banner solo muestra el saludo.", x + 10, ty, Theme428.TEXT_MUTED, false);
+            c.text(font, "Sin tareas: el banner solo muestra el saludo.", x + 10, ty, Theme428.TEXT_MUTED, false);
         }
         int n = 0;
         for (String t : tasks) {
             if (t.isBlank() || n >= SHOWN_IN_BANNER) continue;
             String prefix = "[" + (n + 1) + "] ";
-            c.drawText(textRenderer, prefix, x + 10, ty, Theme428.TEXT_MUTED, false);
-            List<OrderedText> lines = textRenderer.wrapLines(MotdMarkup.parse(t), w - 30 - textRenderer.getWidth(prefix));
-            if (!lines.isEmpty()) c.drawTextWithShadow(textRenderer, lines.get(0), x + 10 + textRenderer.getWidth(prefix), ty, Theme428.TEXT_PRIMARY);
+            c.text(font, prefix, x + 10, ty, Theme428.TEXT_MUTED, false);
+            List<FormattedCharSequence> lines = font.split(MotdMarkup.parse(t), w - 30 - font.width(prefix));
+            if (!lines.isEmpty()) c.text(font, lines.get(0), x + 10 + font.width(prefix), ty, Theme428.TEXT_PRIMARY);
             ty += 12;
             n++;
         }
         return y + h;
     }
 
-    private int drawToolbar(DrawContext c, int x, int y, int w, int mx, int my) {
+    private int drawToolbar(GuiGraphicsExtractor c, int x, int y, int w, int mx, int my) {
         if (editing < 0) {
-            c.drawText(textRenderer, "Edita una tarea para darle color o formato.", x + 2, y + 4, Theme428.TEXT_MUTED, false);
+            c.text(font, "Edita una tarea para darle color o formato.", x + 2, y + 4, Theme428.TEXT_MUTED, false);
             return y + 14;
         }
         int bx = x;
         for (Swatch s : COLORS) {
             boolean h = over(bx, y, 14, 14, mx, my);
             Theme428.drawCard(c, bx, y, 14, 14, 0xFF101014, h ? Theme428.TEXT_PRIMARY : Theme428.BORDER_SUBTLE);
-            Integer col = s.fmt().getColorValue();
+            net.minecraft.network.chat.TextColor tcol = net.minecraft.network.chat.TextColor.fromLegacyFormat(s.fmt());
+            Integer col = tcol != null ? tcol.getValue() : null;
             c.fill(bx + 3, y + 3, bx + 11, y + 11, 0xFF000000 | (col != null ? col : 0xFFFFFF));
             hits.add(new Hit(bx, y, 14, 14, () -> insertCode(s.code())));
             if (h) tooltip = "\\" + s.code();
@@ -214,30 +217,30 @@ public final class MotdTasksScreen extends MenuSubScreen {
         for (String[] st : STYLES) {
             boolean h = over(bx, y, 14, 14, mx, my);
             Theme428.drawCard(c, bx, y, 14, 14, h ? Theme428.CARD_HOVER : Theme428.CARD_BG, h ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-            c.drawText(textRenderer, Text.literal(st[0]).formatted(switch (st[1]) {
-                case "bold" -> Formatting.BOLD;
-                case "italic" -> Formatting.ITALIC;
-                case "underline" -> Formatting.UNDERLINE;
-                default -> Formatting.STRIKETHROUGH;
-            }), bx + (14 - textRenderer.getWidth(st[0])) / 2, y + 3, Theme428.TEXT_PRIMARY, false);
+            c.text(font, Component.literal(st[0]).withStyle(switch (st[1]) {
+                case "bold" -> ChatFormatting.BOLD;
+                case "italic" -> ChatFormatting.ITALIC;
+                case "underline" -> ChatFormatting.UNDERLINE;
+                default -> ChatFormatting.STRIKETHROUGH;
+            }), bx + (14 - font.width(st[0])) / 2, y + 3, Theme428.TEXT_PRIMARY, false);
             hits.add(new Hit(bx, y, 14, 14, () -> insertCode(st[1])));
             if (h) tooltip = st[2] + "  (\\" + st[1] + ")";
             bx += 16;
         }
         String reset = "Quitar formato";
-        int rw = textRenderer.getWidth(reset) + 10;
+        int rw = font.width(reset) + 10;
         if (bx + 6 + rw <= x + w) {
             bx += 6;
             boolean h = over(bx, y, rw, 14, mx, my);
             Theme428.drawCard(c, bx, y, rw, 14, h ? Theme428.CARD_HOVER : Theme428.CARD_BG, h ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-            c.drawText(textRenderer, reset, bx + 5, y + 3, h ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            c.text(font, reset, bx + 5, y + 3, h ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             hits.add(new Hit(bx, y, rw, 14, () -> insertCode("reset")));
             if (h) tooltip = "\\reset: vuelve al texto normal";
         }
         return y + 14;
     }
 
-    private void drawList(DrawContext c, int x, int w, int mx, int my, float delta) {
+    private void drawList(GuiGraphicsExtractor c, int x, int w, int mx, int my, float delta) {
         int view = listBottom - listTop;
         contentH = tasks.size() * ROW_H;
         scroll = Math.max(0, Math.min(scroll, Math.max(0, contentH - view)));
@@ -246,7 +249,7 @@ public final class MotdTasksScreen extends MenuSubScreen {
         boolean inList = my >= listTop && my < listBottom;
 
         if (tasks.isEmpty()) {
-            c.drawCenteredTextWithShadow(textRenderer, canEdit ? "No hay tareas. Pulsa «+ Nueva tarea» para añadir la primera." : "No hay tareas.",
+            c.centeredText(font, canEdit ? "No hay tareas. Pulsa «+ Nueva tarea» para añadir la primera." : "No hay tareas.",
                 x + w / 2, listTop + 12, Theme428.TEXT_MUTED);
             return;
         }
@@ -265,17 +268,17 @@ public final class MotdTasksScreen extends MenuSubScreen {
             int cx = x + 6;
             if (canEdit) {
                 boolean hh = hover && over(x, ry, 14, ROW_H - 2, mx, my);
-                c.drawText(textRenderer, "⠿", x + 5, ry + 6, hh ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+                c.text(font, "⠿", x + 5, ry + 6, hh ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
                 cx = x + 16;
             }
             String num = String.valueOf(i + 1);
-            c.drawText(textRenderer, num, cx, ry + 6, i < SHOWN_IN_BANNER ? AMBER : Theme428.TEXT_MUTED, false);
+            c.text(font, num, cx, ry + 6, i < SHOWN_IN_BANNER ? AMBER : Theme428.TEXT_MUTED, false);
             int tx = cx + 16;
             int right = x + rw - 6;
             if (canEdit && (hover || edit)) {
                 int dx = right - 12;
                 boolean hd = over(dx, ry + 3, 12, 14, mx, my);
-                c.drawText(textRenderer, "×", dx + 3, ry + 6, hd ? 0xFFE06464 : Theme428.TEXT_MUTED, false);
+                c.text(font, "×", dx + 3, ry + 6, hd ? 0xFFE06464 : Theme428.TEXT_MUTED, false);
                 final int idx = i;
                 hits.add(new Hit(dx, ry + 3, 12, 14, () -> removeTask(idx)));
                 if (hd) tooltip = "Eliminar tarea";
@@ -285,8 +288,8 @@ public final class MotdTasksScreen extends MenuSubScreen {
                 field.setBoxBounds(tx - 2, ry + 1, right - tx + 2, 18);
                 field.renderBox(c, tx - 2, ry + 1, right - tx + 2, 18, mx, my, delta);
             } else {
-                List<OrderedText> lines = textRenderer.wrapLines(MotdMarkup.parse(tasks.get(i)), right - tx);
-                if (!lines.isEmpty()) c.drawTextWithShadow(textRenderer, lines.get(0), tx, ry + 6, Theme428.TEXT_PRIMARY);
+                List<FormattedCharSequence> lines = font.split(MotdMarkup.parse(tasks.get(i)), right - tx);
+                if (!lines.isEmpty()) c.text(font, lines.get(0), tx, ry + 6, Theme428.TEXT_PRIMARY);
                 if (canEdit && inList) {
                     final int idx = i;
                     // El asa ⠿ se gestiona en mouseClicked (arrastre); el resto de la fila edita.
@@ -302,21 +305,21 @@ public final class MotdTasksScreen extends MenuSubScreen {
         if (bar) Theme428.drawScrollbar(c, x + w - 4, listTop, listBottom, contentH, view, scroll, false);
     }
 
-    private void drawActions(DrawContext c, int x, int y, int w, int mx, int my) {
+    private void drawActions(GuiGraphicsExtractor c, int x, int y, int w, int mx, int my) {
         if (tasks.size() < MAX_TASKS) {
             String add = "+ Nueva tarea";
-            int aw = textRenderer.getWidth(add) + 16;
+            int aw = font.width(add) + 16;
             button(c, x, y, aw, 20, add, false, mx, my, this::addTask);
         }
         String count = tasks.size() + " / " + MAX_TASKS;
-        c.drawText(textRenderer, count, x + w / 2 - textRenderer.getWidth(count) / 2, y + 6, Theme428.TEXT_MUTED, false);
+        c.text(font, count, x + w / 2 - font.width(count) / 2, y + 6, Theme428.TEXT_MUTED, false);
         if (dirty) {
             String s = "Guardar  Ctrl S";
-            int sw = textRenderer.getWidth(s) + 20;
+            int sw = font.width(s) + 20;
             int sx = x + w - sw;
             boolean h = over(sx, y, sw, 20, mx, my);
             Theme428.drawCard(c, sx, y, sw, 20, h ? 0xFF28503A : GREEN_BG, GREEN);
-            c.drawText(textRenderer, s, sx + 10, y + 6, GREEN_TEXT, false);
+            c.text(font, s, sx + 10, y + 6, GREEN_TEXT, false);
             hits.add(new Hit(sx, y, sw, 20, this::save));
         }
     }
@@ -330,7 +333,8 @@ public final class MotdTasksScreen extends MenuSubScreen {
     }
 
     @Override
-    public boolean mouseClicked(double mx, double my, int button) {
+    public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         int x = panelX + 12;
         if (button == 0 && canEdit && mx >= x && mx < x + 14) {
             int row = rowAt(my);
@@ -344,13 +348,14 @@ public final class MotdTasksScreen extends MenuSubScreen {
                 return true;
             }
         }
-        boolean handled = super.mouseClicked(mx, my, button);
+        boolean handled = super.mouseClicked(event428, doubleClick428);
         if (!handled && button == 0 && editing >= 0 && field != null && !field.isMouseOver(mx, my)) stopEdit();
         return handled;
     }
 
     @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+    public boolean mouseDragged(MouseButtonEvent event428, double dx, double dy) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (dragFrom >= 0 && button == 0) {
             double rel = my - listTop + scroll + ROW_H / 2.0;
             dragTo = Math.max(0, Math.min(tasks.size(), (int) (rel / ROW_H)));
@@ -358,11 +363,12 @@ public final class MotdTasksScreen extends MenuSubScreen {
             if (my > listBottom - 8) scroll += 4;
             return true;
         }
-        return super.mouseDragged(mx, my, button, dx, dy);
+        return super.mouseDragged(event428, dx, dy);
     }
 
     @Override
-    public boolean mouseReleased(double mx, double my, int button) {
+    public boolean mouseReleased(MouseButtonEvent event428) {
+        double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
         if (dragFrom >= 0 && button == 0) {
             int to = dragTo > dragFrom ? dragTo - 1 : dragTo;
             if (to != dragFrom && to >= 0 && to < tasks.size()) {
@@ -372,7 +378,7 @@ public final class MotdTasksScreen extends MenuSubScreen {
             dragFrom = dragTo = -1;
             return true;
         }
-        return super.mouseReleased(mx, my, button);
+        return super.mouseReleased(event428);
     }
 
     @Override
@@ -382,24 +388,25 @@ public final class MotdTasksScreen extends MenuSubScreen {
     }
 
     @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        boolean ctrl = (modifiers & GLFW.GLFW_MOD_CONTROL) != 0;
-        if (canEdit && ctrl && keyCode == GLFW.GLFW_KEY_S) {
+    public boolean keyPressed(KeyEvent event428) {
+        int keyCode = event428.key(), scanCode = event428.keycode(), modifiers = event428.modifiers();
+        boolean ctrl = (modifiers & InputConstants.MOD_CONTROL) != 0;
+        if (canEdit && ctrl && keyCode == InputConstants.KEY_S) {
             if (dirty || editing >= 0) save();
             return true;
         }
         if (editing >= 0) {
-            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER || keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER || keyCode == InputConstants.KEY_ESCAPE) {
                 stopEdit();
                 return true;
             }
-            return super.keyPressed(keyCode, scanCode, modifiers);
+            return super.keyPressed(event428);
         }
-        if (keyCode == GLFW.GLFW_KEY_ESCAPE && dirty && Util.getMeasuringTimeMs() > leaveArmedUntil) {
-            leaveArmedUntil = Util.getMeasuringTimeMs() + 3000;
+        if (keyCode == InputConstants.KEY_ESCAPE && dirty && Util.getMillis() > leaveArmedUntil) {
+            leaveArmedUntil = Util.getMillis() + 3000;
             setFooter("Hay cambios sin guardar · Esc otra vez para salir sin guardar, Ctrl+S para guardar", true);
             return true;
         }
-        return super.keyPressed(keyCode, scanCode, modifiers);
+        return super.keyPressed(event428);
     }
 }

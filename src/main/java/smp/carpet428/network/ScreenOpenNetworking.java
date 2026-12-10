@@ -7,7 +7,7 @@ import java.util.List;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.level.ServerPlayer;
 import smp.carpet428.Carpet428Settings;
 import smp.carpet428.carefulbreak.CarefulBreakStore;
 import smp.carpet428.motd.JoinMotd;
@@ -21,12 +21,12 @@ public final class ScreenOpenNetworking {
     private ScreenOpenNetworking() {}
 
     public static void registerPayloads() {
-        PayloadTypeRegistry.playS2C().register(DockStatePayload.ID, DockStatePayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(ScreenOpenRequestPayload.ID, ScreenOpenRequestPayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(MotdTasksSavePayload.ID, MotdTasksSavePayload.CODEC);
-        PayloadTypeRegistry.playC2S().register(TodoActionPayload.ID, TodoActionPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(DockStatePayload.ID, DockStatePayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(ScreenOpenRequestPayload.ID, ScreenOpenRequestPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(MotdTasksSavePayload.ID, MotdTasksSavePayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(TodoActionPayload.ID, TodoActionPayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(ScreenOpenRequestPayload.ID, (payload, context) -> context.server().execute(() -> {
-            ServerPlayerEntity player = context.player();
+            ServerPlayer player = context.player();
             switch (payload.screen()) {
                 case "dock" -> sendDockState(player);
                 case "perimeters" -> { if (Carpet428Settings.commandPerimeters) PerimeterNetworking.sendSnapshot(player, true); }
@@ -34,15 +34,15 @@ public final class ScreenOpenNetworking {
                 case "materials", "projects" -> { if (Carpet428Settings.commandProjects) MaterialsNetworking.send(player); }
                 case "exploration" -> { if (Carpet428Settings.explorationManager) ExplorationMapNetworking.open(player); }
                 case "actions" -> { if (Carpet428Settings.commandActions) CommandPacksNetworking.sendSnapshot(player, true); }
-                case "rules" -> { if (player.hasPermissionLevel(2)) CarpetRulesNetworking.sendSnapshot(player, true); }
-                case "stats", "registry" -> { if (Carpet428Settings.commandStats && player.hasPermissionLevel(2)) StatsNetworking.sendSnapshot(player, true); }
+                case "rules" -> { if (player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) CarpetRulesNetworking.sendSnapshot(player, true); }
+                case "stats", "registry" -> { if (Carpet428Settings.commandStats && player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) StatsNetworking.sendSnapshot(player, true); }
                 // Inventarios solo necesita la lista del Registro (bots y offline): sin abrir pantalla ni suscribirse.
-                case "inventories" -> { if (Carpet428Settings.commandStats && player.hasPermissionLevel(2)) StatsNetworking.sendSnapshot(player, false); }
+                case "inventories" -> { if (Carpet428Settings.commandStats && player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) StatsNetworking.sendSnapshot(player, false); }
             }
         }));
         ServerPlayNetworking.registerGlobalReceiver(MotdTasksSavePayload.ID, (payload, context) -> context.server().execute(() -> {
-            ServerPlayerEntity player = context.player();
-            if (!player.hasPermissionLevel(2)) return;
+            ServerPlayer player = context.player();
+            if (!player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
             try {
                 List<String> next = GSON.fromJson(payload.json(), TASK_LIST_TYPE);
                 MotdTaskStore.replaceAll(next);
@@ -51,7 +51,7 @@ public final class ScreenOpenNetworking {
             }
         }));
         ServerPlayNetworking.registerGlobalReceiver(TodoActionPayload.ID, (payload, context) -> context.server().execute(() -> {
-            ServerPlayerEntity player = context.player();
+            ServerPlayer player = context.player();
             if (!Carpet428Settings.todoList) return;
             switch (payload.action()) {
                 case "add" -> {
@@ -59,36 +59,36 @@ public final class ScreenOpenNetworking {
                     if (!note.isEmpty()) {
                         if (note.length() > 140) note = note.substring(0, 140);
                         String capitalized = Character.toUpperCase(note.charAt(0)) + note.substring(1);
-                        TodoListStore.addNote(player.getUuid(), capitalized);
+                        TodoListStore.addNote(player.getUUID(), capitalized);
                     }
                     sendDockState(player);
                 }
                 case "delete" -> {
-                    TodoListStore.removeNote(player.getUuid(), payload.index());
+                    TodoListStore.removeNote(player.getUUID(), payload.index());
                     sendDockState(player);
                 }
             }
         }));
     }
 
-    public static void sendDockState(ServerPlayerEntity player) {
+    public static void sendDockState(ServerPlayer player) {
         sendDockState(player, false);
     }
 
-    public static void sendDockState(ServerPlayerEntity player, boolean showJoinBanner) {
+    public static void sendDockState(ServerPlayer player, boolean showJoinBanner) {
         if (!ServerPlayNetworking.canSend(player, DockStatePayload.ID)) return;
         DockState state = new DockState();
         state.activeTime = JoinMotd.activeTime();
         state.tasks = MotdTaskStore.all();
-        state.todos = Carpet428Settings.todoList ? TodoListStore.getNotes(player.getUuid()) : List.of();
-        state.isOp = player.hasPermissionLevel(2);
+        state.todos = Carpet428Settings.todoList ? TodoListStore.getNotes(player.getUUID()) : List.of();
+        state.isOp = player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
         state.joinMotd = Carpet428Settings.joinMotd;
         state.quickDock = Carpet428Settings.quickDock;
         state.todoList = Carpet428Settings.todoList;
         state.dimension = Carpet428Settings.commandDimension;
         state.cameraMode = Carpet428Settings.cameraMode;
         state.carefulBreak = Carpet428Settings.carefulBreak;
-        state.carefulBreakMode = Carpet428Settings.carefulBreak ? CarefulBreakStore.getMode(player.getUuid()) : "off";
+        state.carefulBreakMode = Carpet428Settings.carefulBreak ? CarefulBreakStore.getMode(player.getUUID()) : "off";
         state.showJoinBanner = showJoinBanner && Carpet428Settings.joinMotd;
         state.projects = Carpet428Settings.commandProjects;
         state.guide = Carpet428Settings.commandGuide;
@@ -123,7 +123,7 @@ public final class ScreenOpenNetworking {
     }
 
     public static void broadcastDockState(MinecraftServer server) {
-        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             sendDockState(player, false);
         }
     }

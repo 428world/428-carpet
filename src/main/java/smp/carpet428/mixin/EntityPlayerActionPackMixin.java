@@ -2,7 +2,7 @@ package smp.carpet428.mixin;
 
 import carpet.helpers.EntityPlayerActionPack;
 import carpet.patches.EntityPlayerMPFake;
-import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.level.ServerPlayer;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -13,7 +13,7 @@ import smp.carpet428.bot.FakePlayerReloadManager;
 
 @Mixin(value = EntityPlayerActionPack.class, remap = false)
 public abstract class EntityPlayerActionPackMixin {
-    @Shadow @Final private ServerPlayerEntity player;
+    @Shadow @Final private ServerPlayer player;
 
     @Inject(
         method = {"start", "setSneaking", "setSprinting", "setForward", "setStrafing", "stopMovement", "stopAll"},

@@ -6,13 +6,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.block.Block;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import org.jetbrains.annotations.Nullable;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiTextField;
@@ -101,11 +101,11 @@ public final class BlockPalettePickerScreen extends MenuSubScreen {
         for (String tag : COMMON_TAGS) all.add(new Entry(tag, PerimeterHudOverlay.shortName(tag), true, false));
         for (String idStr : EXTRA_NON_ITEM_BLOCKS) {
             Identifier id = Identifier.tryParse(idStr);
-            if (id != null) Registries.BLOCK.getOptionalValue(id).ifPresent(b -> all.add(new Entry(id.toString(), b.getName().getString(), false, true)));
+            if (id != null) BuiltInRegistries.BLOCK.getOptional(id).ifPresent(b -> all.add(new Entry(id.toString(), b.getName().getString(), false, true)));
         }
-        for (Block block : Registries.BLOCK) {
+        for (Block block : BuiltInRegistries.BLOCK) {
             if (block == Blocks.AIR || block == Blocks.CAVE_AIR || block == Blocks.VOID_AIR || block.asItem() == Items.AIR) continue;
-            Identifier id = Registries.BLOCK.getId(block);
+            Identifier id = BuiltInRegistries.BLOCK.getKey(block);
             all.add(new Entry(id.toString(), block.getName().getString(), false, false));
         }
     }
@@ -113,12 +113,12 @@ public final class BlockPalettePickerScreen extends MenuSubScreen {
     @Override
     protected void init() {
         layout();
-        String q = search != null ? search.getText() : "";
-        search = new UiTextField(textRenderer, 0, 0, 100, 18, "Buscar bloque o #tag (lava, logs…)");
+        String q = search != null ? search.getValue() : "";
+        search = new UiTextField(font, 0, 0, 100, 18, "Buscar bloque o #tag (lava, logs…)");
         search.setMaxLength(80);
-        search.setText(q);
-        search.setChangedListener(s -> scroll = 0);
-        addSelectableChild(search);
+        search.setValue(q);
+        search.setResponder(s -> scroll = 0);
+        addWidget(search);
         setFocused(search);
         search.setFocused(true);
     }
@@ -144,7 +144,7 @@ public final class BlockPalettePickerScreen extends MenuSubScreen {
     }
 
     private List<Entry> filtered() {
-        String q = search != null ? search.getText().strip().toLowerCase(Locale.ROOT) : "";
+        String q = search != null ? search.getValue().strip().toLowerCase(Locale.ROOT) : "";
         List<Entry> out = new ArrayList<>();
         for (Entry e : all) {
             if (!tab.test.test(e)) continue;
@@ -157,8 +157,8 @@ public final class BlockPalettePickerScreen extends MenuSubScreen {
     // ---------------------------------------------------------------- render
 
     @Override
-    public void render(DrawContext c, int mx, int my, float delta) {
-        super.render(c, mx, my, delta);
+    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
+        super.extractRenderState(c, mx, my, delta);
         hits.clear();
         hovered = null;
         hoveredId = null;
@@ -171,14 +171,14 @@ public final class BlockPalettePickerScreen extends MenuSubScreen {
 
         // Buscar + Listo
         String done = "Listo";
-        int doneW = textRenderer.getWidth(done) + 24;
+        int doneW = font.width(done) + 24;
         search.setBoxBounds(x, y, w - doneW - 6, 18);
         search.renderBox(c, x, y, w - doneW - 6, 18, mx, my, delta);
         int bx = x + w - doneW;
         boolean hd = over(bx, y, doneW, 18, mx, my);
         Theme428.drawCard(c, bx, y, doneW, 18, hd ? 0xFF28503A : GREEN_BG, GREEN);
-        c.drawText(textRenderer, done, bx + 12, y + 5, GREEN_TEXT, false);
-        hits.add(new Hit(bx, y, doneW, 18, this::close));
+        c.text(font, done, bx + 12, y + 5, GREEN_TEXT, false);
+        hits.add(new Hit(bx, y, doneW, 18, this::onClose));
         y += 24;
 
         // En la paleta
@@ -198,7 +198,7 @@ public final class BlockPalettePickerScreen extends MenuSubScreen {
         // Pestañas
         int tx = x;
         for (Tab t : Tab.values()) {
-            int tw = textRenderer.getWidth(t.label) + 14;
+            int tw = font.width(t.label) + 14;
             if (tx + tw > x + w) break;
             final Tab target = t;
             button(c, tx, y, tw, 16, t.label, tab == t, mx, my, () -> { tab = target; scroll = 0; });
@@ -212,18 +212,18 @@ public final class BlockPalettePickerScreen extends MenuSubScreen {
             String id = hovered != null ? hovered.id() : hoveredId;
             Entry e = hovered != null ? hovered : entry(id);
             boolean in = palette.contains(id);
-            List<Text> tip = new ArrayList<>();
-            tip.add(Text.literal(e != null ? e.label() : PerimeterHudOverlay.shortName(id)));
-            tip.add(Text.literal(id).withColor(Theme428.TEXT_MUTED));
-            tip.add(Text.literal(in ? "Clic: quitar de la paleta" : "Clic: añadir a la paleta").withColor(in ? AMBER : GREEN));
-            c.drawTooltip(textRenderer, tip, mx, my);
+            List<Component> tip = new ArrayList<>();
+            tip.add(Component.literal(e != null ? e.label() : PerimeterHudOverlay.shortName(id)));
+            tip.add(Component.literal(id).withColor(Theme428.TEXT_MUTED));
+            tip.add(Component.literal(in ? "Clic: quitar de la paleta" : "Clic: añadir a la paleta").withColor(in ? AMBER : GREEN));
+            c.setComponentTooltipForNextFrame(font, tip, mx, my);
         }
     }
 
     /** Fila de iconos pequeños (paleta o recientes); los que no caben se resumen en «+N». Devuelve la y final. */
-    private int drawStrip(DrawContext c, List<String> ids, int x, int y, int w, int mx, int my, @Nullable String empty) {
+    private int drawStrip(GuiGraphicsExtractor c, List<String> ids, int x, int y, int w, int mx, int my, @Nullable String empty) {
         if (ids.isEmpty()) {
-            c.drawText(textRenderer, empty != null ? empty : "", x + 2, y + 5, Theme428.TEXT_MUTED, false);
+            c.text(font, empty != null ? empty : "", x + 2, y + 5, Theme428.TEXT_MUTED, false);
             return y + SMALL;
         }
         int fit = Math.max(1, (w + 2) / (SMALL + 2));
@@ -236,26 +236,26 @@ public final class BlockPalettePickerScreen extends MenuSubScreen {
             if (h) hoveredId = id;
             Theme428.drawCard(c, cx, y, SMALL, SMALL, h ? Theme428.CARD_HOVER : in ? Theme428.CARD_SELECTED : Theme428.CARD_BG,
                 in ? GREEN : h ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-            c.drawItem(PerimeterHudOverlay.iconForEntry(id), cx + 1, y + 1);
-            if (id.startsWith("#")) c.drawText(textRenderer, "#", cx + 1, y + 1, AMBER, false);
+            c.item(PerimeterHudOverlay.iconForEntry(id), cx + 1, y + 1);
+            if (id.startsWith("#")) c.text(font, "#", cx + 1, y + 1, AMBER, false);
             hits.add(new Hit(cx, y, SMALL, SMALL, () -> toggle(id)));
         }
         if (count < ids.size()) {
             String more = "+" + (ids.size() - count);
             int cx = x + count * (SMALL + 2);
-            c.drawText(textRenderer, more, cx + 3, y + 5, Theme428.TEXT_MUTED, false);
+            c.text(font, more, cx + 3, y + 5, Theme428.TEXT_MUTED, false);
         }
         return y + SMALL;
     }
 
-    private void drawGrid(DrawContext c, List<Entry> list, int x, int top, int w, int bottom, int mx, int my) {
+    private void drawGrid(GuiGraphicsExtractor c, List<Entry> list, int x, int top, int w, int bottom, int mx, int my) {
         int view = bottom - top;
         int cols = Math.max(1, (w - 8 + GAP) / STRIDE);
         int rows = (list.size() + cols - 1) / cols;
         int contentH = rows * STRIDE;
         scroll = Math.max(0, Math.min(scroll, Math.max(0, contentH - view)));
         if (list.isEmpty()) {
-            c.drawCenteredTextWithShadow(textRenderer, "Nada coincide con la búsqueda.", x + w / 2, top + 20, Theme428.TEXT_MUTED);
+            c.centeredText(font, "Nada coincide con la búsqueda.", x + w / 2, top + 20, Theme428.TEXT_MUTED);
             return;
         }
         boolean inGrid = my >= top && my < bottom;
@@ -270,8 +270,8 @@ public final class BlockPalettePickerScreen extends MenuSubScreen {
             if (h) hovered = e;
             Theme428.drawCard(c, cx, cy, CELL, CELL, in ? Theme428.CARD_SELECTED : h ? Theme428.CARD_HOVER : Theme428.CARD_BG,
                 in ? GREEN : h ? Theme428.BORDER_BRIGHT : e.isTag() ? 0xFF4A3F2A : Theme428.BORDER_SUBTLE);
-            c.drawItem(PerimeterHudOverlay.iconForEntry(e.id()), cx + 3, cy + 3);
-            if (e.isTag()) c.drawText(textRenderer, "#", cx + 2, cy + 2, AMBER, false);
+            c.item(PerimeterHudOverlay.iconForEntry(e.id()), cx + 3, cy + 3);
+            if (e.isTag()) c.text(font, "#", cx + 2, cy + 2, AMBER, false);
             if (in) c.fill(cx + CELL - 5, cy + 2, cx + CELL - 2, cy + 5, GREEN);
             if (inGrid) hits.add(new Hit(cx, cy, CELL, CELL, () -> toggle(e.id())));
         }

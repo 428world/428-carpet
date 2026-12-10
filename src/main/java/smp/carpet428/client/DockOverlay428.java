@@ -6,16 +6,16 @@ import com.google.gson.Gson;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.text.OrderedText;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
 import smp.carpet428.Carpet428;
 import smp.carpet428.client.ui.Theme428;
@@ -71,13 +71,30 @@ public final class DockOverlay428 {
     private static final int OP_VIOLET = 0xFFB48CFF;
     private static final int OP_BORDER = 0xFF4B3A73;
 
-    private static final ItemStack CS_ICON = new ItemStack(Items.ENDER_EYE);
-    private static final ItemStack CB_ICON = new ItemStack(Items.DIAMOND_PICKAXE);
+    /** Se crean al primer uso: un ItemStack en un campo estático revienta si la clase carga antes que los registros. */
+    private static ItemStack csIcon, cbIcon;
     private static final DimButton[] DIMENSIONS = {
         new DimButton("Overworld", "minecraft:overworld", "overworld", Carpet428.id("textures/gui/dim_overworld.png"), Theme428.TEXT_PRIMARY),
         new DimButton("Nether", "minecraft:the_nether", "nether", Carpet428.id("textures/gui/dim_nether.png"), 0xFFD452FF),
         new DimButton("End", "minecraft:the_end", "end", Carpet428.id("textures/gui/dim_end.png"), 0xFFE3E59C)
     };
+
+    private static final Identifier PUSHPIN_TEX = Carpet428.id("textures/gui/pushpin.png");
+
+    /** Chincheta de 12×12 en línea blanca, teñida con {@code color} como un glifo (botón «fijar en el dock» de Waypoints). */
+    static void drawPin(GuiGraphicsExtractor c, int x, int y, int color) {
+        c.blit(RenderPipelines.GUI_TEXTURED, PUSHPIN_TEX, x, y, 0f, 0f, 12, 12, 12, 12, color);
+    }
+
+    private static ItemStack csIcon() {
+        if (csIcon == null) csIcon = new ItemStack(Items.ENDER_EYE);
+        return csIcon;
+    }
+
+    private static ItemStack cbIcon() {
+        if (cbIcon == null) cbIcon = new ItemStack(Items.DIAMOND_PICKAXE);
+        return cbIcon;
+    }
 
     private static DockState cachedState = new DockState();
 
@@ -114,11 +131,11 @@ public final class DockOverlay428 {
                 joinBannerStartedMs = now;
                 joinBannerUntilMs = now + JOIN_BANNER_DURATION_MS;
             }
-            if (!anySectionEnabled(MinecraftClient.getInstance()) && visible) {
+            if (!anySectionEnabled(Minecraft.getInstance()) && visible) {
                 visible = false;
                 openAnim = 0f;
-                MinecraftClient client = MinecraftClient.getInstance();
-                if (client.currentScreen == null) client.mouse.lockCursor();
+                Minecraft client = Minecraft.getInstance();
+                if (client.gui.screen() == null) client.mouseHandler.grabMouse();
             }
         } catch (Exception ignored) {
         }
@@ -133,33 +150,33 @@ public final class DockOverlay428 {
         joinBannerUntilMs = 0L;
     }
 
-    public static void onWorldChange(MinecraftClient client) {
+    public static void onWorldChange(Minecraft client) {
         clearState();
-        if (client != null && client.player != null && client.getNetworkHandler() != null
+        if (client != null && client.player != null && client.getConnection() != null
             && ClientPlayNetworking.canSend(ScreenOpenRequestPayload.ID)) {
             ClientPlayNetworking.send(new ScreenOpenRequestPayload("dock"));
         }
     }
 
-    private static boolean canShowCamera(MinecraftClient client) {
+    private static boolean canShowCamera(Minecraft client) {
         return client != null
             && client.player != null
             && cachedState.cameraMode != null
             && !"off".equals(cachedState.cameraMode);
     }
 
-    private static boolean canShowCarefulBreak(MinecraftClient client) {
+    private static boolean canShowCarefulBreak(Minecraft client) {
         return client != null && client.player != null && cachedState.carefulBreak;
     }
 
-    private static boolean canShowDimensions(MinecraftClient client) {
+    private static boolean canShowDimensions(Minecraft client) {
         return cachedState.dimension
             && client != null
             && client.player != null
             && (client.player.isCreative() || client.player.isSpectator());
     }
 
-    private static boolean anySectionEnabled(MinecraftClient client) {
+    private static boolean anySectionEnabled(Minecraft client) {
         return cachedState.joinMotd
             || cachedState.quickDock
             || cachedState.todoList
@@ -170,46 +187,46 @@ public final class DockOverlay428 {
 
     /** True ONLY while Tab is held and cursor is unlocked for interactive clicks. */
     public static boolean isVisible() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         return visible
             && anySectionEnabled(client)
-            && client.currentScreen == null
+            && client.gui.screen() == null
             && client.player != null;
     }
 
     private static boolean isJoinBannerVisible() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         return !visible
             && cachedState.joinMotd
             && System.currentTimeMillis() < joinBannerUntilMs
-            && client.currentScreen == null
+            && client.gui.screen() == null
             && client.player != null;
     }
 
     private static boolean isPinnedTodoVisible() {
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         return !visible
             && MaterialsHudOverlay.todoPinned
             && cachedState.todoList
             && cachedState.todos != null
             && !cachedState.todos.isEmpty()
-            && client.currentScreen == null
+            && client.gui.screen() == null
             && client.player != null;
     }
 
-    public static void tick(MinecraftClient client, boolean keyHeld) {
-        if (client.player == null || client.getNetworkHandler() == null) {
+    public static void tick(Minecraft client, boolean keyHeld) {
+        if (client.player == null || client.getConnection() == null) {
             visible = false;
             suppressUntilRelease = false;
             joinBannerUntilMs = 0L;
             return;
         }
-        if (client.currentScreen != null || !anySectionEnabled(client)) {
+        if (client.gui.screen() != null || !anySectionEnabled(client)) {
             pinned = false;
             if (visible) {
                 visible = false;
                 openAnim = 0f;
-                if (client.currentScreen == null) client.mouse.lockCursor();
+                if (client.gui.screen() == null) client.mouseHandler.grabMouse();
             }
             if (!keyHeld) suppressUntilRelease = false;
             return;
@@ -225,7 +242,7 @@ public final class DockOverlay428 {
             if (visible) {
                 visible = false;
                 openAnim = 0f;
-                client.mouse.lockCursor();
+                client.mouseHandler.grabMouse();
             }
             return;
         }
@@ -235,7 +252,7 @@ public final class DockOverlay428 {
             openAnim = 0f;
             joinBannerUntilMs = 0L;
             ClientPlayNetworking.send(new ScreenOpenRequestPayload("dock"));
-            client.mouse.unlockCursor();
+            client.mouseHandler.releaseMouse();
         }
     }
 
@@ -248,7 +265,7 @@ public final class DockOverlay428 {
         out.add(new Tile("Menú 428", "menu", new ItemStack(Items.NETHER_STAR), null, 0, null));
         addTile(out, s, s.guide, "commandGuide", "Guías", "guide", Items.BOOKSHELF, 0);
         addTile(out, s, s.exploration, "explorationManager", "Mapa", "exploration", Items.FILLED_MAP, 0);
-        addTile(out, s, s.waypoints, "commandWaypoints", "Waypoints", "waypoints", Items.RECOVERY_COMPASS, 0);
+        addTile(out, s, s.waypoints, "commandWaypoints", "Waypoints", "waypoints", Items.LODESTONE, 0);
         addTile(out, s, s.finder, "commandFinder", "Buscar", "finder", Items.SPYGLASS, 0);
         addTile(out, s, s.projects, "commandProjects", "Proyectos", "projects", Items.SHULKER_BOX, 1);
         addTile(out, s, s.perimeters, "commandPerimeters", "Perímetros", "perimeters", Items.TNT, 1);
@@ -281,7 +298,7 @@ public final class DockOverlay428 {
         else if (s.isOp) out.add(new Tile(label, id, new ItemStack(icon), rule, group, null));
     }
 
-    private static List<MicroItem> buildMicroToolbar(MinecraftClient client) {
+    private static List<MicroItem> buildMicroToolbar(Minecraft client) {
         boolean showCs = canShowCamera(client) && DockConfig428.shows("cs");
         boolean showCb = canShowCarefulBreak(client) && DockConfig428.shows("cb");
         boolean showDim = canShowDimensions(client) && DockConfig428.shows("dims");
@@ -289,7 +306,7 @@ public final class DockOverlay428 {
         int cursor = 0;
 
         if (showDim && client.player != null) {
-            String currentDim = client.player.getWorld().getRegistryKey().getValue().toString();
+            String currentDim = client.player.level().dimension().identifier().toString();
             for (int i = 0; i < DIMENSIONS.length; i++) {
                 DimButton dim = DIMENSIONS[i];
                 if (i > 0) cursor += DIM_TILE_GAP;
@@ -305,7 +322,7 @@ public final class DockOverlay428 {
                 cursor += MICRO_SEP_W;
             }
             boolean active = client.player != null && client.player.isSpectator();
-            items.add(new MicroItem(false, cursor, DIM_TILE_W, "cs", null, null, CS_ICON, 0xFF3FD8FF, active, "Cámara (/cs)"));
+            items.add(new MicroItem(false, cursor, DIM_TILE_W, "cs", null, null, csIcon(), 0xFF3FD8FF, active, "Cámara (/cs)"));
             cursor += DIM_TILE_W;
         }
 
@@ -334,7 +351,7 @@ public final class DockOverlay428 {
                 case "always" -> "siempre";
                 default -> "apagada";
             };
-            items.add(new MicroItem(false, cursor, DIM_TILE_W, "cb:" + nextMode, null, null, CB_ICON, accent, active,
+            items.add(new MicroItem(false, cursor, DIM_TILE_W, "cb:" + nextMode, null, null, cbIcon(), accent, active,
                 "Rotura cuidadosa: " + modeName));
             cursor += DIM_TILE_W;
         }
@@ -381,8 +398,8 @@ public final class DockOverlay428 {
         final List<Btn> btns = new ArrayList<>();
     }
 
-    private static Frame build(MinecraftClient client, boolean interactive, int slide) {
-        TextRenderer tr = client.textRenderer;
+    private static Frame build(Minecraft client, boolean interactive, int slide) {
+        Font tr = client.font;
         int width = GuiScale428.hudWidth(client);
         int height = GuiScale428.hudHeight(client);
         DockState s = cachedState;
@@ -450,10 +467,10 @@ public final class DockOverlay428 {
             int shown = Math.min(3, tasks.size());
             for (int i = 0; i < shown; i++) {
                 String prefix = (i + 1) + ".";
-                int prefixW = tr.getWidth(prefix) + 4;
-                List<OrderedText> lines = tr.wrapLines(MotdMarkup.parse(tasks.get(i)), innerW - prefixW);
+                int prefixW = tr.width(prefix) + 4;
+                List<FormattedCharSequence> lines = tr.split(MotdMarkup.parse(tasks.get(i)), innerW - prefixW);
                 if (lines.size() > 2) lines = lines.subList(0, 2);
-                if (lines.isEmpty()) lines = List.of(OrderedText.EMPTY);
+                if (lines.isEmpty()) lines = List.of(FormattedCharSequence.EMPTY);
                 taskRows.add(new TaskRow(prefix, prefixW, lines, tasksBodyH));
                 tasksBodyH += lines.size() * LINE_H + 3;
             }
@@ -464,8 +481,8 @@ public final class DockOverlay428 {
         if (f.showNotes) {
             List<String> todos = todos();
             for (int i = 0; i < todos.size(); i++) {
-                List<OrderedText> lines = tr.wrapLines(Text.literal(todos.get(i)), innerW - 8 - SMALL_BTN);
-                if (lines.isEmpty()) lines = List.of(OrderedText.EMPTY);
+                List<FormattedCharSequence> lines = tr.split(Component.literal(todos.get(i)), innerW - 8 - SMALL_BTN);
+                if (lines.isEmpty()) lines = List.of(FormattedCharSequence.EMPTY);
                 int rowH = Math.max(SMALL_BTN, lines.size() * LINE_H) + 3;
                 noteRows.add(new NoteRow(i, lines, notesContentH, rowH));
                 notesContentH += rowH;
@@ -477,7 +494,10 @@ public final class DockOverlay428 {
             + (f.showTasks ? TITLE_H + tasksBodyH : 0)
             + (f.showTasks && f.showNotes ? SEP : 0)
             + (f.showNotes ? TITLE_H + notesContentH : 0);
-        int sideH = f.side ? Math.max(f.mainH, Math.min(sideContentH, Math.max(f.mainH, SIDE_MAX_H))) : 0;
+        // Igual de alta que la principal; solo crece si hay más texto. En el aviso al entrar no cuenta el
+        // hueco que deja la última tarea por debajo (3 de separación y 1 de interlineado), que cae en el relleno.
+        int sideNeed = interactive ? sideContentH : sideContentH - 4;
+        int sideH = f.side ? Math.max(f.mainH, Math.min(sideNeed, Math.max(f.mainH, SIDE_MAX_H))) : 0;
         sideH = Math.min(sideH, maxCardH);
 
         // Waypoints fijados: lista si caben sin desplazar; si no, rejilla de iconos.
@@ -490,7 +510,8 @@ public final class DockOverlay428 {
         // Posiciones, alineadas por abajo. Con waypoints, la tarjeta principal se centra sobre la hotbar,
         // las notas a su izquierda y los waypoints a su derecha; si no cabe así, el grupo entero se centra,
         // y si tampoco cabe en una fila, las notas suben encima.
-        int bottom = height - 48 + slide;
+        // Por encima de la hotbar, la vida y la armadura de Minecraft, que van a su propia escala de interfaz.
+        int bottom = height - hudReserve(client) + slide;
         int mainW = f.main ? f.mainW : 0;
         int rowW = mainW + (f.wp ? WP_W : 0) + (f.main && f.wp ? CARD_GAP : 0);
         int total = (f.side ? SIDE_W : 0) + rowW + (f.side && rowW > 0 ? CARD_GAP : 0);
@@ -615,6 +636,12 @@ public final class DockOverlay428 {
         return f;
     }
 
+    /** Alto que ocupan la hotbar, la vida y la armadura de Minecraft, en unidades de la escala del mod. */
+    static int hudReserve(Minecraft client) {
+        int vanilla = client.getWindow().getGuiScale(), mod = GuiScale428.hudScale(client);
+        return Math.max(48, (int) Math.ceil(52.0 * vanilla / mod));
+    }
+
     private static int wpGridCols() {
         return Math.max(1, (WP_W - 2 * PAD + 4) / WP_CELL);
     }
@@ -634,7 +661,7 @@ public final class DockOverlay428 {
 
     // ------------------------------------------------------------------ dibujo
 
-    public static void render(DrawContext c, float tickDelta) {
+    public static void render(GuiGraphicsExtractor c, float tickDelta) {
         boolean interactive = isVisible();
         boolean joinBanner = !interactive && isJoinBannerVisible();
         if (!interactive && !joinBanner) {
@@ -642,8 +669,8 @@ public final class DockOverlay428 {
             return;
         }
 
-        MinecraftClient client = MinecraftClient.getInstance();
-        TextRenderer tr = client.textRenderer;
+        Minecraft client = Minecraft.getInstance();
+        Font tr = client.font;
         int width = GuiScale428.hudWidth(client);
         int height = GuiScale428.hudHeight(client);
 
@@ -681,32 +708,32 @@ public final class DockOverlay428 {
             if (barW > 0) c.fill(bx + 1, by - 2, bx + 1 + barW, by - 1, AMBER);
         }
 
-        List<Text> tip = hovered != null ? tooltipFor(client, f, hovered) : null;
+        List<Component> tip = hovered != null ? tooltipFor(client, f, hovered) : null;
         if (tip != null) renderHudTooltip(c, tr, tip, mx, my, width, height);
     }
 
-    private static void drawPanel(DrawContext c, int x, int y, int w, int h) {
+    private static void drawPanel(GuiGraphicsExtractor c, int x, int y, int w, int h) {
         c.fill(x - 2, y + 2, x + w + 2, y + h + 3, 0x45000000);
         c.fill(x, y, x + w, y + h, 0xE60D0D10);
-        c.drawBorder(x, y, w, h, Theme428.BORDER_BRIGHT);
+        c.outline(x, y, w, h, Theme428.BORDER_BRIGHT);
         c.fill(x + 1, y + 1, x + w - 1, y + 2, Theme428.TOP_HIGHLIGHT);
     }
 
-    private static void renderMain(DrawContext c, TextRenderer tr, Frame f, boolean interactive, @Nullable Btn hovered) {
+    private static void renderMain(GuiGraphicsExtractor c, Font tr, Frame f, boolean interactive, @Nullable Btn hovered) {
         drawPanel(c, f.mainX, f.mainY, f.mainW, f.mainH);
         int x = f.mainX + PAD;
 
         if (f.header) {
             int hy = f.mainY + PAD;
-            c.drawTexture(RenderPipelines.GUI_TEXTURED, LOGO_TEX, x, hy, 0f, 0f, HEADER_H, HEADER_H, HEADER_H, HEADER_H);
-            c.drawTextWithShadow(tr, "428", x + HEADER_H + 7, hy + 1, Theme428.TEXT_PRIMARY);
+            c.blit(RenderPipelines.GUI_TEXTURED, LOGO_TEX, x, hy, 0f, 0f, HEADER_H, HEADER_H, HEADER_H, HEADER_H);
+            c.text(tr, "428", x + HEADER_H + 7, hy + 1, Theme428.TEXT_PRIMARY);
             String sub = (cachedState.activeTime != null && !cachedState.activeTime.isEmpty())
                 ? cachedState.activeTime
                 : ("Mantén [" + ScreenKeybinds.quickDockKeyName() + "]");
             int subX = x + HEADER_H + 7;
             int subMax = f.mainX + f.mainW - PAD - subX;
-            if (tr.getWidth(sub) > subMax) sub = tr.trimToWidth(sub, subMax - tr.getWidth("…")) + "…";
-            c.drawText(tr, sub, subX, hy + 14, Theme428.TEXT_SECONDARY, false);
+            if (tr.width(sub) > subMax) sub = tr.plainSubstrByWidth(sub, subMax - tr.width("…")) + "…";
+            c.text(tr, sub, subX, hy + 14, Theme428.TEXT_SECONDARY, false);
         }
         for (int sy : f.mainSeps) c.fill(x, sy, f.mainX + f.mainW - PAD, sy + 1, Theme428.BORDER_SUBTLE);
 
@@ -725,7 +752,7 @@ public final class DockOverlay428 {
                     Theme428.drawCard(c, b.x, b.y, b.w, b.h, over ? 0xE6282834 : 0xCC121216, over ? Theme428.TEXT_PRIMARY : Theme428.BORDER_SUBTLE);
                     if (over) c.fill(b.x + 1, b.y + 1, b.x + b.w - 1, b.y + 2, Theme428.TEXT_PRIMARY);
                     String srv = SERVERS[b.index];
-                    c.drawTextWithShadow(tr, srv, b.x + (b.w - tr.getWidth(srv)) / 2, b.y + 4, over ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
+                    c.text(tr, srv, b.x + (b.w - tr.width(srv)) / 2, b.y + 4, over ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
                 }
                 case TILE -> renderTile(c, tr, f.tiles.get(b.index), b, over);
                 case MICRO -> renderMicro(c, f.micro.get(b.index), b, over);
@@ -734,13 +761,13 @@ public final class DockOverlay428 {
         }
     }
 
-    private static void renderWaypoints(DrawContext c, TextRenderer tr, Frame f, @Nullable Btn hovered) {
+    private static void renderWaypoints(GuiGraphicsExtractor c, Font tr, Frame f, @Nullable Btn hovered) {
         drawPanel(c, f.wpX, f.wpY, WP_W, f.wpH);
         int x = f.wpX + PAD;
-        c.drawText(tr, f.wpGrid ? "WAYPOINTS (" + f.pins.size() + ")" : "WAYPOINTS", x, f.wpY + PAD, Theme428.TEXT_MUTED, false);
-        MinecraftClient client = MinecraftClient.getInstance();
+        c.text(tr, f.wpGrid ? "WAYPOINTS (" + f.pins.size() + ")" : "WAYPOINTS", x, f.wpY + PAD, Theme428.TEXT_MUTED, false);
+        Minecraft client = Minecraft.getInstance();
         boolean canTp = client.player != null && (client.player.isCreative() || client.player.isSpectator());
-        String here = client.player != null ? client.player.getWorld().getRegistryKey().getValue().toString() : "";
+        String here = client.player != null ? client.player.level().dimension().identifier().toString() : "";
         int hoveredIndex = hovered != null && hovered.kind == Kind.PIN ? hovered.index : -1;
         int scroll = (int) Math.round(wpScroll);
 
@@ -755,7 +782,7 @@ public final class DockOverlay428 {
                 // Rejilla: solo el icono; nombre, coordenadas y distancia en el tooltip.
                 Theme428.drawCard(c, r[0], ry, r[2], r[3], over ? Theme428.CARD_SELECTED : Theme428.CARD_BG,
                     over ? (canTp ? Theme428.TEXT_PRIMARY : Theme428.BORDER_BRIGHT) : Theme428.BORDER_SUBTLE);
-                c.drawItem(WaypointDock.icon(wp), r[0] + (r[2] - 16) / 2, ry + (r[3] - 16) / 2);
+                c.item(WaypointDock.icon(wp), r[0] + (r[2] - 16) / 2, ry + (r[3] - 16) / 2);
                 if (!here.equals(wp.dimension)) c.fill(r[0] + r[2] - 4, ry + 2, r[0] + r[2] - 2, ry + 4, Theme428.TEXT_MUTED);
                 continue;
             }
@@ -763,21 +790,26 @@ public final class DockOverlay428 {
                 c.fill(f.wpX + 4, ry, f.wpX + WP_W - 4, ry + WP_ROW_H - 2, canTp ? Theme428.CARD_SELECTED : Theme428.CARD_HOVER);
                 if (canTp) c.fill(f.wpX + 4, ry, f.wpX + 5, ry + WP_ROW_H - 2, Theme428.TEXT_PRIMARY);
             }
-            c.drawItem(WaypointDock.icon(wp), x - 2, ry);
+            c.item(WaypointDock.icon(wp), x - 2, ry);
             String dist = null;
+            int arrow = -1;
             if (client.player != null && here.equals(wp.dimension)) {
                 double dx = wp.x + 0.5 - client.player.getX();
                 double dz = wp.z + 0.5 - client.player.getZ();
                 int d = (int) Math.round(Math.sqrt(dx * dx + dz * dz));
                 dist = d >= 1000 ? (Math.round(d / 100.0) / 10.0) + "k" : String.valueOf(d);
+                if (d >= 2) arrow = WaypointArrow.index(client.player, wp);
             }
             int right = f.wpX + WP_W - PAD - (f.wpContentH > f.wpListBottom - f.wpListTop ? 3 : 0);
             int nameX = x + 17;
-            int nameMax = right - nameX - (dist != null ? tr.getWidth(dist) + 4 : 0);
+            int arrowW = arrow >= 0 ? WaypointArrow.SIZE + 3 : 0;
+            int nameMax = right - nameX - (dist != null ? tr.width(dist) + 4 + arrowW : 0);
             String name = wp.name;
-            if (tr.getWidth(name) > nameMax) name = tr.trimToWidth(name, Math.max(0, nameMax - tr.getWidth("…"))) + "…";
-            c.drawText(tr, name, nameX, ry + 4, over ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
-            if (dist != null) c.drawText(tr, dist, right - tr.getWidth(dist), ry + 4, Theme428.TEXT_MUTED, false);
+            if (tr.width(name) > nameMax) name = tr.plainSubstrByWidth(name, Math.max(0, nameMax - tr.width("…"))) + "…";
+            c.text(tr, name, nameX, ry + 4, over ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            if (dist != null) c.text(tr, dist, right - tr.width(dist), ry + 4, Theme428.TEXT_MUTED, false);
+            if (arrow >= 0) WaypointArrow.draw(c, arrow, right - tr.width(dist) - arrowW, ry + 4,
+                over ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
         }
         c.disableScissor();
 
@@ -792,19 +824,19 @@ public final class DockOverlay428 {
         }
     }
 
-    private static void renderTile(DrawContext c, TextRenderer tr, Tile t, Btn b, boolean over) {
+    private static void renderTile(GuiGraphicsExtractor c, Font tr, Tile t, Btn b, boolean over) {
         boolean op = t.group == 2;
         int border = over ? (op ? OP_VIOLET : Theme428.TEXT_PRIMARY) : (op ? OP_BORDER : Theme428.BORDER_SUBTLE);
         Theme428.drawCard(c, b.x, b.y, b.w, b.h, over ? Theme428.CARD_SELECTED : Theme428.CARD_BG, border);
         if (over) c.fill(b.x + 1, b.y + 1, b.x + b.w - 1, b.y + 2, op ? OP_VIOLET : Theme428.TEXT_PRIMARY);
-        if (t.key != null) c.drawText(tr, t.key, b.x + 4, b.y + 4, op ? OP_VIOLET : Theme428.TEXT_MUTED, false);
+        if (t.key != null) c.text(tr, t.key, b.x + 4, b.y + 4, op ? OP_VIOLET : Theme428.TEXT_MUTED, false);
         if (t.rule != null) c.fill(b.x + b.w - 6, b.y + 4, b.x + b.w - 3, b.y + 7, AMBER);
-        c.drawItem(t.icon, b.x + (b.w - 16) / 2, b.y + 4);
-        c.drawTextWithShadow(tr, t.label, b.x + (b.w - tr.getWidth(t.label)) / 2, b.y + 23,
+        c.item(t.icon, b.x + (b.w - 16) / 2, b.y + 4);
+        c.text(tr, t.label, b.x + (b.w - tr.width(t.label)) / 2, b.y + 23,
             over ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
     }
 
-    private static void renderMicro(DrawContext c, MicroItem item, Btn b, boolean over) {
+    private static void renderMicro(GuiGraphicsExtractor c, MicroItem item, Btn b, boolean over) {
         c.fill(b.x - 1, b.y + 1, b.x + b.w + 1, b.y + b.h + 2, 0x40000000);
         int bg = item.active ? 0xE61F2029 : (over ? 0xE6282834 : 0xCC121216);
         int border = item.active ? item.accent : (over ? Theme428.TEXT_PRIMARY : Theme428.BORDER_SUBTLE);
@@ -812,42 +844,42 @@ public final class DockOverlay428 {
         if (item.active) c.fill(b.x + 1, b.y + 1, b.x + b.w - 1, b.y + 2, item.accent);
         else if (over) c.fill(b.x + 1, b.y + 1, b.x + b.w - 1, b.y + 2, Theme428.TEXT_PRIMARY);
         if (item.texture != null) {
-            c.drawTexture(RenderPipelines.GUI_TEXTURED, item.texture, b.x + 2, b.y + 2, 0f, 0f, 12, 12, 12, 12);
+            c.blit(RenderPipelines.GUI_TEXTURED, item.texture, b.x + 2, b.y + 2, 0f, 0f, 12, 12, 12, 12);
         } else if (!item.icon.isEmpty()) {
             drawSmallItem(c, item.icon, b.x + 2, b.y + 2);
         }
     }
 
-    private static void drawSmallItem(DrawContext c, ItemStack stack, int x, int y) {
-        c.getMatrices().pushMatrix();
-        c.getMatrices().translate(x, y);
-        c.getMatrices().scale(0.75f, 0.75f);
-        c.drawItem(stack, 0, 0);
-        c.getMatrices().popMatrix();
+    private static void drawSmallItem(GuiGraphicsExtractor c, ItemStack stack, int x, int y) {
+        c.pose().pushMatrix();
+        c.pose().translate(x, y);
+        c.pose().scale(0.75f, 0.75f);
+        c.item(stack, 0, 0);
+        c.pose().popMatrix();
     }
 
-    private static void renderSmallButton(DrawContext c, TextRenderer tr, Btn b, String glyph, boolean over, boolean on) {
+    private static void renderSmallButton(GuiGraphicsExtractor c, Font tr, Btn b, String glyph, boolean over, boolean on) {
         int bg = on ? 0xFF2A2416 : (over ? 0xFF2C2C36 : 0xFF17171D);
         int border = on ? AMBER : (over ? Theme428.TEXT_PRIMARY : Theme428.BORDER_SUBTLE);
         Theme428.drawCard(c, b.x, b.y, b.w, b.h, bg, border);
         int color = on ? AMBER : (over ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
-        c.drawText(tr, glyph, b.x + (b.w - tr.getWidth(glyph) + 1) / 2, b.y + 2, color, false);
+        c.text(tr, glyph, b.x + (b.w - tr.width(glyph) + 1) / 2, b.y + 2, color, false);
     }
 
-    private static void renderSide(DrawContext c, TextRenderer tr, Frame f, boolean interactive, @Nullable Btn hovered) {
+    private static void renderSide(GuiGraphicsExtractor c, Font tr, Frame f, boolean interactive, @Nullable Btn hovered) {
         drawPanel(c, f.sideX, f.sideY, SIDE_W, f.sideH);
         int x = f.sideX + PAD;
         int right = f.sideX + SIDE_W - PAD;
 
         if (f.showTasks) {
-            c.drawText(tr, "TAREAS", x, f.tasksTitleY, Theme428.TEXT_MUTED, false);
+            c.text(tr, "TAREAS", x, f.tasksTitleY, Theme428.TEXT_MUTED, false);
             if (f.taskRows.isEmpty()) {
-                c.drawText(tr, "Sin tareas.", x, f.tasksTitleY + TITLE_H, Theme428.TEXT_MUTED, false);
+                c.text(tr, "Sin tareas.", x, f.tasksTitleY + TITLE_H, Theme428.TEXT_MUTED, false);
             }
             for (TaskRow r : f.taskRows) {
-                c.drawText(tr, r.prefix, x, r.y, AMBER, false);
+                c.text(tr, r.prefix, x, r.y, AMBER, false);
                 for (int li = 0; li < r.lines.size(); li++) {
-                    c.drawTextWithShadow(tr, r.lines.get(li), x + r.prefixW, r.y + li * LINE_H, Theme428.TEXT_PRIMARY);
+                    c.text(tr, r.lines.get(li), x + r.prefixW, r.y + li * LINE_H, Theme428.TEXT_PRIMARY);
                 }
             }
         }
@@ -856,16 +888,16 @@ public final class DockOverlay428 {
         if (f.showNotes) {
             List<String> todos = todos();
             String title = todos.isEmpty() ? "MIS NOTAS" : "MIS NOTAS (" + todos.size() + ")";
-            c.drawText(tr, title, x, f.notesTitleY, Theme428.TEXT_MUTED, false);
+            c.text(tr, title, x, f.notesTitleY, Theme428.TEXT_MUTED, false);
             if (f.noteRows.isEmpty()) {
-                c.drawText(tr, "Sin notas. Pulsa +.", x, f.listTop, Theme428.TEXT_MUTED, false);
+                c.text(tr, "Sin notas. Pulsa +.", x, f.listTop, Theme428.TEXT_MUTED, false);
             } else {
                 c.enableScissor(f.sideX + 2, f.listTop, f.sideX + SIDE_W - 2, f.listBottom);
                 for (NoteRow r : f.noteRows) {
                     if (r.y + r.h < f.listTop || r.y > f.listBottom) continue;
-                    c.drawText(tr, "•", x, r.y + 2, Theme428.TEXT_MUTED, false);
+                    c.text(tr, "•", x, r.y + 2, Theme428.TEXT_MUTED, false);
                     for (int li = 0; li < r.lines.size(); li++) {
-                        c.drawText(tr, r.lines.get(li), x + 8, r.y + 2 + li * LINE_H, Theme428.TEXT_PRIMARY, false);
+                        c.text(tr, r.lines.get(li), x + 8, r.y + 2 + li * LINE_H, Theme428.TEXT_PRIMARY, false);
                     }
                 }
                 c.disableScissor();
@@ -889,54 +921,54 @@ public final class DockOverlay428 {
                 case NOTE_PIN -> renderSmallButton(c, tr, b, "•", over, MaterialsHudOverlay.todoPinned);
                 case NOTE_DEL -> {
                     if (over) c.fill(b.x, b.y, b.x + b.w, b.y + b.h, 0x45E55353);
-                    c.drawText(tr, "×", b.x + 3, b.y + 2, over ? RED : Theme428.TEXT_MUTED, false);
+                    c.text(tr, "×", b.x + 3, b.y + 2, over ? RED : Theme428.TEXT_MUTED, false);
                 }
                 default -> {}
             }
         }
     }
 
-    private static @Nullable List<Text> tooltipFor(MinecraftClient client, Frame f, Btn b) {
-        List<Text> lines = new ArrayList<>();
+    private static @Nullable List<Component> tooltipFor(Minecraft client, Frame f, Btn b) {
+        List<Component> lines = new ArrayList<>();
         switch (b.kind) {
             case PIN -> {
                 WaypointInfo wp = f.pins.get(b.index);
-                lines.add(Text.literal(wp.name));
-                lines.add(Text.literal("§7" + WaypointsScreen.dimName(wp.dimension) + " · " + wp.x + ", " + wp.y + ", " + wp.z));
-                if (client.player != null && client.player.getWorld().getRegistryKey().getValue().toString().equals(wp.dimension)) {
+                lines.add(Component.literal(wp.name));
+                lines.add(Component.literal("§7" + WaypointsScreen.dimName(wp.dimension) + " · " + wp.x + ", " + wp.y + ", " + wp.z));
+                if (client.player != null && client.player.level().dimension().identifier().toString().equals(wp.dimension)) {
                     double dx = wp.x + 0.5 - client.player.getX();
                     double dz = wp.z + 0.5 - client.player.getZ();
-                    lines.add(Text.literal("§7a " + (int) Math.round(Math.sqrt(dx * dx + dz * dz)) + " bloques"));
+                    lines.add(Component.literal("§7a " + (int) Math.round(Math.sqrt(dx * dx + dz * dz)) + " bloques"));
                 }
-                if (client.player != null && (client.player.isCreative() || client.player.isSpectator())) lines.add(Text.literal("§bClic: ir"));
+                if (client.player != null && (client.player.isCreative() || client.player.isSpectator())) lines.add(Component.literal("§bClic: ir"));
             }
             case TILE -> {
                 Tile t = f.tiles.get(b.index);
                 if (t.rule == null) return null;
-                lines.add(Text.literal(t.label));
-                lines.add(Text.literal("§7La regla " + t.rule + " está apagada"));
-                lines.add(Text.literal("§eClic: activarla y abrir"));
+                lines.add(Component.literal(t.label));
+                lines.add(Component.literal("§7La regla " + t.rule + " está apagada"));
+                lines.add(Component.literal("§eClic: activarla y abrir"));
             }
             case MICRO -> {
                 MicroItem m = f.micro.get(b.index);
                 if (m.tooltip == null) return null;
-                lines.add(Text.literal(m.tooltip));
-                if (m.action != null && m.action.startsWith("dim:") && m.active) lines.add(Text.literal("§7Estás aquí"));
+                lines.add(Component.literal(m.tooltip));
+                if (m.action != null && m.action.startsWith("dim:") && m.active) lines.add(Component.literal("§7Estás aquí"));
             }
-            case SERVER -> lines.add(Text.literal("Ir al servidor " + SERVERS[b.index]));
-            case EDIT_TASKS -> lines.add(Text.literal("Editar tareas"));
-            case NOTE_ADD -> lines.add(Text.literal("Nueva nota"));
-            case NOTE_PIN -> lines.add(Text.literal(MaterialsHudOverlay.todoPinned ? "Quitar notas de la pantalla" : "Dejar notas en pantalla"));
-            case NOTE_DEL -> lines.add(Text.literal("Borrar nota"));
+            case SERVER -> lines.add(Component.literal("Ir al servidor " + SERVERS[b.index]));
+            case EDIT_TASKS -> lines.add(Component.literal("Editar tareas"));
+            case NOTE_ADD -> lines.add(Component.literal("Nueva nota"));
+            case NOTE_PIN -> lines.add(Component.literal(MaterialsHudOverlay.todoPinned ? "Quitar notas de la pantalla" : "Dejar notas en pantalla"));
+            case NOTE_DEL -> lines.add(Component.literal("Borrar nota"));
             default -> { return null; }
         }
         return lines;
     }
 
     /** El tooltip de vanilla se difiere y en el HUD no llega a dibujarse: lo pintamos a mano. */
-    private static void renderHudTooltip(DrawContext c, TextRenderer tr, List<Text> lines, int mx, int my, int width, int height) {
+    private static void renderHudTooltip(GuiGraphicsExtractor c, Font tr, List<Component> lines, int mx, int my, int width, int height) {
         int w = 0;
-        for (Text t : lines) w = Math.max(w, tr.getWidth(t));
+        for (Component t : lines) w = Math.max(w, tr.width(t));
         w += 12;
         int h = lines.size() * 11 + 8;
         int x = mx + 10;
@@ -948,23 +980,23 @@ public final class DockOverlay428 {
         c.fill(x - 1, y + 1, x + w + 1, y + h + 2, 0x50000000);
         Theme428.drawCard(c, x, y, w, h, 0xF0101014, Theme428.BORDER_BRIGHT);
         for (int i = 0; i < lines.size(); i++) {
-            c.drawText(tr, lines.get(i), x + 6, y + 5 + i * 11, i == 0 ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            c.text(tr, lines.get(i), x + 6, y + 5 + i * 11, i == 0 ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
         }
     }
 
     // ------------------------------------------------------------------ notas fijadas en pantalla
 
-    private static TodoLayout measureTodos(TextRenderer tr, List<String> rawTodos, int w, int maxHeight) {
+    private static TodoLayout measureTodos(Font tr, List<String> rawTodos, int w, int maxHeight) {
         List<String> todos = rawTodos != null ? rawTodos : List.of();
         if (todos.isEmpty()) return new TodoLayout(List.of(), 0, 24 + 18);
         List<WrappedTodo> rows = new ArrayList<>();
         int yCursor = 0;
         for (int i = 0; i < todos.size(); i++) {
             String prefix = (i + 1) + ".";
-            int prefixW = tr.getWidth(prefix) + 4;
+            int prefixW = tr.width(prefix) + 4;
             int maxTextW = Math.max(60, w - 18 - prefixW);
-            List<OrderedText> lines = tr.wrapLines(Text.literal(todos.get(i)), maxTextW);
-            if (lines.isEmpty()) lines = List.of(OrderedText.EMPTY);
+            List<FormattedCharSequence> lines = tr.split(Component.literal(todos.get(i)), maxTextW);
+            if (lines.isEmpty()) lines = List.of(FormattedCharSequence.EMPTY);
             int rowH = Math.max(12, lines.size() * TODO_LINE_H) + TODO_ITEM_GAP;
             rows.add(new WrappedTodo(prefix, prefixW, lines, yCursor, rowH));
             yCursor += rowH;
@@ -972,9 +1004,9 @@ public final class DockOverlay428 {
         return new TodoLayout(rows, yCursor, Math.min(maxHeight, 26 + yCursor + 2));
     }
 
-    private static void renderPinnedTodo(DrawContext c) {
-        MinecraftClient client = MinecraftClient.getInstance();
-        TextRenderer tr = client.textRenderer;
+    private static void renderPinnedTodo(GuiGraphicsExtractor c) {
+        Minecraft client = Minecraft.getInstance();
+        Font tr = client.font;
         int screenW = GuiScale428.hudWidth(client);
         int screenH = GuiScale428.hudHeight(client);
         int w = Math.min(230, Math.max(180, screenW / 3));
@@ -984,10 +1016,10 @@ public final class DockOverlay428 {
         int h = layout.height;
         c.fill(x - 2, y + 2, x + w + 2, y + h + 3, 0x45000000);
         c.fill(x, y, x + w, y + h, 0xB80D0D10);
-        c.drawBorder(x, y, w, h, Theme428.BORDER_SUBTLE);
+        c.outline(x, y, w, h, Theme428.BORDER_SUBTLE);
         c.fill(x + 1, y + 1, x + w - 1, y + 2, AMBER);
         List<String> todos = todos();
-        c.drawTextWithShadow(tr, "Notas (" + todos.size() + ")", x + 8, y + 7, Theme428.TEXT_PRIMARY);
+        c.text(tr, "Notas (" + todos.size() + ")", x + 8, y + 7, Theme428.TEXT_PRIMARY);
         int sepY = y + 21;
         c.fill(x + 8, sepY, x + w - 8, sepY + 1, Theme428.BORDER_SUBTLE);
         int listTop = sepY + 4;
@@ -996,9 +1028,9 @@ public final class DockOverlay428 {
         for (WrappedTodo row : layout.rows) {
             int ry = listTop + row.yOffset;
             if (ry > listBottom) break;
-            c.drawText(tr, row.prefix, x + 8, ry + 1, Theme428.TEXT_MUTED, false);
+            c.text(tr, row.prefix, x + 8, ry + 1, Theme428.TEXT_MUTED, false);
             for (int li = 0; li < row.lines.size(); li++) {
-                c.drawText(tr, row.lines.get(li), x + 8 + row.prefixW, ry + 1 + li * TODO_LINE_H, Theme428.TEXT_PRIMARY, false);
+                c.text(tr, row.lines.get(li), x + 8 + row.prefixW, ry + 1 + li * TODO_LINE_H, Theme428.TEXT_PRIMARY, false);
             }
         }
         c.disableScissor();
@@ -1013,31 +1045,31 @@ public final class DockOverlay428 {
     public static void handleClick(double mx, double my) {
         if (inGrace()) return;
         if (!isVisible()) return;
-        MinecraftClient client = MinecraftClient.getInstance();
-        if (client.player == null || client.player.networkHandler == null) return;
+        Minecraft client = Minecraft.getInstance();
+        if (client.player == null || client.player.connection == null) return;
         Frame f = build(client, true, 0);
         for (Btn b : f.btns) {
             if (!b.contains((int) Math.floor(mx), (int) Math.floor(my))) continue;
             switch (b.kind) {
                 case SERVER -> {
-                    client.player.networkHandler.sendChatCommand("server " + SERVERS[b.index]);
+                    client.player.connection.sendCommand("server " + SERVERS[b.index]);
                     closeAfterAction(client, true);
                 }
                 case TILE -> openTile(client, f.tiles.get(b.index));
                 case MICRO -> clickMicro(client, f.micro.get(b.index));
                 case PIN -> {
                     if (client.player.isCreative() || client.player.isSpectator()) {
-                        client.player.networkHandler.sendChatCommand("waypoints tp " + f.pins.get(b.index).name);
+                        client.player.connection.sendCommand("waypoints tp " + f.pins.get(b.index).name);
                         closeAfterAction(client, true);
                     }
                 }
                 case EDIT_TASKS -> {
                     closeAfterAction(client, false);
-                    client.setScreen(new MotdTasksScreen(null, cachedTasks(), cachedState.isOp));
+                    client.gui.setScreen(new MotdTasksScreen(null, cachedTasks(), cachedState.isOp));
                 }
                 case NOTE_ADD -> {
                     closeAfterAction(client, false);
-                    client.setScreen(new TodoQuickInputScreen());
+                    client.gui.setScreen(new TodoQuickInputScreen());
                 }
                 case NOTE_PIN -> {
                     MaterialsHudOverlay.todoPinned = !MaterialsHudOverlay.todoPinned;
@@ -1049,37 +1081,37 @@ public final class DockOverlay428 {
         }
     }
 
-    private static void clickMicro(MinecraftClient client, MicroItem item) {
+    private static void clickMicro(Minecraft client, MicroItem item) {
         if (item.action == null || client.player == null) return;
         if ("cs".equals(item.action)) {
-            client.player.networkHandler.sendChatCommand("cs");
+            client.player.connection.sendCommand("cs");
             closeAfterAction(client, true);
         } else if (item.action.startsWith("cb:")) {
             String nextMode = item.action.substring(3);
             cachedState.carefulBreakMode = nextMode;
-            client.player.networkHandler.sendChatCommand("carefulbreak " + nextMode);
+            client.player.connection.sendCommand("carefulbreak " + nextMode);
         } else if (item.action.startsWith("dim:")) {
-            String currentDim = client.player.getWorld().getRegistryKey().getValue().toString();
+            String currentDim = client.player.level().dimension().identifier().toString();
             if (item.worldId == null || !item.worldId.equals(currentDim)) {
-                client.player.networkHandler.sendChatCommand(item.action.substring(4));
+                client.player.connection.sendCommand(item.action.substring(4));
                 closeAfterAction(client, true);
             }
         }
     }
 
     /** Abre un apartado como el menú: si su regla está apagada (solo OP), la activa antes. */
-    private static void openTile(MinecraftClient client, Tile t) {
+    private static void openTile(Minecraft client, Tile t) {
         if (client.player == null) return;
         if (t.rule != null) {
-            client.player.networkHandler.sendChatCommand("carpet " + t.rule + " true");
+            client.player.connection.sendCommand("carpet " + t.rule + " true");
             ClientPlayNetworking.send(new ScreenOpenRequestPayload("dock"));
         }
         closeAfterAction(client, false);
         switch (t.id) {
-            case "menu" -> client.setScreen(new Menu428Screen(null));
-            case "waypoints" -> client.setScreen(new WaypointsScreen(null));
-            case "finder" -> client.setScreen(new FinderScreen(null));
-            case "inventories" -> client.setScreen(new InventoriesScreen(null));
+            case "menu" -> client.gui.setScreen(new Menu428Screen(null));
+            case "waypoints" -> client.gui.setScreen(new WaypointsScreen(null));
+            case "finder" -> client.gui.setScreen(new FinderScreen(null));
+            case "inventories" -> client.gui.setScreen(new InventoriesScreen(null));
             default -> {
                 RegistryScreen.openNext = "registry".equals(t.id);
                 ClientPlayNetworking.send(new ScreenOpenRequestPayload(t.id));
@@ -1088,7 +1120,7 @@ public final class DockOverlay428 {
     }
 
     /** Tecla 1-9 o 0 con el dock abierto: abre el apartado con ese número. Devuelve si la usó. */
-    public static boolean handleHotkey(MinecraftClient client, int digit) {
+    public static boolean handleHotkey(Minecraft client, int digit) {
         if (!isVisible() || !cachedState.quickDock) return false;
         String key = String.valueOf(digit);
         for (Tile t : buildTiles()) {
@@ -1102,7 +1134,7 @@ public final class DockOverlay428 {
 
     public static void handleScroll(double mx, double my, double vertical) {
         if (!isVisible()) return;
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         Frame f = build(client, true, 0);
         if (f.wp && mx >= f.wpX && mx < f.wpX + WP_W && my >= f.wpY && my < f.wpY + f.wpH) {
             int maxWp = Math.max(0, f.wpContentH - Math.max(1, f.wpListBottom - f.wpListTop));
@@ -1128,8 +1160,8 @@ public final class DockOverlay428 {
     }
 
     /** True si el dock tiene algo que mostrar en este servidor. */
-    public static boolean canOpen(MinecraftClient client) {
-        return client.player != null && client.getNetworkHandler() != null && anySectionEnabled(client);
+    public static boolean canOpen(Minecraft client) {
+        return client.player != null && client.getConnection() != null && anySectionEnabled(client);
     }
 
     public static boolean isPinned() {
@@ -1137,19 +1169,19 @@ public final class DockOverlay428 {
     }
 
     /** Abre el dock fijado (sin mantener Tab), cerrando la pantalla actual. */
-    public static void openPinned(MinecraftClient client) {
+    public static void openPinned(Minecraft client) {
         if (!canOpen(client)) return;
-        client.setScreen(null);
+        client.gui.setScreen(null);
         pinned = true;
         visible = true;
         openAnim = 0f;
         joinBannerUntilMs = 0L;
         suppressUntilRelease = false;
         ClientPlayNetworking.send(new ScreenOpenRequestPayload("dock"));
-        client.mouse.unlockCursor();
+        client.mouseHandler.releaseMouse();
     }
 
-    public static void closePinned(MinecraftClient client) {
+    public static void closePinned(Minecraft client) {
         closeAfterAction(client, true);
     }
 
@@ -1161,14 +1193,14 @@ public final class DockOverlay428 {
         ignoreHeldKey = false;
     }
 
-    private static void closeAfterAction(MinecraftClient client, boolean relockCursor) {
+    private static void closeAfterAction(Minecraft client, boolean relockCursor) {
         if (!pinned) ignoreHeldKey = true;
         pinned = false;
         visible = false;
         suppressUntilRelease = true;
         openAnim = 0f;
-        if (relockCursor && client.currentScreen == null) {
-            client.mouse.lockCursor();
+        if (relockCursor && client.gui.screen() == null) {
+            client.mouseHandler.grabMouse();
         }
     }
 
@@ -1187,11 +1219,11 @@ public final class DockOverlay428 {
 
     private record MicroItem(boolean separator, int xOffset, int width, String action, String worldId, Identifier texture, ItemStack icon, int accent, boolean active, String tooltip) {}
 
-    private record TaskRow(String prefix, int prefixW, List<OrderedText> lines, int y) {}
+    private record TaskRow(String prefix, int prefixW, List<FormattedCharSequence> lines, int y) {}
 
-    private record NoteRow(int index, List<OrderedText> lines, int y, int h) {}
+    private record NoteRow(int index, List<FormattedCharSequence> lines, int y, int h) {}
 
-    private record WrappedTodo(String prefix, int prefixW, List<OrderedText> lines, int yOffset, int height) {}
+    private record WrappedTodo(String prefix, int prefixW, List<FormattedCharSequence> lines, int yOffset, int height) {}
 
     private record TodoLayout(List<WrappedTodo> rows, int contentHeight, int height) {}
 }

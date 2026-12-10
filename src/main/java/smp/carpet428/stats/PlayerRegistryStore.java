@@ -26,14 +26,13 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import net.minecraft.SharedConstants;
-import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.NbtList;
-import net.minecraft.nbt.NbtSizeTracker;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.util.UserCache;
-import net.minecraft.util.WorldSavePath;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.storage.LevelResource;
 import smp.carpet428.Carpet428;
 
 public final class PlayerRegistryStore {
@@ -143,7 +142,7 @@ public final class PlayerRegistryStore {
     }
 
     public static synchronized void load(MinecraftServer server) {
-        Path baseDir = server.getSavePath(WorldSavePath.ROOT).resolve("data").resolve(Carpet428.MOD_ID);
+        Path baseDir = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(Carpet428.MOD_ID);
         filePath = baseDir.resolve("player-registry.json");
         unexpectedFilePath = baseDir.resolve("unexpected-files.json");
         entries = new LinkedHashMap<>();
@@ -184,9 +183,9 @@ public final class PlayerRegistryStore {
             return;
         }
 
-        Path playerdataDir = server.getSavePath(WorldSavePath.PLAYERDATA);
-        Path statsDir = server.getSavePath(WorldSavePath.STATS);
-        Path advancementsDir = server.getSavePath(WorldSavePath.ADVANCEMENTS);
+        Path playerdataDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+        Path statsDir = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
+        Path advancementsDir = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR);
 
         Set<UUID> discoveredUuids = new LinkedHashSet<>();
         List<String> nextUnexpected = new ArrayList<>();
@@ -238,19 +237,19 @@ public final class PlayerRegistryStore {
         }
     }
 
-    public static synchronized void onPlayerJoin(MinecraftServer server, ServerPlayerEntity player) {
+    public static synchronized void onPlayerJoin(MinecraftServer server, ServerPlayer player) {
         if (server == null || player == null || filePath == null) {
             return;
         }
 
-        UUID uuid = player.getUuid();
+        UUID uuid = player.getUUID();
         String key = uuid.toString();
         boolean isBot = player instanceof EntityPlayerMPFake;
         String currentName = player.getName().getString();
         FilePresence currentFiles = checkFiles(
-            server.getSavePath(WorldSavePath.PLAYERDATA),
-            server.getSavePath(WorldSavePath.STATS),
-            server.getSavePath(WorldSavePath.ADVANCEMENTS),
+            server.getWorldPath(LevelResource.PLAYER_DATA_DIR),
+            server.getWorldPath(LevelResource.PLAYER_STATS_DIR),
+            server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR),
             key
         );
 
@@ -293,16 +292,16 @@ public final class PlayerRegistryStore {
         }
     }
 
-    public static synchronized void refreshPlayer(MinecraftServer server, ServerPlayerEntity player) {
+    public static synchronized void refreshPlayer(MinecraftServer server, ServerPlayer player) {
         if (server == null || player == null || filePath == null) {
             return;
         }
 
-        UUID uuid = player.getUuid();
+        UUID uuid = player.getUUID();
         String key = uuid.toString();
-        Path playerdataDir = server.getSavePath(WorldSavePath.PLAYERDATA);
-        Path statsDir = server.getSavePath(WorldSavePath.STATS);
-        Path advancementsDir = server.getSavePath(WorldSavePath.ADVANCEMENTS);
+        Path playerdataDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+        Path statsDir = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
+        Path advancementsDir = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR);
 
         FilePresence nextFiles = checkFiles(playerdataDir, statsDir, advancementsDir, key);
         if (!nextFiles.playerdata && !nextFiles.stats && !nextFiles.advancements) {
@@ -375,10 +374,10 @@ public final class PlayerRegistryStore {
         if (!entry.hasAnomaly()) {
             return SingleHealStatus.NOT_ANOMALOUS;
         }
-        Path playerdataDir = server.getSavePath(WorldSavePath.PLAYERDATA);
-        Path statsDir = server.getSavePath(WorldSavePath.STATS);
-        Path advancementsDir = server.getSavePath(WorldSavePath.ADVANCEMENTS);
-        int dataVersion = SharedConstants.getGameVersion().dataVersion().id();
+        Path playerdataDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+        Path statsDir = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
+        Path advancementsDir = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR);
+        int dataVersion = SharedConstants.getCurrentVersion().dataVersion().version();
 
         SingleHealStatus status = healEntryInternal(server, entry, playerdataDir, statsDir, advancementsDir, dataVersion);
         if (status == SingleHealStatus.HEALED || status == SingleHealStatus.RESTORED_DAT_OLD) {
@@ -392,10 +391,10 @@ public final class PlayerRegistryStore {
             return new HealResult(0, 0, 0, 0);
         }
 
-        Path playerdataDir = server.getSavePath(WorldSavePath.PLAYERDATA);
-        Path statsDir = server.getSavePath(WorldSavePath.STATS);
-        Path advancementsDir = server.getSavePath(WorldSavePath.ADVANCEMENTS);
-        int dataVersion = SharedConstants.getGameVersion().dataVersion().id();
+        Path playerdataDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+        Path statsDir = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
+        Path advancementsDir = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR);
+        int dataVersion = SharedConstants.getCurrentVersion().dataVersion().version();
 
         int healed = 0;
         int restoredDatOld = 0;
@@ -434,7 +433,7 @@ public final class PlayerRegistryStore {
         if (uuid == null) {
             return SingleHealStatus.NOT_FOUND;
         }
-        if (server.getPlayerManager().getPlayer(uuid) != null) {
+        if (server.getPlayerList().getPlayer(uuid) != null) {
             return SingleHealStatus.ONLINE;
         }
 
@@ -485,13 +484,13 @@ public final class PlayerRegistryStore {
             return DeleteResult.NOT_FOUND;
         }
         UUID uuid = tryParseCanonicalUuid(uuidStr);
-        if (uuid != null && server.getPlayerManager().getPlayer(uuid) != null) {
+        if (uuid != null && server.getPlayerList().getPlayer(uuid) != null) {
             return DeleteResult.ONLINE;
         }
 
-        Path playerdataDir = server.getSavePath(WorldSavePath.PLAYERDATA);
-        Path statsDir = server.getSavePath(WorldSavePath.STATS);
-        Path advancementsDir = server.getSavePath(WorldSavePath.ADVANCEMENTS);
+        Path playerdataDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+        Path statsDir = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
+        Path advancementsDir = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR);
 
         try {
             Files.deleteIfExists(playerdataDir.resolve(uuidStr + ".dat"));
@@ -567,13 +566,13 @@ public final class PlayerRegistryStore {
         Path baseDir;
         String subPath;
         if (relativePath.startsWith("playerdata/")) {
-            baseDir = server.getSavePath(WorldSavePath.PLAYERDATA).toAbsolutePath().normalize();
+            baseDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).toAbsolutePath().normalize();
             subPath = relativePath.substring("playerdata/".length());
         } else if (relativePath.startsWith("stats/")) {
-            baseDir = server.getSavePath(WorldSavePath.STATS).toAbsolutePath().normalize();
+            baseDir = server.getWorldPath(LevelResource.PLAYER_STATS_DIR).toAbsolutePath().normalize();
             subPath = relativePath.substring("stats/".length());
         } else if (relativePath.startsWith("advancements/")) {
-            baseDir = server.getSavePath(WorldSavePath.ADVANCEMENTS).toAbsolutePath().normalize();
+            baseDir = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR).toAbsolutePath().normalize();
             subPath = relativePath.substring("advancements/".length());
         } else {
             return null;
@@ -601,7 +600,7 @@ public final class PlayerRegistryStore {
             if (Files.size(target) <= 0L) {
                 return false;
             }
-            return NbtIo.readCompressed(target, NbtSizeTracker.ofUnlimitedBytes()) != null;
+            return NbtIo.readCompressed(target, NbtAccounter.unlimitedHeap()) != null;
         } catch (Exception ignored) {
             return false;
         }
@@ -620,10 +619,10 @@ public final class PlayerRegistryStore {
         if (source == null || uuid == null || !Files.isRegularFile(source)) {
             return PromoteUnexpectedStatus.INVALID;
         }
-        if (server.getPlayerManager().getPlayer(uuid) != null) {
+        if (server.getPlayerList().getPlayer(uuid) != null) {
             return PromoteUnexpectedStatus.ONLINE;
         }
-        Path officialDat = server.getSavePath(WorldSavePath.PLAYERDATA).toAbsolutePath().normalize().resolve(uuidStr + ".dat");
+        Path officialDat = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).toAbsolutePath().normalize().resolve(uuidStr + ".dat");
         if (Files.exists(officialDat)) {
             return PromoteUnexpectedStatus.OFFICIAL_EXISTS;
         }
@@ -751,16 +750,16 @@ public final class PlayerRegistryStore {
     }
 
     private static String resolveKnownName(MinecraftServer server, UUID uuid) {
-        var pm = server != null ? server.getPlayerManager() : null;
-        ServerPlayerEntity online = pm != null ? pm.getPlayer(uuid) : null;
+        var pm = server != null ? server.getPlayerList() : null;
+        ServerPlayer online = pm != null ? pm.getPlayer(uuid) : null;
         if (online != null) {
             return online.getName().getString();
         }
-        UserCache cache = server.getUserCache();
+        var cache = server.services().nameToIdCache();
         if (cache != null) {
-            Optional<GameProfile> profile = cache.getByUuid(uuid);
-            if (profile.isPresent() && profile.get().getName() != null && !profile.get().getName().isBlank()) {
-                return profile.get().getName();
+            Optional<net.minecraft.server.players.NameAndId> profile = cache.get(uuid);
+            if (profile.isPresent() && profile.get().name() != null && !profile.get().name().isBlank()) {
+                return profile.get().name();
             }
         }
         return null;
@@ -890,8 +889,8 @@ public final class PlayerRegistryStore {
         if (server == null || !SUMMARY_REFRESH_RUNNING.compareAndSet(false, true)) {
             return;
         }
-        Path playerdataDir = server.getSavePath(WorldSavePath.PLAYERDATA);
-        Path statsDir = server.getSavePath(WorldSavePath.STATS);
+        Path playerdataDir = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+        Path statsDir = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
         List<Entry> snapshot;
         synchronized (PlayerRegistryStore.class) {
             snapshot = new ArrayList<>(entries.size());
@@ -975,10 +974,10 @@ public final class PlayerRegistryStore {
 
     private static void readDatSummary(Path datPath, EntrySummary out) {
         try {
-            NbtCompound root = NbtIo.readCompressed(datPath, NbtSizeTracker.ofUnlimitedBytes());
+            CompoundTag root = NbtIo.readCompressed(datPath, NbtAccounter.unlimitedHeap());
             if (root == null) return;
-            NbtList inv = root.getListOrEmpty("Inventory");
-            NbtList ender = root.getListOrEmpty("EnderItems");
+            ListTag inv = root.getListOrEmpty("Inventory");
+            ListTag ender = root.getListOrEmpty("EnderItems");
             out.invSlots = inv.size();
             out.enderSlots = ender.size();
         } catch (Exception ignored) {
