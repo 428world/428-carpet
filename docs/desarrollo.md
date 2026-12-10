@@ -132,7 +132,7 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | Stats · Scoreboards (OP) | P2 | Hecho, falta probar en juego |
 | Rules (OP) | P1 | Hecho, falta probar en juego |
 | Pantallas menores | P3 | Hecho, falta probar en juego |
-| Dock de Tab | — | Se deja para el final |
+| Dock de Tab | — | Propuesta B («panel completo») modular con config por jugador, falta probar en juego |
 
 ### Menú 428 (`Menu428Screen`)
 
@@ -283,12 +283,19 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 - **Servidor:** `/waypoints rename <nombre> <nuevo>`, `/waypoints color <nombre> <color>` y `/waypoints icon <nombre> <bloque|objeto>` (`minecraft:air` lo borra). Color e icono se guardan en `waypoints.json` y se mantienen al mover un punto con `add`. `/waypoints tp` funciona en creativo y en espectador.
 - **Dock fijado:** se guarda en el cliente, por servidor, en `config/carpet428/dock_waypoints.json`; renombrar conserva el sitio y borrar lo quita.
 
-### Waypoints en el dock (`DockOverlay428`)
+### Dock de Tab (`DockOverlay428`)
 
-- Los fijados salen como fichas de 16 px (estilo de la barra pequeña) a la derecha de cs/cb/dimensiones, alineados al borde derecho de la tarjeta del MOTD. Sin icono propio usan hierba, netherrack o piedra del End según la dimensión.
-- Sin límite: hasta 12 por fila y las filas siguientes se apilan hacia arriba; las notas se colocan por encima. Si a la derecha de la barra caben menos de 4, las fichas pasan a una fila propia encima de ella.
-- Hover: tooltip propio (el de vanilla no se dibuja en el HUD) con nombre, dimensión, coordenadas, distancia si estás en la misma dimensión y «Clic: ir».
-- Clic en creativo o espectador: `/waypoints tp` y se cierra el dock. En survival las fichas solo informan (sin resaltado ni acción).
+Propuesta B («panel completo») de `design/index.html#dock`, modular. Hasta tres tarjetas abajo (notas, principal y waypoints), alineadas por abajo. Sin waypoints, el grupo se centra. Con waypoints, la principal se centra sobre la hotbar, con las notas a su izquierda y los waypoints a su derecha. Si así no cabe, se centra el grupo, y si tampoco cabe en una fila, las notas suben encima.
+
+- **Tarjeta lateral (150 px):** «TAREAS» del MOTD (hasta 3, numeradas en ámbar, 2 líneas como mucho) con ✎ para editarlas (solo OP; sin tareas el OP ve «Sin tareas.»). Debajo, «MIS NOTAS (n)» con • (dejar las notas en pantalla) y + (nueva nota); cada nota lleva × para borrarla. La lista se desplaza con la rueda. Las notas no se pueden marcar como hechas: el servidor solo tiene `add` y `delete`.
+- **Tarjeta principal:** cabecera con logo, «428» y tiempo activo a todo lo ancho. Su anchura sale del contenido (rejilla, fila rápida o un mínimo para la cabecera). Debajo, la rejilla de 4 columnas con los mismos apartados y orden que el menú 428 (Juego, Construcción y Admin · OP, cada grupo en su fila). Los de OP llevan borde violeta.
+- **Atajos:** con el dock abierto, `1`–`9` abren los nueve primeros y `0` el último (Rules para OP; Registro no lleva número). Esas teclas no cambian de slot mientras el dock está abierto.
+- **Reglas apagadas:** como en el menú, un OP ve todos los apartados. Si la regla está apagada, la ficha lleva un punto ámbar y un tooltip; al abrirla se activa la regla (`/carpet <regla> true`).
+- **Fila rápida** al pie de la tarjeta principal: dimensiones (creativo o espectador), `/cs` y rotura cuidadosa (off → sneak → always), cada uno con tooltip. Al final, pegados a la derecha, SMP / CMP / MMP (se quitó PMP).
+- **Tarjeta de waypoints (derecha, 120 px):** solo aparece si hay alguno fijado; si no, las otras dos tarjetas quedan centradas. Una fila por waypoint con icono (sin icono propio: hierba, netherrack o piedra del End), nombre y distancia si estás en su dimensión. Si no caben todos sin desplazar, pasa a rejilla de iconos (5 por fila, «WAYPOINTS (n)», punto gris si están en otra dimensión). Se desplaza con la rueda. El tooltip muestra nombre, dimensión, coordenadas, distancia y «Clic: ir». El clic hace `/waypoints tp` en creativo o espectador; en survival solo informan.
+- **Config por jugador (`DockConfig428`, `DockConfigScreen`):** botón con engranaje (dibujado en píxeles, `Theme428.drawGear`) en la cabecera del menú 428, junto a cerrar. Hay un interruptor por pieza: cabecera, servidores, la ficha «Menú 428» (primera de los apartados, delante de Guías, abre el menú 428; **apagada por defecto**, se guarda en `enabled`; si Juego no cabe en una fila, Juego y Construcción van seguidos (Buscar baja a la segunda fila) y el dock no se ensancha), cada apartado, dimensiones, `/cs`, rotura cuidadosa, tareas, notas y waypoints. Solo salen las piezas que ese jugador puede tener (las de OP, solo a OP). Se guarda lo oculto en `config/carpet428/dock.json`, en el cliente y para todos los servidores; La pantalla agrupa en tarjetas (Apartados, General, Fila rápida, Paneles), con «n/m» encendidas y «Todos/Ninguno» por grupo; cada apartado enseña la tecla 1-0 que tendrá en el dock. «Mostrar todo» lo enciende todo, también Menú 428. El dock se recoloca con lo que quede y las teclas 1-0 se renumeran con los apartados visibles. Si se oculta todo, Tab enseña al menos la cabecera. El cartel al entrar no se filtra.
+- **Al entrar:** el cartel de 5 s muestra la cabecera y las tareas, con la barra ámbar de progreso.
+- **Se mantiene:** dock fijado desde el logo (Esc cierra), 150 ms de gracia al abrir, el Tab pulsado no se cuela en la pantalla elegida y las notas fijadas arriba a la izquierda con el dock cerrado.
 
 ### Buscar (`FinderScreen`)
 
@@ -369,7 +376,8 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 
 - Base `MenuSubScreen`. Arriba, **vista previa del banner** con las 3 primeras tareas tal y como se ven al entrar.
 - Lista de filas con el texto ya formateado; las 3 primeras con el número en ámbar. Clic en una fila para editarla en línea; Enter o clic fuera terminan, y una fila vacía se borra sola.
-- Al editar sale la barra de formato: 14 colores, negrita, cursiva, subrayado, tachado y «Quitar formato». Con texto seleccionado aplica el formato solo a ese trozo (añade `eset` detrás); sin selección inserta el código en el cursor.
+- Al editar sale la barra de formato: 14 colores, negrita, cursiva, subrayado, tachado y «Quitar formato». Con texto seleccionado aplica el formato solo a ese trozo (añade `
+eset` detrás); sin selección inserta el código en el cursor.
 - Asa ⠿ para arrastrar y reordenar; × al pasar el ratón para borrar.
 - «+ Nueva tarea», contador «N / 64» y «Guardar Ctrl S» en verde (solo con cambios). Salir con cambios pide un segundo Esc.
 - Si llegan tareas del servidor mientras editas o tienes cambios, no se pisan. Solo lectura (no OP): sin edición, asas ni botones.

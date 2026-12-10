@@ -321,7 +321,18 @@ public final class Menu428Screen extends UiScreen {
         drawCloseButton(c, mx, my);
         hits.add(new Hit(panelX + panelW - 28, panelY + 10, 20, 20, this::close));
 
-        int rx = panelX + panelW - 36;
+        // Config del dock de Tab, junto a cerrar.
+        int gx = panelX + panelW - 52;
+        boolean gearHover = over(gx, panelY + 10, 20, 20, mx, my);
+        if (gearHover) {
+            c.fill(gx, panelY + 10, gx + 20, panelY + 30, Theme428.CARD_HOVER);
+            c.drawBorder(gx, panelY + 10, 20, 20, Theme428.BORDER_BRIGHT);
+            hoverDesc = "Configurar el dock de Tab: qué ves al mantener Tab";
+        }
+        Theme428.drawGear(c, gx + 4, panelY + 14, gearHover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
+        hits.add(new Hit(gx, panelY + 10, 20, 20, () -> client.setScreen(new DockConfigScreen(this))));
+
+        int rx = panelX + panelW - 60;
         if (s.isOp) {
             int bw = textRenderer.getWidth("OP") + 10;
             rx -= bw;
@@ -435,9 +446,17 @@ public final class Menu428Screen extends UiScreen {
         if (sel) c.fill(tx + 1, ty + th - 3, tx + tw - 1, ty + th - 1, Theme428.TEXT_PRIMARY);
         int titleColor = lit ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY;
         if (th >= 40) {
-            c.drawItem(sec.icon, tx + (tw - 16) / 2, ty + th / 2 - 15);
+            // Icono a 2× si hay sitio (fichas altas), si no a tamaño normal.
+            float sc = th >= 60 ? 2f : th >= 50 ? 1.5f : 1f;
+            int is = Math.round(16 * sc);
+            int iy = ty + (th - is - 14) / 2;
+            c.getMatrices().pushMatrix();
+            c.getMatrices().translate(tx + (tw - is) / 2f, iy);
+            c.getMatrices().scale(sc, sc);
+            c.drawItem(sec.icon, 0, 0);
+            c.getMatrices().popMatrix();
             String title = Theme428.ellipsize(textRenderer, sec.title, tw - 6);
-            c.drawText(textRenderer, title, tx + (tw - textRenderer.getWidth(title)) / 2, ty + th / 2 + 7, titleColor, false);
+            c.drawText(textRenderer, title, tx + (tw - textRenderer.getWidth(title)) / 2, iy + is + 6, titleColor, false);
         } else {
             c.drawItem(sec.icon, tx + 14, ty + (th - 16) / 2);
             c.drawText(textRenderer, Theme428.ellipsize(textRenderer, sec.title, tw - 40), tx + 34, ty + (th - 7) / 2, titleColor, false);

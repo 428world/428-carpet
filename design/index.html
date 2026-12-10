@@ -83,6 +83,30 @@
   .summary table{border-collapse:collapse;width:100%;font-size:13px}
   .summary td,.summary th{text-align:left;padding:5px 8px;border-bottom:1px solid var(--b1);vertical-align:top}
   .summary th{color:var(--t3);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:1px}
+
+  /* ---- Dock de Tab ---- */
+  .scr{position:relative;aspect-ratio:16/10;overflow:hidden;border:1px solid var(--b1);border-radius:4px;font-size:10px;line-height:1.35;
+    background:linear-gradient(180deg,#7fa9d9 0,#b5d2ee 42%,#6b9a44 42%,#4e7a31 60%,#3c5f27 100%)}
+  .scr::before{content:"";position:absolute;inset:0;background:#0003}
+  .plist{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:#0009;padding:3px 14px;color:#fff;text-align:center;font-size:9px}
+  .hotbar{position:absolute;bottom:6px;left:50%;transform:translateX(-50%);width:182px;height:20px;background:#0008;border:2px solid #5555}
+  .dk-wrap{position:absolute;bottom:34px;left:50%;transform:translateX(-50%);width:max-content}
+  .dk{background:#0d0d10e6;border:1px solid var(--b2);box-shadow:0 2px 0 #0006;padding:6px 8px;color:var(--t1)}
+  .dk .btn{font-size:9px;padding:1px 5px}
+  .dk-div{height:1px;background:var(--b1);margin:5px 0}
+  .dl{color:var(--t3);font-size:8px;letter-spacing:1px;text-transform:uppercase;margin-bottom:2px}
+  .logo{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;background:#6a2fb0;color:#fff;font-size:8px;font-weight:700}
+  .dt{position:relative;display:inline-block;width:46px;background:var(--card);border:1px solid var(--b1);text-align:center;padding:3px 0 2px;font-size:8px;color:var(--t2);line-height:1.5}
+  .dt i{position:absolute;left:3px;top:1px;font-style:normal;color:var(--t3);font-size:7px}
+  .dt.off{opacity:.5}
+  .dt.op-t{border-color:#4b3a73}
+  .mt{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;background:#121216cc;border:1px solid var(--b1);font-size:10px}
+  .mt.on{border-color:var(--t1);background:var(--sel)}
+  .mt.pin{border-color:var(--b2)}
+  .msep{display:inline-block;width:1px;height:14px;background:var(--b2);margin:0 2px}
+  .gsep{display:inline-block;width:1px;align-self:stretch;background:var(--b1);margin:0 3px}
+  .todo-side{position:absolute;right:10px;bottom:34px;width:120px}
+  .dock-sec.player .op-only{display:none}
 </style>
 </head>
 <body>
@@ -93,7 +117,7 @@
 </header>
 
 <nav class="toc">
-  <a href="#menu">Menú 428</a><a href="#guias">Guías</a><a href="#proyectos">Proyectos</a><a href="#materiales">Materiales</a><a href="#subregiones">Subregiones</a><a href="#perimetros">Perímetros</a><a href="#mapa">Mapa</a><a href="#waypoints">Waypoints</a><a href="#buscar">Buscar</a><a href="#acciones">Acciones</a><a href="#editor">Editor de acciones</a><a href="#inventarios">Inventarios</a><a href="#botinv">Inventario de bot</a><a href="#stats">Stats</a><a href="#scoreboards">Scoreboards</a><a href="#rules">Rules</a><a href="#menores">Pantallas menores</a><a href="#resumen">Resumen</a>
+  <a href="#menu">Menú 428</a><a href="#guias">Guías</a><a href="#proyectos">Proyectos</a><a href="#materiales">Materiales</a><a href="#subregiones">Subregiones</a><a href="#perimetros">Perímetros</a><a href="#mapa">Mapa</a><a href="#waypoints">Waypoints</a><a href="#buscar">Buscar</a><a href="#acciones">Acciones</a><a href="#editor">Editor de acciones</a><a href="#inventarios">Inventarios</a><a href="#botinv">Inventario de bot</a><a href="#stats">Stats</a><a href="#scoreboards">Scoreboards</a><a href="#rules">Rules</a><a href="#menores">Pantallas menores</a><a href="#dock">Dock de Tab</a><a href="#resumen">Resumen</a>
 </nav>
 
 <main>
@@ -791,6 +815,136 @@
   </div>
 </section>
 
+<!-- ============ DOCK DE TAB ============ -->
+<section class="tab dock-sec" id="dock">
+  <h2>Dock de Tab <span class="prio p1">P1</span></h2>
+  <div class="file">DockOverlay428.java · se ve mientras mantienes Tab, encima del juego</div>
+  <div class="row" style="margin-top:10px"><span class="muted" style="font-size:12px">Ver como:</span>
+    <span class="btn dock-who" data-who="player">Jugador</span><span class="btn dock-who on" data-who="op">OP</span>
+    <span class="muted" style="font-size:12px;margin-left:8px">Lo marcado con <span class="tag-op">OP</span> solo lo ve un OP.</span></div>
+
+  <div class="cols">
+    <div class="col"><h3>Ahora</h3>
+      <div class="scr">
+        <div class="plist">Duartyh<br>SheronMan<br>XMasi<br>Ronambulo</div>
+        <div class="dk-wrap">
+          <div class="row" style="justify-content:center;gap:3px;margin-bottom:4px">
+            <span class="mt">🎥</span><span class="mt">⛏</span><span class="msep"></span><span class="mt on">🌍</span><span class="mt">🔥</span><span class="mt">🌌</span>
+            <span style="width:10px"></span><span class="mt pin">🏠</span><span class="mt pin">🐄</span>
+          </div>
+          <div class="dk" style="width:330px">
+            <div class="row"><span class="logo">428</span><div class="grow"><b>428</b><br><span class="sec">5 años 197 días</span></div>
+              <span class="btn op-only" style="color:var(--amber)">Tareas</span><span class="btn">SMP</span><span class="btn">CMP</span><span class="btn">MMP</span><span class="btn">PMP</span></div>
+            <div class="dk-div"></div>
+            <div class="muted">[1] <span style="color:#ffd38a">Comandos: !!mdhelp</span><br>[2] <span style="color:var(--t1)">Picar en el peri de Spawn</span><br>[3] <span style="color:var(--t1)">Litemática granja de Raids</span></div>
+          </div>
+          <div class="dk" style="width:330px;margin-top:4px;display:flex;gap:3px;justify-content:center">
+            <span class="dt">🔧<br>Acciones</span><span class="dt">📚<br>Guías</span><span class="dt">📦<br>Proyectos</span><span class="dt">🧨<br>Perímetros</span><span class="dt">🗺️<br>Mapa</span>
+            <span class="dt op-only">📖<br>Stats</span><span class="dt op-only">🏷️<br>Registro</span><span class="dt op-only">⬛<br>Rules</span>
+          </div>
+        </div>
+        <div class="dk todo-side"><b>Mis notas</b><br>1. Terminar raid farm<br>2. Traer 3 SB de stone<br><span class="muted">+ Nota</span></div>
+        <div class="hotbar"></div>
+      </div>
+      <div class="notes">
+        <ul class="prob"><b>Problemas</b>
+          <li>Faltan Waypoints, Buscar e Inventarios, que sí están en el menú; y los apartados van en otro orden y sin grupos.</li>
+          <li>Un OP no ve los apartados con la regla apagada (en el menú sí, y al abrirlos se activa).</li>
+          <li>Sigue el botón de PMP, que ya no existe.</li>
+          <li>Tres bloques sueltos (barra pequeña, MOTD, apartados) más las notas a un lado: mucho para algo que se mira un segundo.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="col new"><h3>Propuesta A · Lanzador rápido</h3>
+      <div class="scr">
+        <div class="plist">Duartyh<br>SheronMan<br>XMasi<br>Ronambulo</div>
+        <div class="dk-wrap">
+          <div class="dk" style="width:400px;padding:0">
+            <div class="row" style="padding:6px 8px;border-bottom:1px solid var(--b1)"><span class="logo">428</span>
+              <div class="grow"><b>428 · SMP</b> <span class="sec">· 5 años 197 días</span></div>
+              <span class="btn on">SMP</span><span class="btn">CMP</span><span class="btn">MMP</span></div>
+            <div style="padding:5px 8px;border-bottom:1px solid var(--b1)">
+              <div class="row"><span class="dl grow">Tareas del servidor</span><span class="op-only" style="color:var(--amber);font-size:9px">✎ Editar</span></div>
+              <span style="color:var(--amber)">1</span> <span style="color:#ffd38a">Comandos: !!mdhelp</span> &nbsp; <span style="color:var(--amber)">2</span> Picar en el peri… &nbsp; <span style="color:var(--amber)">3</span> Litemática…
+            </div>
+            <div style="padding:5px 8px 7px">
+              <div class="row" style="gap:3px;align-items:flex-end">
+                <div><div class="dl">Juego</div><div class="row" style="gap:3px"><span class="dt"><i>1</i>📚<br>Guías</span><span class="dt"><i>2</i>🗺️<br>Mapa</span><span class="dt"><i>3</i>🧭<br>Waypoints</span><span class="dt"><i>4</i>🔭<br>Buscar</span></div></div>
+                <span class="gsep"></span>
+                <div><div class="dl">Construcción</div><div class="row" style="gap:3px"><span class="dt"><i>5</i>📦<br>Proyectos</span><span class="dt"><i>6</i>🧨<br>Perímetros</span><span class="dt"><i>7</i>⚙️<br>Acciones</span></div></div>
+              </div>
+              <div class="op-only" style="margin-top:4px"><div class="dl">Admin <span class="tag-op">OP</span></div><div class="row" style="gap:3px"><span class="dt"><i>8</i>🟫<br>Inventarios</span><span class="dt"><i>9</i>📖<br>Stats</span><span class="dt">🏷️<br>Registro</span><span class="dt"><i>0</i>⬛<br>Rules</span><span class="dt off">🔭<br>Buscar<br><span style="font-size:7px">apagado</span></span></div></div>
+            </div>
+            <div class="row" style="padding:4px 8px;border-top:1px solid var(--b1);gap:3px">
+              <span class="mt on">🌍</span><span class="mt">🔥</span><span class="mt">🌌</span><span class="msep"></span><span class="mt">🎥</span><span class="mt" style="border-color:var(--amber)">⛏</span><span class="msep"></span><span class="mt pin">🏠</span><span class="mt pin">🐄</span>
+              <span class="grow"></span><span class="btn" style="padding:1px 6px">📝 2 notas <span class="kbd">N</span></span>
+            </div>
+          </div>
+          <div class="muted" style="text-align:center;font-size:9px;margin-top:3px">1-0 abre · N nota · suelta Tab para cerrar</div>
+        </div>
+        <div class="hotbar"></div>
+      </div>
+      <div class="notes">
+        <ul class="prop"><b>Cambios</b>
+          <li>Una sola tarjeta: cabecera, tareas, apartados y fila rápida. Las notas se quedan en una pastilla (las completas están en el menú).</li>
+          <li>Mismos apartados, grupos y números que el menú; con Tab pulsado, 1-0 abren directamente.</li>
+          <li>El OP ve el grupo Admin y también los apartados con la regla apagada (atenuados; al abrir se activa).</li>
+          <li>Las tareas pasan a una línea; «Editar» solo para OP. Sin PMP.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div class="col new"><h3>Propuesta B · Panel completo</h3>
+      <div class="scr">
+        <div class="plist">Duartyh<br>SheronMan<br>XMasi<br>Ronambulo</div>
+        <div class="dk-wrap" style="display:flex;gap:4px;align-items:flex-end">
+          <div class="dk" style="width:150px;padding:0">
+            <div style="padding:5px 7px;border-bottom:1px solid var(--b1)"><div class="row"><span class="dl grow">Tareas</span><span class="op-only" style="color:var(--amber);font-size:9px">✎</span></div>
+              <span style="color:var(--amber)">1</span> <span style="color:#ffd38a">Comandos: !!mdhelp</span><br><span style="color:var(--amber)">2</span> Picar en el peri de Spawn<br><span style="color:var(--amber)">3</span> Litemática granja Raids</div>
+            <div style="padding:5px 7px"><div class="row"><span class="dl grow">Mis notas</span><span style="font-size:9px" class="sec">+ <span class="kbd">N</span></span></div>
+              ☐ Terminar raid farm<br><span class="muted">☑ <s>Traer 3 SB stone</s></span></div>
+          </div>
+          <div class="dk" style="width:280px;padding:0">
+            <div class="row" style="padding:6px 8px;border-bottom:1px solid var(--b1)"><span class="logo">428</span>
+              <div class="grow"><b>428 · SMP</b><br><span class="sec">5 años 197 días</span><span class="op-only sec"> · 14.8 mspt</span></div>
+              <span class="btn on">SMP</span><span class="btn">CMP</span><span class="btn">MMP</span></div>
+            <div style="padding:5px 8px;display:grid;grid-template-columns:repeat(4,1fr);gap:3px">
+              <span class="dt"><i>1</i>📚<br>Guías</span><span class="dt"><i>2</i>🗺️<br>Mapa</span><span class="dt"><i>3</i>🧭<br>Waypoints</span><span class="dt"><i>4</i>🔭<br>Buscar</span>
+              <span class="dt"><i>5</i>📦<br>Proyectos</span><span class="dt"><i>6</i>🧨<br>Perímetros</span><span class="dt"><i>7</i>⚙️<br>Acciones</span><span></span>
+              <span class="dt op-only op-t"><i>8</i>🟫<br>Inventarios</span><span class="dt op-only op-t"><i>9</i>📖<br>Stats</span><span class="dt op-only op-t">🏷️<br>Registro</span><span class="dt op-only op-t"><i>0</i>⬛<br>Rules</span>
+            </div>
+            <div class="row" style="padding:4px 8px;border-top:1px solid var(--b1);gap:3px">
+              <span class="mt on">🌍</span><span class="mt">🔥</span><span class="mt">🌌</span><span class="msep"></span><span class="mt">🎥</span><span class="mt" style="border-color:var(--amber)">⛏</span><span class="msep"></span><span class="mt pin">🏠</span><span class="mt pin">🐄</span>
+            </div>
+          </div>
+        </div>
+        <div class="hotbar"></div>
+      </div>
+      <div class="notes">
+        <ul class="prop"><b>Cambios</b>
+          <li>Como ahora pero ordenado: a la izquierda tareas y notas (marcables como hechas), a la derecha cabecera, apartados en rejilla y fila rápida.</li>
+          <li>Más información de un vistazo, pero tapa más pantalla.</li>
+          <li>mspt para OP es un ejemplo de extra: hoy el servidor no lo manda al dock.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="col"><h3>Por decidir</h3>
+      <div class="notes" style="margin-top:0">
+        <ul>
+          <li><b>Papel del dock:</b> lanzador rápido (A) o panel completo (B).</li>
+          <li><b>Notas personales:</b> pastilla con contador (A), lista corta (B) o fuera del dock.</li>
+          <li><b>Apartados:</b> todos los del menú, siempre iguales, o que cada jugador fije los suyos (más trabajo).</li>
+          <li><b>Extras de OP:</b> mspt, jugadores conectados u op/deop rápido en la cabecera. Requiere que el servidor mande esos datos.</li>
+          <li><b>Servidor actual:</b> el botón del servidor en el que estás saldría resaltado si el proxy nos dice cuál es; hoy el cliente no lo sabe.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- ============ RESUMEN ============ -->
 <section class="summary" id="resumen">
   <h2>Resumen y orden sugerido</h2>
@@ -820,6 +974,8 @@
   document.querySelectorAll('.slotgrid').forEach(el=>{for(let i=0;i<+el.dataset.n;i++){const s=document.createElement('div');s.style.cssText='aspect-ratio:1;background:#1a1b21;border:1px solid #2a2b33;font-size:10px;display:flex;align-items:center;justify-content:center';if(el.dataset.n==='36'&&i<27&&i%3!==2)s.textContent='🎆';el.appendChild(s);}});
   // Slots de mano principal
   document.querySelectorAll('.row').forEach(r=>{if(r.innerHTML.trim()==='${slots9}'){r.innerHTML='';for(let i=1;i<=9;i++){const b=document.createElement('span');b.className='btn'+(i===1?' on':'');b.textContent=i===1?'⚔':i;r.appendChild(b);}}});
+  // Dock: ver como jugador u OP
+  document.querySelectorAll('.dock-who').forEach(b=>b.onclick=()=>{const sec=document.getElementById('dock');sec.classList.toggle('player',b.dataset.who==='player');document.querySelectorAll('.dock-who').forEach(x=>x.classList.toggle('on',x===b));});
 </script>
 </body>
 </html>
