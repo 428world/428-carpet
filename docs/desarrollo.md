@@ -8,7 +8,7 @@ Guía interna de 428 Carpet: cómo se organizan las ramas, las versiones y las r
 
 | Rama | Para qué | Reglas |
 | --- | --- | --- |
-| `1.21.6` | Rama principal y por defecto. Lo que está aquí es lo publicable para Minecraft 1.21.6. | Protegida: solo entra por PR, no se puede borrar ni hacer push forzado. El admin puede saltarse la regla. |
+| `1.21.6` | Rama principal y por defecto. Lo que está aquí es lo publicable para Minecraft 1.21.6. | Protegida: solo entra por PR aprobada por un codeowner, no se puede borrar ni hacer push forzado. El admin puede saltarse la regla. |
 | `26.3`, `26.4`… | Una rama por versión de Minecraft. | De momento `26.3` es una rama vacía sin historial. Hay que recrearla desde `1.21.6` antes de empezar el port (ver abajo). |
 | `feature/…`, `fix/…` | Ramas de trabajo para una función o un arreglo. Ahora mismo: `feature/rediseño`. | Salen de la rama de versión en la que se trabaja y vuelven con una PR. Se borran al fusionar. |
 
@@ -47,6 +47,12 @@ git switch -c 26.3 origin/1.21.6
 ```
 
 Después, en esa rama: cambiar `minecraft_version`, `yarn_mappings`, `loader_version` y `fabric_version` en `gradle.properties`, arreglar lo que no compile y subirla.
+
+### Quién aprueba las PRs
+
+- Los que pueden aprobar están en [`.github/CODEOWNERS`](../.github/CODEOWNERS). Ahora mismo solo `@Ronambulo`.
+- Para añadir a alguien: hacerlo colaborador con permiso de escritura y añadir su `@usuario` a esa lista, con una PR.
+- GitHub no deja que el autor apruebe su propia PR. El admin fusiona las suyas saltándose la regla: al fusionar, marcar «Merge without waiting for requirements to be met».
 
 Hay que ampliar la protección a las ramas de versión nuevas. Ahora el ruleset «Proteger rama principal» solo cubre la rama por defecto: hay que añadir un patrón que cubra `26.*`.
 
