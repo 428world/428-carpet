@@ -115,23 +115,23 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 
 | Pantalla | Prioridad | Estado |
 | --- | --- | --- |
-| Menú 428 | P1 | Hecho, falta probar en juego |
-| Guías | P2 | Hecho, falta probar en juego |
-| Proyectos | P1 | Hecho, falta probar en juego |
-| Detalle de proyecto · Materiales | P1 | Hecho, falta probar en juego |
-| Detalle de proyecto · Subregiones | P2 | Hecho, falta probar en juego |
-| Perímetros | P1 | Hecho, falta probar en juego |
-| Mapa de exploración | P2 | Hecho, falta probar en juego |
-| Waypoints | P2 | Hecho, falta probar en juego |
-| Buscar | P2 | Hecho |
-| Acciones · paquetes | P2 | Hecho, falta probar en juego |
-| Acciones · editor | P3 | Hecho, falta probar en juego |
-| Inventarios (OP) | P3 | Hecho |
-| Inventario de bot / jugador | P3 | Hecho, falta probar en juego |
-| Registro (OP) | P1 | Hecho, falta probar en juego |
-| Stats · Scoreboards (OP) | P2 | Hecho, falta probar en juego |
-| Rules (OP) | P1 | Hecho, falta probar en juego |
-| Pantallas menores | P3 | Hecho, falta probar en juego |
+| Menú 428 | P1 | Hecho y probado |
+| Guías | P2 | Hecho y probado |
+| Proyectos | P1 | Hecho y probado |
+| Detalle de proyecto · Materiales | P1 | Hecho y probado |
+| Detalle de proyecto · Subregiones | P2 | Hecho y probado |
+| Perímetros | P1 | Hecho y probado |
+| Mapa de exploración | P2 | Hecho y probado |
+| Waypoints | P2 | Hecho y probado |
+| Buscar | P2 | Hecho y probado |
+| Acciones · paquetes | P2 | Hecho y probado |
+| Acciones · editor | P3 | Hecho y probado |
+| Inventarios (OP) | P3 | Hecho y probado |
+| Inventario de bot / jugador | P3 | Hecho y probado |
+| Registro (OP) | P1 | Hecho y probado |
+| Stats · Scoreboards (OP) | P2 | Hecho y probado |
+| Rules (OP) | P1 | Hecho y probado |
+| Pantallas menores | P3 | Hecho y probado |
 | Dock de Tab | — | Hecho y probado: propuesta B («panel completo») modular, con ajustes por jugador |
 
 ### Base común
@@ -472,7 +472,7 @@ Antes eran una sola («STATS ADMIN» con pestañas). Ahora:
 
 ### Al terminar el rediseño
 
-1. Probar en juego todas las pantallas cambiadas.
+1. ~~Probar en juego todas las pantallas cambiadas.~~ Hecho.
 2. Traer lo último de `1.21.6` a `feature/rediseño` y resolver conflictos.
 3. Sacar de borrador la PR de `feature/rediseño` contra `1.21.6` ([#3](https://github.com/Ronambulo/428Carpet/pull/3), abierta como borrador).
 4. Después, pasar los cambios a las ramas de versiones nuevas si ya existen.
