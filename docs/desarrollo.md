@@ -132,7 +132,14 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | Stats · Scoreboards (OP) | P2 | Hecho, falta probar en juego |
 | Rules (OP) | P1 | Hecho, falta probar en juego |
 | Pantallas menores | P3 | Hecho, falta probar en juego |
-| Dock de Tab | — | Propuesta B («panel completo») modular con config por jugador, falta probar en juego |
+| Dock de Tab | — | Hecho y probado: propuesta B («panel completo») modular, con ajustes por jugador |
+
+### Base común
+
+- **`UiScreen`** (`client/ui`): fondo, panel centrado que se adapta a la ventana (`computePanel`), marco con título y subtítulo (`drawWindowFrame`), botón × (`drawCloseButton`) y «← Menú» en la cabecera (`isMenuBackHit`). No pausa el juego.
+- **`MenuSubScreen`**: base de los apartados que viven solo en el cliente (Waypoints, Buscar, Inventarios, Acciones, nota rápida, tareas, Litematica, paleta). Cabecera de 44 px, pie de 20 px con mensaje, lista de `Hit` para los clics y vuelta a la pantalla anterior al cerrar.
+- **`Theme428`**: colores (fondos de tarjeta, bordes, textos, ámbar, violeta OP) y dibujo de panel, tarjeta, cabecera, pie, barra de progreso, chip, barra de desplazamiento, `ellipsize` y el engranaje en píxeles (`drawGear`). `UiButton` (primary, secondary, success, danger, ghost) y `UiTextField` completan la base.
+- **Botones que no se pueden usar:** se ocultan, no se ponen en gris.
 
 ### Menú 428 (`Menu428Screen`)
 
@@ -147,8 +154,10 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
   - Un interruptor más un selector de modo (agachado / siempre), que recuerda el último modo usado.
   - Si la regla está apagada y eres OP, se activa al pulsar.
 - **Navegación:** con las flechas, siguiendo la posición en pantalla.
+- **Fichas:** el icono crece con la ficha (×1, ×1,5 o ×2 según su alto) y va centrado con el título debajo.
 - **Cabecera y pie:**
   - La cabecera muestra los jugadores en línea.
+  - Junto al × hay un botón con engranaje que abre los ajustes del dock de Tab (`DockConfigScreen`).
   - El pie muestra la descripción de la sección y los atajos.
 - **Fuera:**
   - Las notas no tienen «hecha» en el servidor, así que no hay casillas.
@@ -288,12 +297,19 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 Propuesta B («panel completo») de `design/index.html#dock`, modular. Hasta tres tarjetas abajo (notas, principal y waypoints), alineadas por abajo. Sin waypoints, el grupo se centra. Con waypoints, la principal se centra sobre la hotbar, con las notas a su izquierda y los waypoints a su derecha. Si así no cabe, se centra el grupo, y si tampoco cabe en una fila, las notas suben encima.
 
 - **Tarjeta lateral (150 px):** «TAREAS» del MOTD (hasta 3, numeradas en ámbar, 2 líneas como mucho) con ✎ para editarlas (solo OP; sin tareas el OP ve «Sin tareas.»). Debajo, «MIS NOTAS (n)» con • (dejar las notas en pantalla) y + (nueva nota); cada nota lleva × para borrarla. La lista se desplaza con la rueda. Las notas no se pueden marcar como hechas: el servidor solo tiene `add` y `delete`.
-- **Tarjeta principal:** cabecera con logo, «428» y tiempo activo a todo lo ancho. Su anchura sale del contenido (rejilla, fila rápida o un mínimo para la cabecera). Debajo, la rejilla de 4 columnas con los mismos apartados y orden que el menú 428 (Juego, Construcción y Admin · OP, cada grupo en su fila). Los de OP llevan borde violeta.
-- **Atajos:** con el dock abierto, `1`–`9` abren los nueve primeros y `0` el último (Rules para OP; Registro no lleva número). Esas teclas no cambian de slot mientras el dock está abierto.
+- **Tarjeta principal:** cabecera con logo, «428» y tiempo activo a todo lo ancho. Su anchura sale del contenido (rejilla, fila rápida o un mínimo para la cabecera). Debajo, la rejilla de 4 columnas con los mismos apartados y orden que el menú 428 (Juego, Construcción y Admin · OP, cada grupo en su fila). Si Juego no cabe en una fila (con la ficha Menú 428 encendida son 5), Juego y Construcción van seguidos y lo que sobra baja a la fila siguiente, sin ensanchar el dock. Los de OP llevan borde violeta.
+- **Atajos:** con el dock abierto, `1`–`9` abren los nueve primeros y `0` el último (Rules para OP); los que quedan entre el noveno y el último no llevan número (Registro, o también Stats con Menú 428 encendida). Esas teclas no cambian de slot mientras el dock está abierto.
 - **Reglas apagadas:** como en el menú, un OP ve todos los apartados. Si la regla está apagada, la ficha lleva un punto ámbar y un tooltip; al abrirla se activa la regla (`/carpet <regla> true`).
 - **Fila rápida** al pie de la tarjeta principal: dimensiones (creativo o espectador), `/cs` y rotura cuidadosa (off → sneak → always), cada uno con tooltip. Al final, pegados a la derecha, SMP / CMP / MMP (se quitó PMP).
 - **Tarjeta de waypoints (derecha, 120 px):** solo aparece si hay alguno fijado; si no, las otras dos tarjetas quedan centradas. Una fila por waypoint con icono (sin icono propio: hierba, netherrack o piedra del End), nombre y distancia si estás en su dimensión. Si no caben todos sin desplazar, pasa a rejilla de iconos (5 por fila, «WAYPOINTS (n)», punto gris si están en otra dimensión). Se desplaza con la rueda. El tooltip muestra nombre, dimensión, coordenadas, distancia y «Clic: ir». El clic hace `/waypoints tp` en creativo o espectador; en survival solo informan.
-- **Config por jugador (`DockConfig428`, `DockConfigScreen`):** botón con engranaje (dibujado en píxeles, `Theme428.drawGear`) en la cabecera del menú 428, junto a cerrar. Hay un interruptor por pieza: cabecera, servidores, la ficha «Menú 428» (primera de los apartados, delante de Guías, abre el menú 428; **apagada por defecto**, se guarda en `enabled`; si Juego no cabe en una fila, Juego y Construcción van seguidos (Buscar baja a la segunda fila) y el dock no se ensancha), cada apartado, dimensiones, `/cs`, rotura cuidadosa, tareas, notas y waypoints. Solo salen las piezas que ese jugador puede tener (las de OP, solo a OP). Se guarda lo oculto en `config/carpet428/dock.json`, en el cliente y para todos los servidores; La pantalla agrupa en tarjetas (Apartados, General, Fila rápida, Paneles), con «n/m» encendidas y «Todos/Ninguno» por grupo; cada apartado enseña la tecla 1-0 que tendrá en el dock. «Mostrar todo» lo enciende todo, también Menú 428. El dock se recoloca con lo que quede y las teclas 1-0 se renumeran con los apartados visibles. Si se oculta todo, Tab enseña al menos la cabecera. El cartel al entrar no se filtra.
+- **Ficha «Menú 428»:** primera de los apartados, delante de Guías, con estrella del Nether; abre el menú 428. **Apagada por defecto**: se enciende en los ajustes.
+- **Ajustes por jugador (`DockConfig428`, `DockConfigScreen`):** se abren con el engranaje del menú 428.
+  - Un interruptor por pieza: cabecera, servidores, cada apartado (incluida Menú 428), dimensiones, `/cs`, rotura cuidadosa, tareas, notas y waypoints. Solo salen las piezas que ese jugador puede tener (las de OP, solo a OP).
+  - Pantalla en dos columnas de tarjetas: **Apartados** a la izquierda; **General**, **Fila rápida** y **Paneles** a la derecha. Cada tarjeta lleva «n/m» encendidas y «Todos / Ninguno».
+  - Cada apartado encendido enseña la tecla 1-0 que tendrá en el dock, y se renumera al tocar los interruptores. Las piezas apagadas salen con el nombre oscurecido.
+  - Las filas se aprietan (de 20 a 14 px) si la ventana es baja. El pie explica la pieza bajo el ratón y tiene «Mostrar todo», que lo enciende todo, también Menú 428.
+  - Se guarda en `config/carpet428/dock.json`, en el cliente y para todos los servidores: `hidden` con lo oculto (lo nuevo sale visible) y `enabled` con lo que va apagado por defecto y se ha encendido (hoy solo `tile:menu`).
+  - El dock se recoloca con lo que quede y las teclas 1-0 se renumeran con los apartados visibles. Si se oculta todo, Tab enseña al menos la cabecera. El cartel al entrar no se filtra.
 - **Al entrar:** el cartel de 5 s muestra la cabecera y las tareas, con la barra ámbar de progreso.
 - **Se mantiene:** dock fijado desde el logo (Esc cierra), 150 ms de gracia al abrir, el Tab pulsado no se cuela en la pantalla elegida y las notas fijadas arriba a la izquierda con el dock cerrado.
 
@@ -458,5 +474,5 @@ Antes eran una sola («STATS ADMIN» con pestañas). Ahora:
 
 1. Probar en juego todas las pantallas cambiadas.
 2. Traer lo último de `1.21.6` a `feature/rediseño` y resolver conflictos.
-3. Abrir la PR de `feature/rediseño` contra `1.21.6`.
+3. Sacar de borrador la PR de `feature/rediseño` contra `1.21.6` ([#3](https://github.com/Ronambulo/428Carpet/pull/3), abierta como borrador).
 4. Después, pasar los cambios a las ramas de versiones nuevas si ya existen.
