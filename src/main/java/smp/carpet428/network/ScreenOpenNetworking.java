@@ -36,6 +36,8 @@ public final class ScreenOpenNetworking {
                 case "actions" -> { if (Carpet428Settings.commandActions) CommandPacksNetworking.sendSnapshot(player, true); }
                 case "rules" -> { if (player.hasPermissionLevel(2)) CarpetRulesNetworking.sendSnapshot(player, true); }
                 case "stats", "registry" -> { if (Carpet428Settings.commandStats && player.hasPermissionLevel(2)) StatsNetworking.sendSnapshot(player, true); }
+                // Inventarios solo necesita la lista del Registro (bots y offline): sin abrir pantalla ni suscribirse.
+                case "inventories" -> { if (Carpet428Settings.commandStats && player.hasPermissionLevel(2)) StatsNetworking.sendSnapshot(player, false); }
             }
         }));
         ServerPlayNetworking.registerGlobalReceiver(MotdTasksSavePayload.ID, (payload, context) -> context.server().execute(() -> {

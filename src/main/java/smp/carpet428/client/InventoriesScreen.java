@@ -1,25 +1,55 @@
 package smp.carpet428.client;
 
+import com.google.gson.Gson;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.PlayerSkinDrawer;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.network.PlayerListEntry;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.world.GameMode;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiTextField;
+import smp.carpet428.network.ScreenOpenRequestPayload;
+import smp.carpet428.network.StatsNetworking.RegistryEntrySnapshot;
+import smp.carpet428.network.StatsNetworking.StatsSnapshot;
 
-/** Apartado Inventarios (OP): abre /viewinv de un jugador conectado, bot u offline. */
+/**
+ * Apartado Inventarios (OP): abre /viewinv de un jugador conectado, bot u offline.
+ * Jugadores y bots van en secciones separadas; los bots y las cuentas offline salen del Registro del servidor.
+ */
 final class InventoriesScreen extends MenuSubScreen {
+    private static final Gson GSON = new Gson();
     private static final int CARD_H = 24;
+    private static final int GAP = 5;
+    private static final int LABEL_H = 14;
+    private static final int CHIP_H = 16;
+    private static final int VIOLET = 0xFFB48CFF;
+    /** Nombres abiertos hace poco (esta sesión del juego), el más reciente primero. */
+    private static final LinkedList<String> RECENT = new LinkedList<>();
+
+    private record Card(String name, @Nullable PlayerListEntry entry, String uuid) {}
 
     private UiTextField nameField;
-    private int scroll;
+    private int scroll, contentH, listTop, listBottom;
+    private boolean draggingBar;
+    private @Nullable String tooltip;
+
+    /** uuid → tipo del Registro (HUMAN / BOT / UNKNOWN); vacío si el servidor no lo ha mandado. */
+    private final Map<String, String> typeByUuid = new HashMap<>();
+    private final Map<String, String> typeByName = new HashMap<>();
+    private final List<RegistryEntrySnapshot> registry = new ArrayList<>();
+    private boolean registryLoaded;
 
     InventoriesScreen(@Nullable Screen parent) {
         super("Inventarios", parent);
@@ -28,18 +58,75 @@ final class InventoriesScreen extends MenuSubScreen {
     @Override
     protected void init() {
         layout();
-        nameField = new UiTextField(textRenderer, panelX + 12, bodyTop() + 10, 180, 20, "Jugador (también offline)");
+        String old = nameField != null ? nameField.getText() : "";
+        nameField = new UiTextField(textRenderer, panelX + 12, bodyTop() + 10, 180, 20, "🔍 Filtrar o escribe un nombre offline…");
         nameField.setMaxLength(16);
+        nameField.setText(old);
+        nameField.setChangedListener(t -> scroll = 0);
         addSelectableChild(nameField);
+        setInitialFocus(nameField);
+        if (!registryLoaded && ClientPlayNetworking.canSend(ScreenOpenRequestPayload.ID)) {
+            ClientPlayNetworking.send(new ScreenOpenRequestPayload("inventories"));
+        }
+    }
+
+    /** Llega la instantánea del Registro (sin abrir pantalla): de ahí salen bots y cuentas offline. */
+    void acceptRegistry(String json) {
+        try {
+            StatsSnapshot snap = GSON.fromJson(json, StatsSnapshot.class);
+            if (snap == null || snap.entries == null) return;
+            registry.clear();
+            typeByUuid.clear();
+            typeByName.clear();
+            for (RegistryEntrySnapshot e : snap.entries) {
+                if (e == null || e.uuid == null) continue;
+                registry.add(e);
+                typeByUuid.put(e.uuid, e.type);
+                if (e.name != null && !e.name.isEmpty()) typeByName.put(e.name.toLowerCase(Locale.ROOT), e.type);
+            }
+            registryLoaded = true;
+        } catch (RuntimeException ignored) {
+        }
     }
 
     private void open(String name) {
         if (!name.matches("[A-Za-z0-9_.]{1,16}")) {
-            setFooter("Nombre de jugador no válido.", true);
+            setFooter(name.isEmpty() ? "Escribe un nombre o elige un jugador." : "Nombre de jugador no válido.", true);
             return;
         }
+        RECENT.removeIf(n -> n.equalsIgnoreCase(name));
+        RECENT.addFirst(name);
+        while (RECENT.size() > 8) RECENT.removeLast();
         command("viewinv " + name, false);
     }
+
+    private boolean isBot(PlayerListEntry e) {
+        String t = typeByUuid.get(e.getProfile().getId().toString());
+        if (t == null) t = typeByName.get(e.getProfile().getName().toLowerCase(Locale.ROOT));
+        return "BOT".equals(t);
+    }
+
+    private static String modeLetter(@Nullable GameMode m) {
+        if (m == null) return "";
+        return switch (m) {
+            case SURVIVAL -> "S";
+            case CREATIVE -> "C";
+            case SPECTATOR -> "E";
+            case ADVENTURE -> "A";
+        };
+    }
+
+    private static String modeName(@Nullable GameMode m) {
+        if (m == null) return "";
+        return switch (m) {
+            case SURVIVAL -> "Supervivencia";
+            case CREATIVE -> "Creativo";
+            case SPECTATOR -> "Espectador";
+            case ADVENTURE -> "Aventura";
+        };
+    }
+
+    // ---------------------------------------------------------------- render
 
     @Override
     public void render(DrawContext c, int mx, int my, float delta) {
@@ -48,62 +135,238 @@ final class InventoriesScreen extends MenuSubScreen {
         if (client == null || client.player == null) return;
         layout();
 
-        Collection<PlayerListEntry> entries = client.getNetworkHandler() != null ? client.getNetworkHandler().getPlayerList() : List.of();
-        List<PlayerListEntry> players = new ArrayList<>(entries);
-        players.sort(Comparator.comparing(e -> e.getProfile().getName().toLowerCase()));
+        String filter = nameField.getText().strip().toLowerCase(Locale.ROOT);
+        List<PlayerListEntry> online = client.getNetworkHandler() != null ? new ArrayList<>(client.getNetworkHandler().getPlayerList()) : new ArrayList<>();
+        online.sort(Comparator.comparing(e -> e.getProfile().getName().toLowerCase(Locale.ROOT)));
+        List<Card> players = new ArrayList<>(), bots = new ArrayList<>();
+        Set<String> onlineNames = new HashSet<>();
+        int humansOnline = 0, botsOnline = 0;
+        for (PlayerListEntry e : online) {
+            String n = e.getProfile().getName();
+            onlineNames.add(n.toLowerCase(Locale.ROOT));
+            boolean bot = isBot(e);
+            if (bot) botsOnline++;
+            else humansOnline++;
+            if (!filter.isEmpty() && !n.toLowerCase(Locale.ROOT).contains(filter)) continue;
+            (bot ? bots : players).add(new Card(n, e, e.getProfile().getId().toString()));
+        }
+        // Offline: primero los abiertos hace poco, luego el resto del Registro por nombre.
+        List<String> offline = new ArrayList<>();
+        Set<String> seen = new HashSet<>(onlineNames);
+        for (String n : RECENT) {
+            if (seen.add(n.toLowerCase(Locale.ROOT)) && (filter.isEmpty() || n.toLowerCase(Locale.ROOT).contains(filter))) offline.add(n);
+        }
+        int recentCount = offline.size();
+        List<String> rest = new ArrayList<>();
+        for (RegistryEntrySnapshot e : registry) {
+            if (e.name == null || e.name.isEmpty() || !e.playerdata) continue;
+            if (seen.add(e.name.toLowerCase(Locale.ROOT)) && (filter.isEmpty() || e.name.toLowerCase(Locale.ROOT).contains(filter))) rest.add(e.name);
+        }
+        rest.sort(String.CASE_INSENSITIVE_ORDER);
+        offline.addAll(rest);
 
-        drawFrame(c, "INVENTARIOS", "Inventario, ender chest y modo de juego de jugadores y bots (/viewinv)",
-            "Clic en un jugador para abrir su inventario  ·  escribe un nombre para cuentas offline", mx, my);
+        String sub = humansOnline + (humansOnline == 1 ? " jugador" : " jugadores")
+            + (registryLoaded ? " · " + botsOnline + (botsOnline == 1 ? " bot" : " bots") : "") + " conectados";
+        drawFrame(c, "INVENTARIOS", sub, "Clic abre /viewinv  ·  S/C/E/A = modo de juego  ·  Enter abre el primero o el nombre escrito", mx, my);
 
         int x = panelX + 12;
         int w = panelW - 24;
         int top = bodyTop() + 10;
-        int fieldW = Math.min(220, w - 90);
+        int bw = textRenderer.getWidth("Abrir") + 24;
+        int fieldW = w - bw - 6;
         nameField.setBoxBounds(x, top, fieldW, 20);
         nameField.renderBox(c, x, top, fieldW, 20, mx, my, delta);
-        button(c, x + fieldW + 6, top, 70, 20, "Abrir", false, mx, my, () -> open(nameField.getText().trim()));
+        int bx = x + fieldW + 6;
+        boolean hb = over(bx, top, bw, 20, mx, my);
+        Theme428.drawCard(c, bx, top, bw, 20, hb ? 0xFF28503A : 0xFF1F3A2A, 0xFF5FD38A);
+        c.drawText(textRenderer, "Abrir", bx + (bw - textRenderer.getWidth("Abrir")) / 2, top + 6, 0xFFC8F5D8, false);
+        hits.add(new Hit(bx, top, bw, 20, this::openTyped));
 
-        int gridTop = top + 30;
-        label(c, "CONECTADOS  " + players.size(), x, gridTop);
-        gridTop += 12;
-        int gridBottom = bodyBottom() - 8;
-        int cols = w >= 420 ? 3 : 2;
-        int cw = (w - (cols - 1) * 5) / cols;
-        int rowsVisible = Math.max(1, (gridBottom - gridTop + 5) / (CARD_H + 5));
-        int rows = (players.size() + cols - 1) / cols;
-        scroll = MathHelper.clamp(scroll, 0, Math.max(0, rows - rowsVisible));
+        listTop = top + 28;
+        listBottom = bodyBottom() - 6;
+        int view = listBottom - listTop;
+        boolean bar = contentH > view;
+        int cw0 = bar ? w - 8 : w;
+        int cols = cw0 >= 420 ? 3 : 2;
+        int cw = (cw0 - (cols - 1) * GAP) / cols;
+        scroll = Math.max(0, Math.min(scroll, Math.max(0, contentH - view)));
+        boolean inList = my >= listTop && my < listBottom;
         String self = client.player.getGameProfile().getName();
-        for (int i = scroll * cols; i < players.size(); i++) {
-            int row = i / cols - scroll;
-            if (row >= rowsVisible) break;
-            PlayerListEntry e = players.get(i);
-            String name = e.getProfile().getName();
-            int cx = x + (i % cols) * (cw + 5);
-            int cy = gridTop + row * (CARD_H + 5);
-            boolean hover = over(cx, cy, cw, CARD_H, mx, my);
+
+        tooltip = null;
+        c.enableScissor(x, listTop, x + w, listBottom);
+        int y = listTop - scroll;
+        int start = y;
+        if (players.isEmpty() && bots.isEmpty() && offline.isEmpty()) {
+            String msg = filter.isEmpty() ? "No hay nadie conectado." : "Nadie coincide · Enter abre «" + nameField.getText().strip() + "» offline";
+            c.drawCenteredTextWithShadow(textRenderer, msg, x + w / 2, y + 14, Theme428.TEXT_SECONDARY);
+            y += 34;
+        }
+        if (!players.isEmpty()) {
+            label(c, "JUGADORES  " + players.size(), x + 2, y + 2);
+            y += LABEL_H;
+            y = drawGrid(c, players, false, x, y, cw, cols, self, mx, my, inList);
+        }
+        if (!bots.isEmpty()) {
+            label(c, "BOTS  " + bots.size(), x + 2, y + 2);
+            y += LABEL_H;
+            y = drawGrid(c, bots, true, x, y, cw, cols, self, mx, my, inList);
+        }
+        if (!offline.isEmpty()) {
+            label(c, (recentCount > 0 && rest.isEmpty() ? "RECIENTES OFFLINE  " : "OFFLINE  ") + offline.size(), x + 2, y + 2);
+            y += LABEL_H;
+            int cx = x;
+            for (int i = 0; i < offline.size(); i++) {
+                String n = offline.get(i);
+                int chipW = textRenderer.getWidth(n) + 14 + (i < recentCount ? 10 : 0);
+                if (cx + chipW > x + cw0 && cx > x) {
+                    cx = x;
+                    y += CHIP_H + 4;
+                }
+                boolean vis = inList && y >= listTop - CHIP_H && y < listBottom;
+                boolean hover = vis && over(cx, y, chipW, CHIP_H, mx, my);
+                Theme428.drawCard(c, cx, y, chipW, CHIP_H, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG, hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+                int tx = cx + 7;
+                if (i < recentCount) {
+                    c.drawText(textRenderer, "↺", tx, y + 4, Theme428.TEXT_MUTED, false);
+                    tx += 10;
+                }
+                c.drawText(textRenderer, n, tx, y + 4, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                if (vis) hits.add(new Hit(cx, y, chipW, CHIP_H, () -> open(n)));
+                cx += chipW + 4;
+            }
+            y += CHIP_H + 4;
+        } else if (!registryLoaded && filter.isEmpty()) {
+            label(c, "OFFLINE", x + 2, y + 2);
+            y += LABEL_H;
+            c.drawText(textRenderer, "Escribe el nombre exacto y pulsa Abrir.", x + 2, y + 2, Theme428.TEXT_MUTED, false);
+            y += 14;
+        }
+        c.disableScissor();
+        contentH = y - start;
+        if (contentH > view) Theme428.drawScrollbar(c, x + w - 4, listTop, listBottom, contentH, view, scroll, draggingBar);
+        if (tooltip != null) c.drawTooltip(textRenderer, net.minecraft.text.Text.literal(tooltip), mx, my);
+    }
+
+    private int drawGrid(DrawContext c, List<Card> cards, boolean bots, int x, int y, int cw, int cols, String self, int mx, int my, boolean inList) {
+        for (int i = 0; i < cards.size(); i++) {
+            Card card = cards.get(i);
+            int cx = x + (i % cols) * (cw + GAP);
+            int cy = y + (i / cols) * (CARD_H + GAP);
+            if (cy + CARD_H < listTop || cy > listBottom) continue;
+            boolean vis = inList && cy + CARD_H > listTop && cy < listBottom;
+            boolean hover = vis && over(cx, cy, cw, CARD_H, mx, my);
             Theme428.drawCard(c, cx, cy, cw, CARD_H, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG,
                 hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-            PlayerSkinDrawer.draw(c, e.getSkinTextures(), cx + 6, cy + 4, 16);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, name, cw - 40), cx + 28, cy + 8,
-                hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
-            if (name.equals(self)) {
-                c.drawText(textRenderer, "tú", cx + cw - 6 - textRenderer.getWidth("tú"), cy + 8, Theme428.TEXT_MUTED, false);
+            if (card.entry() != null) PlayerSkinDrawer.draw(c, card.entry().getSkinTextures(), cx + 6, cy + 4, 16);
+            int right = cx + cw - 6;
+            GameMode gm = card.entry() != null ? card.entry().getGameMode() : null;
+            String mode = modeLetter(gm);
+            if (!mode.isEmpty()) {
+                int mw = textRenderer.getWidth(mode) + 8;
+                right -= mw;
+                boolean creative = gm == GameMode.CREATIVE;
+                Theme428.drawCard(c, right, cy + 6, mw, 12, 0xFF141820, creative ? 0xFF6B5426 : Theme428.BORDER_SUBTLE);
+                c.drawText(textRenderer, mode, right + 4, cy + 8, creative ? 0xFFF0B44C : Theme428.TEXT_SECONDARY, false);
+                if (hover && over(right, cy + 6, mw, 12, mx, my)) tooltip = modeName(gm);
+                right -= 4;
             }
-            hits.add(new Hit(cx, cy, cw, CARD_H, () -> open(name)));
+            if (bots) {
+                int bw = textRenderer.getWidth("BOT") + 8;
+                right -= bw;
+                Theme428.drawCard(c, right, cy + 6, bw, 12, 0xFF1C1628, 0xFF4A3A6E);
+                c.drawText(textRenderer, "BOT", right + 4, cy + 8, VIOLET, false);
+                right -= 4;
+            }
+            if (card.name().equals(self)) {
+                right -= textRenderer.getWidth("tú");
+                c.drawText(textRenderer, "tú", right, cy + 8, Theme428.TEXT_MUTED, false);
+                right -= 4;
+            }
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, card.name(), right - (cx + 28)), cx + 28, cy + 8,
+                hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            if (vis) hits.add(new Hit(cx, cy, cw, CARD_H, () -> open(card.name())));
         }
-        Theme428.drawScrollbar(c, x + w - 4, gridTop, gridBottom, rows, rowsVisible, scroll, false);
+        int rows = (cards.size() + cols - 1) / cols;
+        return y + rows * (CARD_H + GAP) + 3;
+    }
+
+    /** Enter / Abrir: coincidencia exacta, si no la primera que coincide, si no el nombre escrito (offline). */
+    private void openTyped() {
+        String typed = nameField.getText().strip();
+        if (typed.isEmpty()) {
+            setFooter("Escribe un nombre o elige un jugador.", true);
+            return;
+        }
+        String lower = typed.toLowerCase(Locale.ROOT);
+        String first = null;
+        List<String> candidates = new ArrayList<>();
+        if (client != null && client.getNetworkHandler() != null) {
+            List<PlayerListEntry> online = new ArrayList<>(client.getNetworkHandler().getPlayerList());
+            online.sort(Comparator.comparing(e -> e.getProfile().getName().toLowerCase(Locale.ROOT)));
+            for (PlayerListEntry e : online) candidates.add(e.getProfile().getName());
+        }
+        candidates.addAll(RECENT);
+        for (RegistryEntrySnapshot e : registry) if (e.name != null && !e.name.isEmpty()) candidates.add(e.name);
+        for (String n : candidates) {
+            if (n.equalsIgnoreCase(typed)) {
+                open(n);
+                return;
+            }
+            if (first == null && n.toLowerCase(Locale.ROOT).contains(lower)) first = n;
+        }
+        open(first != null ? first : typed);
+    }
+
+    // ---------------------------------------------------------------- entrada
+
+    @Override
+    public boolean mouseClicked(double mx, double my, int button) {
+        if (button == 0 && contentH > listBottom - listTop && mx >= panelX + panelW - 20 && mx < panelX + panelW - 6 && my >= listTop && my < listBottom) {
+            draggingBar = true;
+            dragTo(my);
+            return true;
+        }
+        return super.mouseClicked(mx, my, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (draggingBar && button == 0) {
+            dragTo(my);
+            return true;
+        }
+        return super.mouseDragged(mx, my, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int button) {
+        if (button == 0 && draggingBar) {
+            draggingBar = false;
+            return true;
+        }
+        return super.mouseReleased(mx, my, button);
+    }
+
+    private void dragTo(double my) {
+        int view = listBottom - listTop;
+        int max = Math.max(0, contentH - view);
+        if (max == 0) return;
+        int bar = Math.max(22, view * view / Math.max(1, contentH));
+        double f = (my - listTop - bar / 2.0) / Math.max(1.0, view - bar);
+        scroll = (int) Math.round(Math.max(0, Math.min(1, f)) * max);
     }
 
     @Override
     public boolean mouseScrolled(double mx, double my, double h, double v) {
-        scroll -= (int) Math.signum(v);
+        scroll = Math.max(0, scroll - (int) Math.signum(v) * 24);
         return true;
     }
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (nameField.isFocused() && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
-            open(nameField.getText().trim());
+            openTyped();
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);

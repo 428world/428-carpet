@@ -126,8 +126,8 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | Buscar | P2 | Hecho |
 | Acciones · paquetes | P2 | Hecho, falta probar en juego |
 | Acciones · editor | P3 | Hecho, falta probar en juego |
-| Inventarios (OP) | P3 | Pendiente |
-| Inventario de bot / jugador | P3 | Pendiente |
+| Inventarios (OP) | P3 | Hecho |
+| Inventario de bot / jugador | P3 | Hecho, falta probar en juego |
 | Registro (OP) | P1 | Hecho, falta probar en juego |
 | Stats · Scoreboards (OP) | P2 | Hecho, falta probar en juego |
 | Rules (OP) | P1 | Hecho, falta probar en juego |
@@ -340,6 +340,24 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 - Al guardar se quitan los comandos vacíos y se comprueba que el nombre no esté repetido. Salir con cambios pide confirmación (segunda pulsación); si el paquete era nuevo y no se guardó, desaparece.
 - Solo lectura (no OP): sin asas, ▶, ⋯, añadir, Eliminar ni Guardar; queda «▶ Probar».
 - No hay selector de etiqueta: la categoría (Granjas/Bots) se deduce sola en la lista.
+
+### Inventarios (`InventoriesScreen`)
+
+- Subtítulo con el recuento: «N jugadores · M bots conectados».
+- Un solo campo que filtra todo; «Abrir» en verde. Enter o Abrir abren la coincidencia exacta, si no la primera que coincide y, si nadie coincide, el nombre escrito como cuenta offline.
+- Secciones **Jugadores** y **Bots** con tarjetas (cara, nombre, chip BOT violeta, «tú») y la letra del modo de juego: S, C (en ámbar), E, A; al pasar el ratón por la letra sale el nombre del modo.
+- Sección **Offline**: chips con las cuentas del Registro que tienen playerdata y no están conectadas. Las abiertas hace poco van primero con ↺ (se recuerdan mientras el juego está abierto).
+- Bots y offline salen del Registro: la pantalla pide `inventories` y el servidor manda la instantánea del Registro sin abrir pantalla ni suscribir al jugador. Si `commandStats` está apagado, todos salen como jugadores y no hay lista offline (se puede escribir el nombre).
+- Lista con scroll por píxeles, rueda y barra arrastrable.
+
+### Inventario de bot / jugador (`BotInventoryScreen`)
+
+- Marco oscuro Theme428 en lugar del gris vanilla. Cabecera con «← Inventarios» (vuelve a la lista), nombre, chip BOT / EN LÍNEA / OFFLINE y una línea con dimensión y coordenadas (si el bot está a tu alcance) o «se guarda al cerrar» en offline.
+- Fila superior: modelo, armadura y offhand en una fila, **mano principal** como 9 ranuras con el objeto de cada una (la activa en ámbar; clic para cambiarla) y **modo** con palabras. Creativo no aparece si no tienes permiso.
+- Inventario y ender chest lado a lado; tu inventario debajo. La ranura activa también se marca en la barra rápida.
+- Abajo a la derecha: nota de estado, «Traer aquí» (solo bots, OP; hace `tp <bot> <tú>`) y «Expulsar…», que pide un segundo clic en 3 s para confirmar.
+- «Dar OP» / «Quitar OP» encima (jugadores y bots conectados), solo si tienes nivel 3; ejecuta `/op` o `/deop` con tus permisos. Si el objetivo es OP sale un chip OP ámbar en la cabecera.
+- Las posiciones de los slots están en `BotInventoryScreenHandler`, que comparten cliente y servidor.
 
 ### Reglas (`CarpetRulesScreen`)
 
