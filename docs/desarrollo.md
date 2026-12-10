@@ -124,8 +124,8 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | Mapa de exploración | P2 | Hecho, falta probar en juego |
 | Waypoints | P2 | Hecho, falta probar en juego |
 | Buscar | P2 | Hecho |
-| Acciones · paquetes | P2 | Pendiente |
-| Acciones · editor | P3 | Pendiente |
+| Acciones · paquetes | P2 | Hecho, falta probar en juego |
+| Acciones · editor | P3 | Hecho, falta probar en juego |
 | Inventarios (OP) | P3 | Pendiente |
 | Inventario de bot / jugador | P3 | Pendiente |
 | Registro (OP) | P1 | Hecho, falta probar en juego |
@@ -302,6 +302,44 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 - **Cabecera:** «en main_storage · N contenedores revisados al buscar». No hay «escaneado hace…»: cada búsqueda vuelve a leer los cofres (como `/find`), así que el dato siempre es actual.
 - **Pie:** atajos y, para OP, `/finder scan <pos1> <pos2> <nombre>` · `/finder list`.
 - **Red:** `finder_query` (cliente → servidor: lugar, texto, marcar) y `finder_result` (JSON). Hacen el mismo cálculo que `/find` y `/count` en `FinderNetworking`; `__all__` recorre todos los almacenes. Si el servidor no tiene el paquete, la pantalla usa los comandos de antes y el resultado sale en el chat.
+
+### Acciones · paquetes (`CommandPacksScreen`)
+
+- Base `MenuSubScreen`: cabecera «ACCIONES» con «N paquetes · M granjas encendidas».
+- Fila de arriba: filtro (nombre y descripción) y chips **Todos / Granjas / Bots / ★**.
+  - Con «Todos» y sin filtro, la lista sale agrupada bajo etiquetas: ★ Favoritos, Granjas, Bots y Otros.
+  - «Granjas»: nombres con «farm»/«granja» o pares On/Off que no son de bots. «Bots»: algún paso empieza por `/player`.
+- Filas de una línea: nombre en blanco, chip ON/OFF (verde si está encendida) y, en gris, la descripción o el primer comando, los pasos y la última ejecución («hace 2 h por X»).
+- Los pares **X On / X Off** se agrupan solos en una fila con «▶ On» y «■ Off». Si además existe «X Once» (o «X 1x»), se añade como botón «1×».
+  - Se agrupan si el nombre base coincide sin espacios ni guiones, por ejemplo «Blaze Farm Off» con «BlazeFarm ON».
+  - El estado lo decide cuál de On/Off se ejecutó el último. El botón verde es la acción que toca (encender si está apagada o no se sabe). Los demás botones son grises y el ⋯ va sin borde.
+  - «Nunca ejecutado» aparece en los pares que no se han lanzado nunca.
+- Clic en la fila: abre el editor (en los pares, el de On).
+- Menú **⋯**:
+  - Editar (o «Ver» sin permisos). En los pares hay una entrada para cada paquete.
+  - Añadir o quitar de favoritos.
+  - Duplicar y Borrar, solo para OP. Borrar pide un segundo clic de confirmación.
+  - El antiguo «×» con Shift ya no existe.
+- «+ Nuevo paquete» en el pie, solo para quien puede editar. Pone un nombre único («Nuevo paquete 2»…).
+- Favoritos: solo en el cliente, por servidor, en `config/carpet428/action_favorites.json`.
+- Servidor:
+  - `CommandPack` gana `lastRun` (epoch ms) y `lastBy`.
+  - `CommandRunner.start` los anota con `CommandPackStore.markRun` y reenvía la lista a todos. Vale tanto desde la pantalla como con `!!nombre`.
+  - `CommandPackStore.replace` ignora los valores que mande el cliente y conserva los del servidor.
+
+### Acciones · editor (`CommandPackEditorScreen`)
+
+- Base `MenuSubScreen` con cabecera propia: «← Acciones», nombre del paquete (● ámbar si hay cambios) y «Guardado / Sin guardar · N comandos · X s en total». La × cierra el menú entero.
+- Nombre y descripción en una fila. Los comandos se ven con la raíz en violeta y los selectores `@` en azul, recortados por la derecha. Clic en un paso para editarlo en línea; Enter o clic fuera lo cierran.
+- Las esperas son un chip «⏱ N s» entre pasos (clic para cambiarlas, × al pasar el ratón). Valores de 0 a 3600 s, como pide el servidor.
+- Autocompletado automático como el del chat (`ChatInputSuggestor`): al escribir un comando salen las sugerencias debajo del campo (o encima si no caben). Tab o flechas para elegir y completar, igual que en el chat; se colorean los argumentos.
+- Validación con el árbol de comandos del cliente: «⚠ comando desconocido», «no se entiende «…»» o «comando incompleto». Solo avisa, no impide guardar.
+- Por paso (OP): asa ⠿ para arrastrar y reordenar, ▶ para probar ese comando (se ejecuta como el jugador, no como servidor) y ⋯ con editar, duplicar, subir/bajar, añadir espera debajo, convertir en espera/comando y borrar.
+- Debajo de la lista: «+ Comando», «+ Espera» y «Pegar varios…», que añade una línea por comando del portapapeles («espera 2» o «wait 2» crea una espera).
+- Pie: «Eliminar» en rojo a la izquierda (pide un segundo clic), «▶ Probar» y «Guardar Ctrl S» en verde. Probar con cambios guarda antes de ejecutar, porque el servidor ejecuta la versión guardada.
+- Al guardar se quitan los comandos vacíos y se comprueba que el nombre no esté repetido. Salir con cambios pide confirmación (segunda pulsación); si el paquete era nuevo y no se guardó, desaparece.
+- Solo lectura (no OP): sin asas, ▶, ⋯, añadir, Eliminar ni Guardar; queda «▶ Probar».
+- No hay selector de etiqueta: la categoría (Granjas/Bots) se deduce sola en la lista.
 
 ### Reglas (`CarpetRulesScreen`)
 

@@ -19,6 +19,8 @@ public final class CommandRunner {
         CommandPack pack = CommandPackStore.get(packId);
         if (pack == null || !RUNNING.add(packId)) return false;
         JOBS.add(new Job(server, requester, packId, pack));
+        CommandPackStore.markRun(pack, requester != null ? requester.getGameProfile().getName() : "");
+        smp.carpet428.network.CommandPacksNetworking.broadcast(server);
         announce(server, Text.literal("[Actions] ").formatted(Formatting.DARK_GRAY)
             .append(Text.literal("Ejecutando: " + pack.name).formatted(Formatting.AQUA)));
         return true;

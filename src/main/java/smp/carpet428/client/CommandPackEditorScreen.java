@@ -1,189 +1,129 @@
 package smp.carpet428.client;
 
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.StringReader;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.ChatInputSuggestor;
+import net.minecraft.text.OrderedText;
+import net.minecraft.text.Style;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.tooltip.Tooltip;
-import net.minecraft.text.Text;
+import net.minecraft.client.network.ClientPlayNetworkHandler;
+import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
 import smp.carpet428.actions.CommandPack;
 import smp.carpet428.actions.CommandStep;
 import smp.carpet428.client.ui.Theme428;
-import smp.carpet428.client.ui.UiButton;
-import smp.carpet428.client.ui.UiScreen;
 import smp.carpet428.client.ui.UiTextField;
 
-/** The second screen works as both an OP editor and a safe read-only runner. */
-final class CommandPackEditorScreen extends UiScreen {
-    private static final int STEP_ROW_H = 24;
+/**
+ * Editor de un paquete de acciones (OP) y vista de solo lectura para el resto.
+ * Las esperas se pintan como un chip ⏱ entre pasos; los comandos se reordenan arrastrando el asa ⠿.
+ */
+final class CommandPackEditorScreen extends MenuSubScreen {
+    private static final int CMD_H = 20;
+    private static final int WAIT_H = 14;
+    private static final int GAP = 3;
+    private static final int ADD_H = 16;
+    private static final int MENU_ROW_H = 16;
+    private static final int MAX_STEPS = 128;
+    private static final Pattern PASTE_WAIT = Pattern.compile("^(?:wait|espera|sleep|delay)\\s+(\\d{1,4})\\s*s?$", Pattern.CASE_INSENSITIVE);
 
-    private final Screen parent;
+    private static final int VIOLET = 0xFFB48CFF;
+    private static final int BLUE = 0xFF6AA7FF;
+    private static final int AMBER = 0xFFF0B44C;
+    private static final int RED = 0xFFE0605A;
+
+    private record MenuItem(String text, boolean danger, Runnable action) {}
+
     private final List<CommandPack> packs;
     private final CommandPack pack;
     private final boolean canEdit;
-    private UiTextField name, description;
-    private final List<UiTextField> stepFields = new ArrayList<>();
-    private UiButton deleteButton, saveButton;
-    private String runFeedback = "";
-    private int feedbackColor = Theme428.ACCENT_GREEN;
+    private boolean isNew;
+
+    private UiTextField name, description, stepField;
+    private int editing = -1;
+    /** Autocompletado del chat para el comando que se está editando (null si no se edita un comando). */
+    private @Nullable ChatInputSuggestor suggestor;
+    /** El sugeridor pinta siempre en y=72; se desplaza con la matriz hasta debajo (o encima) del campo. */
+    private int suggestOffset;
+
     private String savedName, savedDescription;
     private List<CommandStep> savedCommands;
-    private int commandScroll;
-    private boolean draggingCommandScrollbar;
-    private boolean dirty;
+
+    private int scroll, listTop, listBottom, contentH;
+    private boolean draggingBar;
+    private int dragFrom = -1;
+    private int dragMouseY;
+    /** Posición (y relativa al contenido, alto) de cada paso del último frame. */
+    private final List<int[]> itemPos = new ArrayList<>();
+
+    private int menuFor = -1;
+    private int menuX, menuY;
+    private final List<Hit> menuHits = new ArrayList<>();
+
+    private boolean confirmDelete, confirmDiscard;
+    private @Nullable Hit deleteHit;
+    private final Map<String, String> checkCache = new HashMap<>();
 
     CommandPackEditorScreen(Screen parent, List<CommandPack> packs, CommandPack pack, boolean canEdit) {
-        super(Text.literal("Editar paquete"));
-        this.parent = parent;
+        this(parent, packs, pack, canEdit, false);
+    }
+
+    CommandPackEditorScreen(Screen parent, List<CommandPack> packs, CommandPack pack, boolean canEdit, boolean isNew) {
+        super("Editar paquete", parent);
         this.packs = packs;
         this.pack = pack;
         this.canEdit = canEdit;
+        this.isNew = isNew;
         captureSavedState();
     }
 
     @Override
     protected void init() {
-        clearChildren();
-        stepFields.clear();
-        computePanel(Math.min(640, (int) (width * 0.76)), Math.min(430, (int) (height * 0.80)));
+        layout();
+        name = new UiTextField(textRenderer, 0, 0, 100, 20, "Nombre del paquete");
+        name.setMaxLength(80);
+        name.setText(nz(pack.name));
+        name.setEditable(canEdit);
+        name.setChangedListener(t -> { pack.name = t; confirmDiscard = false; });
+        addSelectableChild(name);
 
-        addDrawableChild(UiButton.ghost(panelX + 10, panelY + 10, 24, 24, "\u2190", b -> close()));
+        description = new UiTextField(textRenderer, 0, 0, 100, 20, canEdit ? "Descripción opcional" : "Sin descripción");
+        description.setMaxLength(240);
+        description.setText(nz(pack.description));
+        description.setEditable(canEdit);
+        description.setChangedListener(t -> { pack.description = t; confirmDiscard = false; });
+        addSelectableChild(description);
 
-        int fieldW = panelW - 28;
-        name = field(panelX + 14, panelY + 62, fieldW, pack.name, 80, "Nombre del paquete");
-        description = field(panelX + 14, panelY + 98, fieldW, pack.description, 240, "Descripción opcional");
-
-        int visibleRows = visibleStepRows();
-        commandScroll = Math.max(0, Math.min(commandScroll, maxCommandScroll()));
-        int stepListTop = panelY + 142;
-
-        for (int i = 0; i < visibleRows && i + commandScroll < pack.commands.size(); i++) {
-            int index = i + commandScroll;
-            int y = stepListTop + i * STEP_ROW_H;
-            CommandStep step = pack.commands.get(index);
-
-            boolean isCmd = step.type == CommandStep.Type.COMMAND;
-            UiButton type = UiButton.secondary(panelX + 14, y, 64, 19, isCmd ? "CMD" : "ESPERA", b -> {
-                commit();
-                CommandStep current = pack.commands.get(index);
-                current.type = current.type == CommandStep.Type.COMMAND ? CommandStep.Type.WAIT : CommandStep.Type.COMMAND;
-                current.value = current.type == CommandStep.Type.WAIT ? "1" : "say ";
-                dirty = true;
-                init();
-            });
-            type.setCustomAccent(isCmd ? Theme428.ACCENT_CYAN : Theme428.ACCENT_GOLD);
-            type.setVariant(UiButton.Variant.PRIMARY);
-            type.setTooltip(Tooltip.of(Text.literal("Alternar entre comando y espera")));
-            type.active = canEdit;
-            addDrawableChild(type);
-
-            int inputW = panelW - 134;
-            if (isCmd) {
-                stepFields.add(field(panelX + 84, y, inputW, step.value, 2048, "Comando de servidor"));
-            } else {
-                stepFields.add(field(panelX + 84, y, inputW, step.value, 8, "Segundos de espera"));
-            }
-
-            UiButton remove = UiButton.danger(panelX + panelW - 44, y, 24, 19, "\u00D7", b -> {
-                commit();
-                if (index < pack.commands.size()) {
-                    pack.commands.remove(index);
-                    dirty = true;
-                }
-                init();
-            });
-            remove.setTooltip(Tooltip.of(Text.literal("Eliminar esta línea")));
-            remove.active = canEdit;
-            addDrawableChild(remove);
-        }
-
-        int footerY = panelY + panelH - 28;
-        UiButton newLine = UiButton.secondary(panelX + 14, footerY, 108, 20, "+ Nueva línea", b -> {
-            commit();
-            pack.commands.add(new CommandStep(CommandStep.Type.COMMAND, "say "));
-            dirty = true;
-            commandScroll = maxCommandScroll();
-            init();
+        stepField = new UiTextField(textRenderer, 0, 0, 100, 16, "");
+        stepField.setVisible(false);
+        stepField.setChangedListener(t -> {
+            if (editing >= 0 && editing < pack.commands.size()) pack.commands.get(editing).value = t;
+            confirmDiscard = false;
+            if (suggestor != null) suggestor.refresh();
         });
-        newLine.active = canEdit;
-        addDrawableChild(newLine);
-
-        deleteButton = UiButton.danger(panelX + panelW - 260, footerY, 72, 20, "Eliminar", b -> {
-            if (!canEdit || !hasShiftDown()) return;
-            packs.remove(pack);
-            sortAndSave();
-            client.setScreen(parent);
-        });
-        deleteButton.active = false;
-        addDrawableChild(deleteButton);
-
-        addDrawableChild(UiButton.success(panelX + panelW - 182, footerY, 80, 20, "Ejecutar", b -> {
-            commit();
-            CommandPacksRequest.run(pack);
-            runFeedback = "Ejecutando paquete…";
-            feedbackColor = Theme428.ACCENT_GREEN;
-        }));
-
-        saveButton = UiButton.primary(panelX + panelW - 96, footerY, 82, 20, "Guardar", b -> {
-            if (!hasUniqueName(name.getText())) return;
-            commit();
-            sortAndSave();
-            captureSavedState();
-            dirty = false;
-            runFeedback = "Guardado.";
-            feedbackColor = Theme428.ACCENT_GREEN;
-        });
-        saveButton.active = false;
-        addDrawableChild(saveButton);
+        addSelectableChild(stepField);
+        if (editing >= 0) startEdit(editing);
     }
 
-    private int visibleStepRows() {
-        return Math.max(3, (panelH - 200) / STEP_ROW_H);
+    // ---------------------------------------------------------------- estado
+
+    private static String nz(String s) {
+        return s == null ? "" : s;
     }
 
-    private UiTextField field(int x, int y, int w, String v, int max, String hint) {
-        UiTextField f = new UiTextField(textRenderer, x, y, w, 19, hint);
-        f.setMaxLength(max);
-        f.setText(v == null ? "" : v);
-        f.setEditable(canEdit);
-        if (canEdit) f.setChangedListener(value -> dirty = true);
-        addDrawableChild(f);
-        return f;
-    }
-
-    private void commit() {
-        if (name == null) return;
-        pack.name = name.getText().trim();
-        pack.description = description.getText().trim();
-        int visible = Math.min(stepFields.size(), pack.commands.size() - commandScroll);
-        for (int i = 0; i < visible; i++) {
-            pack.commands.get(commandScroll + i).value = stepFields.get(i).getText().trim();
-        }
-    }
-
-    private void sortAndSave() {
-        packs.sort(Comparator.comparing(p -> p.name == null ? "" : p.name, String.CASE_INSENSITIVE_ORDER));
-        CommandPacksRequest.save(packs);
-    }
-
-    private boolean hasUniqueName(String proposed) {
-        String candidate = proposed == null ? "" : proposed.strip();
-        if (candidate.isEmpty()) {
-            runFeedback = "El paquete necesita un nombre.";
-            feedbackColor = Theme428.ACCENT_RED;
-            return false;
-        }
-        String key = candidate.toLowerCase(Locale.ROOT);
-        for (CommandPack other : packs) {
-            if (other != pack && other.name != null && other.name.strip().toLowerCase(Locale.ROOT).equals(key)) {
-                runFeedback = "Ya existe un paquete llamado '" + other.name + "'.";
-                feedbackColor = Theme428.ACCENT_RED;
-                return false;
-            }
-        }
-        return true;
+    private static String stripSlash(String s) {
+        s = nz(s).strip();
+        return s.startsWith("/") ? s.substring(1) : s;
     }
 
     private void captureSavedState() {
@@ -201,105 +141,671 @@ final class CommandPackEditorScreen extends UiScreen {
 
     private static List<CommandStep> copySteps(List<CommandStep> source) {
         List<CommandStep> copy = new ArrayList<>();
-        if (source != null) {
-            for (CommandStep step : source) {
-                if (step != null) copy.add(new CommandStep(step.type, step.value));
-            }
-        }
+        if (source != null) for (CommandStep s : source) if (s != null) copy.add(new CommandStep(s.type, s.value));
         return copy;
     }
 
-    @Override
-    public void render(DrawContext c, int mx, int my, float d) {
-        computePanel(Math.min(640, (int) (width * 0.76)), Math.min(430, (int) (height * 0.80)));
-        if (deleteButton != null) deleteButton.active = canEdit && hasShiftDown();
-        if (saveButton != null) saveButton.active = canEdit && dirty;
-
-        renderBackground(c, mx, my, d);
-        Theme428.drawPanel(c, panelX, panelY, panelW, panelH);
-        Theme428.drawHeader(c, panelX, panelY, panelW, 44);
-        c.fill(panelX + 1, panelY + 1, panelX + 4, panelY + 43, Theme428.ACCENT_GOLD);
-
-        String titleTxt = (pack.name == null || pack.name.isBlank()) ? "NUEVO PAQUETE" : pack.name;
-        c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, titleTxt, panelW - 180), panelX + 38, panelY + 10, Theme428.TEXT_PRIMARY);
-        c.drawText(textRenderer, canEdit ? "Modo edición" : "Solo lectura", panelX + 38, panelY + 25,
-            canEdit ? Theme428.ACCENT_CYAN : Theme428.ACCENT_GOLD, false);
-        drawCloseButton(c, mx, my);
-
-        c.drawText(textRenderer, "NOMBRE", panelX + 14, panelY + 51, Theme428.TEXT_MUTED, false);
-        c.drawText(textRenderer, "DESCRIPCIÓN", panelX + 14, panelY + 87, Theme428.TEXT_MUTED, false);
-        c.drawText(textRenderer, "PASOS  ·  CMD se ejecuta como servidor  ·  ESPERA usa segundos", panelX + 14, panelY + 128, Theme428.TEXT_SECONDARY, false);
-
-        int fieldW = panelW - 28;
-        if (name != null) name.renderBox(c, panelX + 14, panelY + 62, fieldW, 19, mx, my, d);
-        if (description != null) description.renderBox(c, panelX + 14, panelY + 98, fieldW, 19, mx, my, d);
-
-        int stepListTop = panelY + 142;
-        int visibleRows = visibleStepRows();
-        int stepListBottom = stepListTop + visibleRows * STEP_ROW_H;
-        int inputW = panelW - 134;
-
-        if (pack.commands.isEmpty()) {
-            c.drawCenteredTextWithShadow(textRenderer, "Añade una línea; usa CMD para alternar a espera.", width / 2, stepListTop + 40, Theme428.TEXT_MUTED);
-        } else {
-            for (int i = 0; i < stepFields.size(); i++) {
-                int y = stepListTop + i * STEP_ROW_H;
-                stepFields.get(i).renderBox(c, panelX + 84, y, inputW, 19, mx, my, d);
-            }
-            if (maxCommandScroll() > 0) {
-                Theme428.drawScrollbar(c, panelX + panelW - 12, stepListTop, stepListBottom,
-                    pack.commands.size(), visibleRows, commandScroll, draggingCommandScrollbar);
-            }
+    private boolean dirty() {
+        if (isNew) return true;
+        if (!nz(pack.name).strip().equals(nz(savedName).strip())) return true;
+        if (!nz(pack.description).strip().equals(nz(savedDescription).strip())) return true;
+        if (pack.commands.size() != savedCommands.size()) return true;
+        for (int i = 0; i < pack.commands.size(); i++) {
+            CommandStep a = pack.commands.get(i), b = savedCommands.get(i);
+            if (a.type != b.type || !nz(a.value).strip().equals(nz(b.value).strip())) return true;
         }
+        return false;
+    }
 
-        Theme428.drawFooter(c, panelX, panelY + panelH - 36, panelW, panelY + panelH);
-        if (!runFeedback.isEmpty()) {
-            c.drawText(textRenderer, runFeedback, panelX + 14, panelY + panelH - 50, feedbackColor, false);
+    private int commandCount() {
+        int n = 0;
+        for (CommandStep s : pack.commands) if (s.type == CommandStep.Type.COMMAND) n++;
+        return n;
+    }
+
+    private int totalSeconds() {
+        int t = 0;
+        for (CommandStep s : pack.commands) {
+            if (s.type != CommandStep.Type.WAIT) continue;
+            try { t += Integer.parseInt(nz(s.value).strip()); } catch (NumberFormatException ignored) { }
         }
+        return t;
+    }
 
-        super.render(c, mx, my, d);
+    private static String duration(int s) {
+        if (s < 60) return s + " s";
+        int m = s / 60, r = s % 60;
+        return r == 0 ? m + " min" : m + " min " + r + " s";
+    }
 
-        if (isCloseButtonHit(mx, my)) {
-            c.drawTooltip(textRenderer, Text.literal("Cerrar"), mx, my);
-        } else if (deleteButton != null && deleteButton.isMouseOver(mx, my)) {
-            c.drawTooltip(textRenderer, Text.literal(!canEdit ? "Solo OP" : (hasShiftDown() ? "Clic para eliminar este paquete" : "Mantén Shift para habilitar Eliminar")), mx, my);
+    // ---------------------------------------------------------------- edición
+
+    private void startEdit(int i) {
+        if (!canEdit || i < 0 || i >= pack.commands.size()) return;
+        closeMenu();
+        editing = i;
+        CommandStep s = pack.commands.get(i);
+        boolean wait = s.type == CommandStep.Type.WAIT;
+        stepField.setTextPredicate(wait ? t -> t.matches("\\d{0,4}") : t -> true);
+        stepField.setMaxLength(wait ? 4 : 2048);
+        suggestor = null;
+        stepField.setRenderTextProvider((text, first) -> OrderedText.styledForwardsVisitedString(text, Style.EMPTY));
+        stepField.setText(nz(s.value));
+        stepField.setVisible(true);
+        if (!wait && client != null) {
+            suggestor = new ChatInputSuggestor(client, this, stepField, textRenderer, true, true, 0, 7, false, 0xD0000000);
+            suggestor.setWindowActive(true);
+            suggestor.refresh();
+        }
+        setFocused(stepField);
+        stepField.setFocused(true);
+        stepField.setCursorToEnd(false);
+    }
+
+    private void stopEdit() {
+        if (editing < 0) return;
+        editing = -1;
+        suggestor = null;
+        stepField.setFocused(false);
+        stepField.setVisible(false);
+        if (getFocused() == stepField) setFocused(null);
+    }
+
+    private boolean full() {
+        if (pack.commands.size() < MAX_STEPS) return false;
+        setFooter("Máximo " + MAX_STEPS + " pasos por paquete.", true);
+        return true;
+    }
+
+    private void addCommand() {
+        if (full()) return;
+        stopEdit();
+        pack.commands.add(new CommandStep(CommandStep.Type.COMMAND, ""));
+        scroll = Integer.MAX_VALUE;
+        startEdit(pack.commands.size() - 1);
+    }
+
+    private void addWait(int at) {
+        if (full()) return;
+        stopEdit();
+        pack.commands.add(at, new CommandStep(CommandStep.Type.WAIT, "1"));
+        if (at == pack.commands.size() - 1) scroll = Integer.MAX_VALUE;
+    }
+
+    private void pasteMany() {
+        stopEdit();
+        String clip = client == null ? "" : nz(client.keyboard.getClipboard());
+        int added = 0;
+        for (String raw : clip.split("\\R")) {
+            String line = raw.strip();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            if (pack.commands.size() >= MAX_STEPS) break;
+            Matcher m = PASTE_WAIT.matcher(line);
+            if (m.matches()) pack.commands.add(new CommandStep(CommandStep.Type.WAIT, Integer.toString(Integer.parseInt(m.group(1)))));
+            else pack.commands.add(new CommandStep(CommandStep.Type.COMMAND, line));
+            added++;
+        }
+        if (added == 0) setFooter("El portapapeles está vacío. Copia los comandos, uno por línea («espera 2» para esperar).", true);
+        else {
+            setFooter("Añadidos " + added + (added == 1 ? " paso" : " pasos") + " del portapapeles.", false);
+            scroll = Integer.MAX_VALUE;
         }
     }
 
+    private void move(int from, int to) {
+        stopEdit();
+        if (from < 0 || from >= pack.commands.size()) return;
+        to = Math.max(0, Math.min(pack.commands.size() - 1, to));
+        if (from == to) return;
+        CommandStep s = pack.commands.remove(from);
+        pack.commands.add(to, s);
+    }
+
+    private void remove(int i) {
+        stopEdit();
+        if (i >= 0 && i < pack.commands.size()) pack.commands.remove(i);
+    }
+
+    private void duplicate(int i) {
+        if (full()) return;
+        stopEdit();
+        CommandStep s = pack.commands.get(i);
+        pack.commands.add(i + 1, new CommandStep(s.type, s.value));
+    }
+
+    private void toggleType(int i) {
+        stopEdit();
+        CommandStep s = pack.commands.get(i);
+        if (s.type == CommandStep.Type.COMMAND) {
+            s.type = CommandStep.Type.WAIT;
+            s.value = "1";
+        } else {
+            s.type = CommandStep.Type.COMMAND;
+            s.value = "";
+            startEdit(i);
+        }
+    }
+
+    private void runStep(int i) {
+        if (client == null || client.player == null) return;
+        String cmd = stripSlash(pack.commands.get(i).value);
+        if (cmd.isEmpty()) return;
+        client.player.networkHandler.sendChatCommand(cmd);
+        setFooter("Probado como tú: /" + cmd, false);
+    }
+
+    /** Comprueba nombre, quita comandos vacíos y valida esperas. Devuelve false (y lo dice en el pie) si no se puede guardar. */
+    private boolean save() {
+        stopEdit();
+        String n = nz(pack.name).strip();
+        if (n.isEmpty()) {
+            setFooter("El paquete necesita un nombre.", true);
+            return false;
+        }
+        for (CommandPack other : packs) {
+            if (other != pack && other.name != null && other.name.strip().equalsIgnoreCase(n)) {
+                setFooter("Ya existe un paquete llamado «" + other.name.strip() + "».", true);
+                return false;
+            }
+        }
+        pack.commands.removeIf(s -> s.type == CommandStep.Type.COMMAND && nz(s.value).isBlank());
+        for (CommandStep s : pack.commands) {
+            s.value = nz(s.value).strip();
+            if (s.type == CommandStep.Type.WAIT) {
+                int v;
+                try { v = Integer.parseInt(s.value); } catch (NumberFormatException e) { v = -1; }
+                if (v < 0 || v > 3600) {
+                    setFooter("Las esperas van de 0 a 3600 segundos.", true);
+                    return false;
+                }
+                s.value = Integer.toString(v);
+            }
+        }
+        pack.name = n;
+        pack.description = nz(pack.description).strip();
+        if (!name.getText().equals(pack.name)) name.setText(pack.name);
+        packs.sort(Comparator.comparing(p -> nz(p.name), String.CASE_INSENSITIVE_ORDER));
+        CommandPacksRequest.save(packs);
+        captureSavedState();
+        isNew = false;
+        confirmDiscard = false;
+        setFooter("Guardado.", false);
+        return true;
+    }
+
+    private void test() {
+        if (canEdit && dirty()) {
+            if (!save()) return;
+            CommandPacksRequest.run(pack);
+            setFooter("Guardado y ejecutando «" + pack.name + "»…", false);
+        } else {
+            CommandPacksRequest.run(pack);
+            setFooter("Ejecutando «" + nz(pack.name) + "»…", false);
+        }
+    }
+
+    private void deletePack() {
+        packs.remove(pack);
+        if (!isNew) CommandPacksRequest.save(packs);
+        if (client != null) client.setScreen(parent);
+    }
+
+    /** Sale a target. Con cambios sin guardar pide confirmación la primera vez. */
+    private void leave(@Nullable Screen target) {
+        if (canEdit && dirty() && !confirmDiscard) {
+            confirmDiscard = true;
+            setFooter("Hay cambios sin guardar · vuelve a pulsar para descartarlos (o Ctrl+S para guardar).", true);
+            return;
+        }
+        if (canEdit) {
+            restoreSavedState();
+            if (isNew) packs.remove(pack);
+        }
+        if (client != null) client.setScreen(target);
+    }
+
+    @Override
+    public void close() {
+        leave(parent);
+    }
+
+    // ---------------------------------------------------------------- validación
+
+    /** "" si el comando parece válido para el árbol de comandos que conoce el cliente; si no, el aviso. */
+    private String check(String value) {
+        if (!canEdit || client == null || client.getNetworkHandler() == null) return "";
+        String cmd = stripSlash(value);
+        if (cmd.isEmpty()) return "";
+        return checkCache.computeIfAbsent(cmd, k -> {
+            try {
+                ClientPlayNetworkHandler nh = client.getNetworkHandler();
+                return parse(nh.getCommandDispatcher(), nh.getCommandSource(), k);
+            } catch (RuntimeException e) {
+                return "";
+            }
+        });
+    }
+
+    private static <S> String parse(CommandDispatcher<S> d, S source, String cmd) {
+        String root = cmd.split(" ", 2)[0];
+        if (d.getRoot().getChild(root) == null) return "comando desconocido";
+        ParseResults<S> r = d.parse(new StringReader(cmd), source);
+        if (r.getReader().canRead()) {
+            String rest = r.getReader().getRemaining();
+            return "no se entiende «" + (rest.length() > 14 ? rest.substring(0, 14) + "…" : rest) + "»";
+        }
+        if (r.getContext().getLastChild().getCommand() == null) return "comando incompleto";
+        return "";
+    }
+
+    // ---------------------------------------------------------------- render
+
+    @Override
+    public void render(DrawContext c, int mx, int my, float delta) {
+        super.render(c, mx, my, delta);
+        hits.clear();
+        menuHits.clear();
+        layout();
+        if (menuFor >= pack.commands.size()) closeMenu();
+
+        // Cabecera propia: ← Acciones · título (● si hay cambios) · resumen · ×
+        Theme428.drawPanel(c, panelX, panelY, panelW, panelH);
+        Theme428.drawHeader(c, panelX, panelY, panelW, HEADER_H);
+        c.fill(panelX + 1, panelY + 1, panelX + 4, panelY + HEADER_H - 1, Theme428.ACCENT_GOLD);
+        String back = "← Acciones";
+        int bw = textRenderer.getWidth(back) + 14;
+        boolean hb = over(panelX + 10, panelY + 12, bw, 20, mx, my);
+        if (hb) Theme428.drawCard(c, panelX + 10, panelY + 12, bw, 20, Theme428.CARD_HOVER, Theme428.BORDER_SUBTLE);
+        c.drawText(textRenderer, back, panelX + 17, panelY + 18, hb ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+        hits.add(new Hit(panelX + 10, panelY + 12, bw, 20, () -> leave(parent)));
+
+        boolean dirty = canEdit && dirty();
+        int tx = panelX + 10 + bw + 10;
+        String title = nz(pack.name).isBlank() ? "Paquete sin nombre" : pack.name.strip();
+        title = Theme428.ellipsize(textRenderer, title, panelW - (tx - panelX) - 60);
+        c.drawTextWithShadow(textRenderer, title, tx, panelY + 10, Theme428.TEXT_PRIMARY);
+        if (dirty) c.drawText(textRenderer, "●", tx + textRenderer.getWidth(title) + 5, panelY + 10, AMBER, false);
+        int cmds = commandCount();
+        String sub = (!canEdit ? "Solo lectura" : dirty ? (isNew ? "Nuevo · sin guardar" : "Sin guardar") : "Guardado")
+            + " · " + cmds + (cmds == 1 ? " comando" : " comandos");
+        int secs = totalSeconds();
+        if (secs > 0) sub += " · " + duration(secs) + " en total";
+        c.drawText(textRenderer, sub, tx, panelY + 25, dirty ? AMBER : Theme428.TEXT_SECONDARY, false);
+        drawCloseButton(c, mx, my);
+        hits.add(new Hit(panelX + panelW - 28, panelY + 10, 20, 20, () -> leave(null)));
+
+        int x = panelX + 12;
+        int w = panelW - 24;
+        int py = bodyTop() + 10;
+
+        // Nombre y descripción
+        int nameW = Math.max(120, w * 2 / 5);
+        name.setBoxBounds(x, py, nameW, 20);
+        name.renderBox(c, x, py, nameW, 20, mx, my, delta);
+        description.setBoxBounds(x + nameW + 6, py, w - nameW - 6, 20);
+        description.renderBox(c, x + nameW + 6, py, w - nameW - 6, 20, mx, my, delta);
+        py += 30;
+
+        label(c, "PASOS", x + 2, py);
+        String note = "CMD se ejecuta como servidor";
+        c.drawText(textRenderer, note, x + w - textRenderer.getWidth(note), py, Theme428.TEXT_MUTED, false);
+        py += 12;
+
+        drawFooter(c, mx, my);
+
+        // Lista de pasos
+        listTop = py;
+        listBottom = bodyBottom() - 6;
+        int view = listBottom - listTop;
+        itemPos.clear();
+        int cy = 0;
+        for (CommandStep s : pack.commands) {
+            int h = s.type == CommandStep.Type.WAIT ? WAIT_H : CMD_H;
+            itemPos.add(new int[] {cy, h});
+            cy += h + GAP;
+        }
+        int addY = cy;
+        contentH = cy + (canEdit ? ADD_H + 2 : 0);
+        if (pack.commands.isEmpty()) contentH = Math.max(contentH, 40 + (canEdit ? ADD_H : 0));
+
+        if (dragFrom >= 0) {
+            if (my < listTop + 12) scroll -= 4;
+            else if (my > listBottom - 12) scroll += 4;
+        }
+        scroll = Math.max(0, Math.min(scroll, Math.max(0, contentH - view)));
+        int rowW = contentH > view ? w - 8 : w;
+        boolean inList = my >= listTop && my < listBottom;
+
+        c.enableScissor(x, listTop, x + w, listBottom);
+        int top = listTop - scroll;
+        if (pack.commands.isEmpty()) {
+            String msg = canEdit ? "Sin pasos · añade un comando o pega varios a la vez" : "Este paquete no tiene pasos.";
+            c.drawCenteredTextWithShadow(textRenderer, msg, x + w / 2, top + 14, Theme428.TEXT_SECONDARY);
+            addY = 34;
+        }
+        for (int i = 0; i < pack.commands.size(); i++) {
+            int ry = top + itemPos.get(i)[0];
+            int h = itemPos.get(i)[1];
+            if (ry + h <= listTop || ry >= listBottom) continue;
+            boolean vis = ry >= listTop && ry + h <= listBottom;
+            if (pack.commands.get(i).type == CommandStep.Type.WAIT) drawWait(c, i, x, ry, rowW, vis && inList, mx, my);
+            else drawCommand(c, i, x, ry, rowW, vis && inList, mx, my, delta);
+        }
+        if (dragFrom >= 0) {
+            int target = dropIndex(dragMouseY);
+            int ly = target < itemPos.size() ? top + itemPos.get(target)[0] - 2 : top + addY - 2;
+            c.fill(x, ly, x + rowW, ly + 1, Theme428.TEXT_PRIMARY);
+        }
+        if (canEdit) {
+            int ay = top + addY;
+            if (ay + ADD_H > listTop && ay < listBottom) drawAddRow(c, x, ay, mx, my, ay >= listTop && ay + ADD_H <= listBottom && inList);
+        }
+        c.disableScissor();
+        if (contentH > view) Theme428.drawScrollbar(c, x + w - 4, listTop, listBottom, contentH, view, scroll, draggingBar);
+
+        if (menuFor >= 0) drawMenu(c, mx, my);
+        else if (suggestor != null && editing >= 0 && stepField.boxY() + 16 > listTop && stepField.boxY() < listBottom) {
+            // Ventana de sugerencias debajo del campo; si no cabe, encima.
+            int fieldTop = stepField.boxY();
+            suggestOffset = fieldTop + 17 + 7 * 12 <= height ? fieldTop + 17 - 72 : fieldTop - 1 - 7 * 12 - 72;
+            c.createNewRootLayer();
+            c.getMatrices().pushMatrix();
+            c.getMatrices().translate(0, suggestOffset);
+            suggestor.render(c, mx, my - suggestOffset);
+            c.getMatrices().popMatrix();
+        }
+    }
+
+    private void drawFooter(DrawContext c, int mx, int my) {
+        Theme428.drawFooter(c, panelX, bodyBottom(), panelW, panelY + panelH);
+        int fy = bodyBottom() + 2;
+        int fh = FOOTER_H - 4;
+        int left = panelX + 12;
+        int right = panelX + panelW - 12;
+
+        if (canEdit) {
+            String sv = "Guardar";
+            String kb = "Ctrl S";
+            int sw = textRenderer.getWidth(sv) + 8 + textRenderer.getWidth(kb) + 16;
+            int sx = right - sw;
+            boolean hover = over(sx, fy, sw, fh, mx, my) && menuFor < 0;
+            Theme428.drawCard(c, sx, fy, sw, fh, hover ? 0xFF28503A : 0xFF1F3A2A, 0xFF5FD38A);
+            c.drawText(textRenderer, sv, sx + 8, fy + (fh - 7) / 2, 0xFFC8F5D8, false);
+            c.drawText(textRenderer, kb, sx + 8 + textRenderer.getWidth(sv) + 8, fy + (fh - 7) / 2, 0xFF5FD38A, false);
+            hits.add(new Hit(sx, fy, sw, fh, this::save));
+            right = sx - 4;
+        }
+        String pr = "▶ Probar";
+        int pw = textRenderer.getWidth(pr) + 16;
+        button(c, right - pw, fy, pw, fh, pr, false, mx, my, this::test);
+        right -= pw + 8;
+
+        if (canEdit) {
+            String del = confirmDelete ? "¿Seguro? Pulsa otra vez" : "Eliminar";
+            int dw = textRenderer.getWidth(del) + 16;
+            boolean hover = over(left, fy, dw, fh, mx, my) && menuFor < 0;
+            Theme428.drawCard(c, left, fy, dw, fh, confirmDelete ? 0xFF5A2229 : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG, 0xFF6A2A28);
+            c.drawText(textRenderer, del, left + 8, fy + (fh - 7) / 2, 0xFFFF9B95, false);
+            deleteHit = new Hit(left, fy, dw, fh, () -> {
+                if (confirmDelete) deletePack();
+                else confirmDelete = true;
+            });
+            hits.add(deleteHit);
+            left += dw + 8;
+        }
+        String hint = footer != null ? footer
+            : canEdit ? "⠿ arrastra para ordenar · clic en un paso para editarlo" : "Solo lectura · solo los OP pueden editar";
+        int color = footer != null ? footerColor : Theme428.TEXT_MUTED;
+        if (right - left > 20) c.drawText(textRenderer, Theme428.ellipsize(textRenderer, hint, right - left), left, bodyBottom() + 7, color, false);
+    }
+
+    private void drawCommand(DrawContext c, int i, int x, int y, int w, boolean interactive, int mx, int my, float delta) {
+        CommandStep s = pack.commands.get(i);
+        String warn = editing == i ? "" : check(s.value);
+        boolean dragged = dragFrom == i;
+        boolean hover = interactive && menuFor < 0 && dragFrom < 0 && over(x, y, w, CMD_H, mx, my);
+        int border = !warn.isEmpty() ? 0xFF6A2A28 : dragged || editing == i ? Theme428.BORDER_BRIGHT : hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE;
+        Theme428.drawCard(c, x, y, w, CMD_H, dragged ? Theme428.CARD_SELECTED : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG, border);
+
+        int ty = y + (CMD_H - 7) / 2;
+        int cx = x + 6;
+        // ⠿ y número (solo comandos)
+        int num = 0;
+        for (int k = 0; k <= i; k++) if (pack.commands.get(k).type == CommandStep.Type.COMMAND) num++;
+        if (canEdit) {
+            boolean hh = interactive && over(x, y, 12, CMD_H, mx, my) && menuFor < 0;
+            c.drawText(textRenderer, "⠿", cx, ty, hh || dragged ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+            if (interactive) hits.add(new Hit(x, y, 14, CMD_H, () -> {
+                stopEdit();
+                dragFrom = i;
+                dragMouseY = my;
+            }));
+            cx += 10;
+        }
+        String ns = Integer.toString(num);
+        c.drawText(textRenderer, ns, cx, ty, Theme428.TEXT_MUTED, false);
+        cx += Math.max(12, textRenderer.getWidth(ns) + 5);
+        // chip CMD
+        Theme428.drawCard(c, cx, y + 4, 26, 12, 0xFF141C28, 0xFF2C4A73);
+        c.drawText(textRenderer, "CMD", cx + 13 - textRenderer.getWidth("CMD") / 2, y + 6, BLUE, false);
+        cx += 32;
+
+        // Botones a la derecha (OP): ▶ y ⋯
+        int right = x + w - 4;
+        if (canEdit) {
+            int mxp = right - 16;
+            boolean open = menuFor == i;
+            boolean hm = interactive && over(mxp, y + 2, 16, 16, mx, my) && menuFor < 0;
+            if (open || hm) Theme428.drawCard(c, mxp, y + 2, 16, 16, Theme428.CARD_HOVER, Theme428.BORDER_SUBTLE);
+            c.drawText(textRenderer, "⋯", mxp + (16 - textRenderer.getWidth("⋯")) / 2, y + 6, open || hm ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+            if (interactive) hits.add(new Hit(mxp, y + 2, 16, 16, () -> {
+                if (open) closeMenu();
+                else {
+                    stopEdit();
+                    menuFor = i;
+                    menuX = mxp + 16;
+                    menuY = y + 20;
+                }
+            }));
+            int px = mxp - 4 - 20;
+            if (!stripSlash(s.value).isEmpty()) {
+                if (interactive) button(c, px, y + 2, 20, 16, "▶", false, mx, my, () -> runStep(i));
+                else Theme428.drawCard(c, px, y + 2, 20, 16, Theme428.CARD_BG, Theme428.BORDER_SUBTLE);
+            }
+            right = px - 6;
+        }
+        if (!warn.isEmpty()) {
+            String wt = "⚠ " + warn;
+            int ww = Math.min(textRenderer.getWidth(wt), (right - cx) / 2);
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, wt, ww), right - ww, ty, RED, false);
+            right -= ww + 6;
+        }
+
+        if (editing == i) {
+            stepField.setBoxBounds(cx - 4, y + 2, right - cx + 4, 16);
+            stepField.renderBox(c, cx - 4, y + 2, right - cx + 4, 16, mx, my, delta);
+        } else {
+            String v = stripSlash(s.value);
+            if (v.isEmpty()) c.drawText(textRenderer, canEdit ? "(vacío · clic para escribir)" : "(vacío)", cx, ty, Theme428.TEXT_MUTED, false);
+            else drawHighlighted(c, "/" + v, cx, ty, right - cx);
+            if (canEdit && interactive) hits.add(new Hit(cx - 4, y, right - cx + 4, CMD_H, () -> startEdit(i)));
+        }
+    }
+
+    /** Raíz del comando en violeta, selectores en azul; recorta por la derecha. */
+    private void drawHighlighted(DrawContext c, String cmd, int x, int y, int maxW) {
+        String[] parts = cmd.split(" ", -1);
+        int cx = x;
+        for (int k = 0; k < parts.length; k++) {
+            String t = (k > 0 ? " " : "") + parts[k];
+            int color = k == 0 ? VIOLET : parts[k].startsWith("@") ? BLUE : Theme428.TEXT_PRIMARY;
+            int tw = textRenderer.getWidth(t);
+            if (cx + tw > x + maxW) {
+                String rest = String.join(" ", java.util.Arrays.copyOfRange(parts, k, parts.length));
+                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, (k > 0 ? " " : "") + rest, x + maxW - cx), cx, y, color, false);
+                return;
+            }
+            c.drawText(textRenderer, t, cx, y, color, false);
+            cx += tw;
+        }
+    }
+
+    private void drawWait(DrawContext c, int i, int x, int y, int w, boolean interactive, int mx, int my) {
+        CommandStep s = pack.commands.get(i);
+        int cx = x + 34;
+        if (editing == i) {
+            c.drawText(textRenderer, "⏱", cx, y + 3, AMBER, false);
+            stepField.setBoxBounds(cx + 10, y, 40, WAIT_H);
+            stepField.renderBox(c, cx + 10, y, 40, WAIT_H, mx, my, 0);
+            c.drawText(textRenderer, "s · Enter para aceptar", cx + 56, y + 3, Theme428.TEXT_MUTED, false);
+            return;
+        }
+        boolean valid = nz(s.value).strip().matches("\\d{1,4}") && Integer.parseInt(nz(s.value).strip()) <= 3600;
+        String label = "⏱ " + (valid ? duration(Integer.parseInt(s.value.strip())) : nz(s.value).strip() + " s?");
+        int cw = textRenderer.getWidth(label) + 10;
+        boolean hover = interactive && menuFor < 0 && dragFrom < 0 && over(cx, y, cw, WAIT_H, mx, my);
+        int bc = valid ? 0xFF6B5426 : 0xFF6A2A28;
+        Theme428.drawCard(c, cx, y + 1, cw, WAIT_H - 2, hover ? 0xFF2A2416 : 0xFF1C1912, hover ? AMBER : bc);
+        c.drawText(textRenderer, label, cx + 5, y + 3, valid ? AMBER : RED, false);
+        if (canEdit && interactive) {
+            hits.add(new Hit(cx, y, cw, WAIT_H, () -> startEdit(i)));
+            boolean rowHover = menuFor < 0 && dragFrom < 0 && over(x, y, w, WAIT_H, mx, my);
+            if (rowHover) {
+                int xx = cx + cw + 4;
+                boolean hx = over(xx, y, 12, WAIT_H, mx, my);
+                c.drawText(textRenderer, "×", xx + 3, y + 3, hx ? RED : Theme428.TEXT_MUTED, false);
+                hits.add(new Hit(xx, y, 12, WAIT_H, () -> remove(i)));
+            }
+        }
+    }
+
+    private void drawAddRow(DrawContext c, int x, int y, int mx, int my, boolean interactive) {
+        int cx = x;
+        String[] labels = {"+ Comando", "+ Espera"};
+        Runnable[] actions = {this::addCommand, () -> addWait(pack.commands.size())};
+        for (int k = 0; k < labels.length; k++) {
+            int bw = textRenderer.getWidth(labels[k]) + 14;
+            button(c, cx, y, bw, ADD_H, labels[k], false, mx, my, interactive ? actions[k] : null);
+            cx += bw + 4;
+        }
+        String paste = "Pegar varios…";
+        int pw = textRenderer.getWidth(paste) + 14;
+        boolean hp = interactive && over(cx, y, pw, ADD_H, mx, my) && menuFor < 0;
+        c.drawText(textRenderer, paste, cx + 7, y + (ADD_H - 7) / 2, hp ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+        if (interactive) hits.add(new Hit(cx, y, pw, ADD_H, this::pasteMany));
+        if (hp) {
+            String tip = "Pega del portapapeles, un comando por línea";
+            c.drawText(textRenderer, tip, cx + pw + 4, y + (ADD_H - 7) / 2, Theme428.TEXT_MUTED, false);
+        }
+    }
+
+    private List<MenuItem> menuItems(int i) {
+        List<MenuItem> items = new ArrayList<>();
+        CommandStep s = pack.commands.get(i);
+        boolean cmd = s.type == CommandStep.Type.COMMAND;
+        items.add(new MenuItem("Editar", false, () -> startEdit(i)));
+        items.add(new MenuItem("Duplicar", false, () -> { closeMenu(); duplicate(i); }));
+        if (i > 0) items.add(new MenuItem("Subir", false, () -> { closeMenu(); move(i, i - 1); }));
+        if (i < pack.commands.size() - 1) items.add(new MenuItem("Bajar", false, () -> { closeMenu(); move(i, i + 1); }));
+        items.add(new MenuItem("Añadir espera debajo", false, () -> { closeMenu(); addWait(i + 1); }));
+        items.add(new MenuItem(cmd ? "Convertir en espera" : "Convertir en comando", false, () -> { closeMenu(); toggleType(i); }));
+        items.add(new MenuItem("Borrar paso", true, () -> { closeMenu(); remove(i); }));
+        return items;
+    }
+
+    private void drawMenu(DrawContext c, int mx, int my) {
+        List<MenuItem> items = menuItems(menuFor);
+        int mw = 0;
+        for (MenuItem it : items) mw = Math.max(mw, textRenderer.getWidth(it.text));
+        mw += 16;
+        int mh = items.size() * MENU_ROW_H + 4;
+        int x = Math.max(panelX + 6, menuX - mw);
+        int y = menuY;
+        if (y + mh > panelY + panelH - 4) y = Math.max(panelY + 4, menuY - 24 - mh);
+        c.createNewRootLayer();
+        Theme428.drawCard(c, x, y, mw, mh, Theme428.HEADER_BG, Theme428.BORDER_BRIGHT);
+        for (int k = 0; k < items.size(); k++) {
+            MenuItem it = items.get(k);
+            int ry = y + 2 + k * MENU_ROW_H;
+            boolean hover = over(x, ry, mw, MENU_ROW_H, mx, my);
+            if (hover) c.fill(x + 1, ry, x + mw - 1, ry + MENU_ROW_H, it.danger ? 0xFF5A2229 : Theme428.CARD_SELECTED);
+            if (it.danger && k > 0) c.fill(x + 4, ry, x + mw - 4, ry + 1, Theme428.BORDER_SUBTLE);
+            int color = it.danger ? 0xFFFCA5A5 : hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY;
+            c.drawText(textRenderer, it.text, x + 8, ry + 4, color, false);
+            menuHits.add(new Hit(x, ry, mw, MENU_ROW_H, it.action));
+        }
+        menuHits.add(new Hit(x, y, mw, mh, () -> {}));
+    }
+
+    private void closeMenu() {
+        menuFor = -1;
+    }
+
+    /** Índice donde caería el paso arrastrado según la y del ratón. */
+    private int dropIndex(int my) {
+        int top = listTop - scroll;
+        for (int k = 0; k < itemPos.size(); k++) {
+            int[] p = itemPos.get(k);
+            if (my < top + p[0] + p[1] / 2) return k;
+        }
+        return itemPos.size();
+    }
+
+    // ---------------------------------------------------------------- entrada
+
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
-        if (button == 0 && isCloseButtonHit(mx, my)) {
-            close();
+        if (menuFor >= 0) {
+            if (button == 0) {
+                for (Hit h : List.copyOf(menuHits)) {
+                    if (h.contains(mx, my)) {
+                        h.action().run();
+                        return true;
+                    }
+                }
+            }
+            closeMenu();
             return true;
         }
-        int stepListTop = panelY + 142;
-        int stepListBottom = stepListTop + visibleStepRows() * STEP_ROW_H;
-        if (button == 0 && maxCommandScroll() > 0 && mx >= panelX + panelW - 16 && mx <= panelX + panelW - 4 && my >= stepListTop && my <= stepListBottom) {
-            commit();
-            draggingCommandScrollbar = true;
-            updateCommandScroll(my);
+        if (suggestor != null && suggestor.mouseClicked(mx, my - suggestOffset, button)) return true;
+        boolean wasConfirmDelete = confirmDelete;
+        confirmDelete = false;
+        if (button == 0 && contentH > listBottom - listTop && mx >= panelX + panelW - 20 && mx < panelX + panelW - 6 && my >= listTop && my < listBottom) {
+            draggingBar = true;
+            dragTo(my);
             return true;
+        }
+        // Clic fuera del paso que se está editando: se cierra la edición (el valor ya está escrito).
+        if (editing >= 0) {
+            int bx = stepField.boxX(), by = stepField.boxY();
+            boolean inside = mx >= bx && mx < bx + stepField.getWidth() + 12 && my >= by && my < by + 16;
+            if (!inside) stopEdit();
+            else return super.mouseClicked(mx, my, button);
+        }
+        if (button == 0) {
+            for (Hit h : List.copyOf(hits)) {
+                if (h.contains(mx, my)) {
+                    if (getFocused() == name || getFocused() == description) {
+                        getFocused().setFocused(false);
+                        setFocused(null);
+                    }
+                    if (h == deleteHit) confirmDelete = wasConfirmDelete; // el propio botón decide
+                    h.action().run();
+                    return true;
+                }
+            }
         }
         return super.mouseClicked(mx, my, button);
     }
 
     @Override
-    public boolean mouseScrolled(double mx, double my, double h, double v) {
-        int stepListTop = panelY + 142;
-        int stepListBottom = stepListTop + visibleStepRows() * STEP_ROW_H;
-        if (mx >= panelX + 14 && mx < panelX + panelW - 10 && my >= stepListTop && my < stepListBottom && maxCommandScroll() > 0) {
-            commit();
-            commandScroll = Math.max(0, Math.min(maxCommandScroll(), commandScroll - (int) Math.signum(v)));
-            init();
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (button == 0 && dragFrom >= 0) {
+            dragMouseY = (int) my;
             return true;
         }
-        return super.mouseScrolled(mx, my, h, v);
-    }
-
-    @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        if (draggingCommandScrollbar && button == 0) {
-            updateCommandScroll(my);
+        if (draggingBar && button == 0) {
+            dragTo(my);
             return true;
         }
         return super.mouseDragged(mx, my, button, dx, dy);
@@ -307,33 +813,61 @@ final class CommandPackEditorScreen extends UiScreen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
-        if (button == 0 && draggingCommandScrollbar) {
-            draggingCommandScrollbar = false;
+        if (button == 0 && dragFrom >= 0) {
+            int target = dropIndex((int) my);
+            int from = dragFrom;
+            dragFrom = -1;
+            if (target > from) target--;
+            move(from, target);
+            return true;
+        }
+        if (button == 0 && draggingBar) {
+            draggingBar = false;
             return true;
         }
         return super.mouseReleased(mx, my, button);
     }
 
-    private int maxCommandScroll() {
-        return Math.max(0, pack.commands.size() - visibleStepRows());
-    }
-
-    private void updateCommandScroll(double mouseY) {
-        int max = maxCommandScroll();
+    private void dragTo(double my) {
+        int view = listBottom - listTop;
+        int max = Math.max(0, contentH - view);
         if (max == 0) return;
-        int listTop = panelY + 142;
-        int visibleRows = visibleStepRows();
-        int listBottom = listTop + visibleRows * STEP_ROW_H;
-        int track = listBottom - listTop;
-        int barH = Math.max(22, track * visibleRows / pack.commands.size());
-        double fraction = (mouseY - listTop - barH / 2.0) / Math.max(1.0, track - barH);
-        commandScroll = (int) Math.round(Math.max(0.0, Math.min(1.0, fraction)) * max);
-        init();
+        int bar = Math.max(22, view * view / Math.max(1, contentH));
+        double f = (my - listTop - bar / 2.0) / Math.max(1.0, view - bar);
+        scroll = (int) Math.round(Math.max(0, Math.min(1, f)) * max);
     }
 
     @Override
-    public void close() {
-        if (canEdit) restoreSavedState();
-        client.setScreen(parent);
+    public boolean mouseScrolled(double mx, double my, double h, double v) {
+        if (suggestor != null && suggestor.isOpen() && suggestor.mouseScrolled(v)) return true;
+        if (v != 0) {
+            closeMenu();
+            scroll = Math.max(0, scroll - (int) Math.signum(v) * 24);
+            return true;
+        }
+        return super.mouseScrolled(mx, my, h, v);
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (suggestor != null && editing >= 0 && suggestor.keyPressed(keyCode, scanCode, modifiers)) return true;
+        if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            if (menuFor >= 0) closeMenu();
+            else if (editing >= 0) stopEdit();
+            else if (getFocused() == name || getFocused() == description) {
+                getFocused().setFocused(false);
+                setFocused(null);
+            } else leave(parent);
+            return true;
+        }
+        if (canEdit && keyCode == GLFW.GLFW_KEY_S && hasControlDown()) {
+            save();
+            return true;
+        }
+        if (editing >= 0 && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
+            stopEdit();
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 }
