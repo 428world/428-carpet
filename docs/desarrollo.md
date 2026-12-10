@@ -75,7 +75,7 @@ Cambios de API que más código tocaron:
 - Para añadir a alguien: hacerlo colaborador con permiso de escritura y añadir su `@usuario` a esa lista, con una PR.
 - GitHub no deja que el autor apruebe su propia PR. El admin fusiona las suyas saltándose la regla: al fusionar, marcar «Merge without waiting for requirements to be met».
 
-El ruleset «Proteger rama principal» cubre la rama por defecto, `1.21.6` y `26.*` (desde el 10/12/2026). Una rama de versión nueva de otra familia (`27.*`…) hay que añadirla al ruleset.
+El ruleset «Proteger rama principal» cubre la rama por defecto, `1.21.6` y cualquier rama que empiece por `26` a `30` (desde el 10/12/2026). A partir de la `31` hay que añadirla al ruleset.
 
 ### Cuando la versión nueva pase a ser la principal
 
