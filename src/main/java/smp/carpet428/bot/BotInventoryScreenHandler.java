@@ -28,6 +28,8 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
     public static final int MODE_SPECTATOR = 2;
     public static final int MODE_BUTTON_BASE = 10;
     public static final int KICK_BUTTON_ID = 20;
+    public static final int BRING_BUTTON_ID = 21;
+    public static final int OP_BUTTON_ID = 22;
 
     private static final int TARGET_INV_SLOTS = 41;
     private static final int ENDER_SLOTS = 27;
@@ -60,7 +62,7 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
             data.entityId(),
             viewerInventory.player != null ? viewerInventory.player.getWorld() : null,
             resolveClientEntity(viewerInventory, data.entityId()),
-            new ArrayPropertyDelegate(3),
+            new ArrayPropertyDelegate(4),
             data.statusLabel()
         );
         this.properties.set(0, Math.max(0, Math.min(8, data.selectedSlot())));
@@ -129,7 +131,7 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
         // Armor column (slots 0..3 -> target inventory 39..36)
         for (int i = 0; i < 4; i++) {
             final Identifier sprite = ARMOR_SPRITES[i];
-            this.addSlot(new Slot(targetInventory, 39 - i, 8, 8 + i * 18) {
+            this.addSlot(new Slot(targetInventory, 39 - i, 67 + i * 18, 49) {
                 @Override
                 public Identifier getBackgroundSprite() {
                     return sprite;
@@ -138,7 +140,7 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
         }
 
         // Offhand (slot 4 -> target inventory 40)
-        this.addSlot(new Slot(targetInventory, PlayerInventory.OFF_HAND_SLOT, 86, 20) {
+        this.addSlot(new Slot(targetInventory, PlayerInventory.OFF_HAND_SLOT, 145, 49) {
             @Override
             public Identifier getBackgroundSprite() {
                 return PlayerScreenHandler.EMPTY_OFF_HAND_SLOT_TEXTURE;
@@ -148,32 +150,32 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
         // Target main inventory (slots 5..31 -> target inventory 9..35)
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                this.addSlot(new Slot(targetInventory, 9 + row * 9 + col, 8 + col * 18, 82 + row * 18));
+                this.addSlot(new Slot(targetInventory, 9 + row * 9 + col, 9 + col * 18, 121 + row * 18));
             }
         }
 
         // Target hotbar (slots 32..40 -> target inventory 0..8)
         for (int col = 0; col < 9; col++) {
-            this.addSlot(new Slot(targetInventory, col, 8 + col * 18, 139));
+            this.addSlot(new Slot(targetInventory, col, 9 + col * 18, 179));
         }
 
         // Target Ender Chest (slots 41..67 -> ender inventory 0..26, side-by-side on the right)
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                this.addSlot(new Slot(enderInventory, row * 9 + col, 180 + col * 18, 82 + row * 18));
+                this.addSlot(new Slot(enderInventory, row * 9 + col, 179 + col * 18, 121 + row * 18));
             }
         }
 
         // Viewer main inventory (slots 68..94)
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                this.addSlot(new Slot(viewerInventory, 9 + row * 9 + col, 8 + col * 18, 171 + row * 18));
+                this.addSlot(new Slot(viewerInventory, 9 + row * 9 + col, 9 + col * 18, 215 + row * 18));
             }
         }
 
         // Viewer hotbar (slots 95..103)
         for (int col = 0; col < 9; col++) {
-            this.addSlot(new Slot(viewerInventory, col, 8 + col * 18, 229));
+            this.addSlot(new Slot(viewerInventory, col, 9 + col * 18, 273));
         }
     }
 
@@ -210,6 +212,7 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
                     case 0 -> target.getInventory().getSelectedSlot();
                     case 1 -> toModeCode(target.interactionManager.getGameMode());
                     case 2 -> canSetCreative ? 1 : 0;
+                    case 3 -> target.getServer() != null && target.getServer().getPlayerManager().isOperator(target.getGameProfile()) ? 1 : 0;
                     default -> 0;
                 };
             }
@@ -226,7 +229,7 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
 
             @Override
             public int size() {
-                return 3;
+                return 4;
             }
         };
     }
@@ -255,7 +258,7 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
 
             @Override
             public int size() {
-                return 3;
+                return 4;
             }
         };
     }
@@ -282,6 +285,10 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
         return properties.get(1);
     }
 
+    public boolean isTargetOp() {
+        return properties.get(3) != 0;
+    }
+
     public boolean canSetCreative() {
         return properties.get(2) != 0;
     }
@@ -306,6 +313,27 @@ public final class BotInventoryScreenHandler extends ScreenHandler {
             if (player instanceof ServerPlayerEntity viewer) {
                 viewer.closeHandledScreen();
             }
+            return true;
+        }
+        if (id == BRING_BUTTON_ID) {
+            // Traer aquí: solo bots, y solo OP.
+            if (!(serverTarget instanceof EntityPlayerMPFake bot) || !player.hasPermissionLevel(2)) return false;
+            MinecraftServer server = bot.getServer();
+            if (server == null) return false;
+            server.getCommandManager().executeWithPrefix(server.getCommandSource().withSilent(),
+                "tp " + bot.getName().getString() + " " + player.getName().getString());
+            FakePlayerReloadManager.markDirty();
+            return true;
+        }
+        if (id == OP_BUTTON_ID) {
+            // Dar / quitar OP con los permisos del propio OP que mira (el comando vanilla pide nivel 3).
+            if (serverTarget == null || !(player instanceof ServerPlayerEntity viewer) || !viewer.hasPermissionLevel(3)) return false;
+            MinecraftServer server = serverTarget.getServer();
+            if (server == null) return false;
+            boolean op = server.getPlayerManager().isOperator(serverTarget.getGameProfile());
+            server.getCommandManager().executeWithPrefix(viewer.getCommandSource(),
+                (op ? "deop " : "op ") + serverTarget.getName().getString());
+            sendContentUpdates();
             return true;
         }
         if (id >= 0 && id < 9) {

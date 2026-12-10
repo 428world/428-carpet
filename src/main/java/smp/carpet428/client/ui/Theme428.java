@@ -9,6 +9,34 @@ import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
 
 public final class Theme428 {
+    private static final String[] GEAR = {
+        ".....##.....",
+        "..#..##..#..",
+        ".##########.",
+        "..########..",
+        "..###..###..",
+        "####....####",
+        "####....####",
+        "..###..###..",
+        "..########..",
+        ".##########.",
+        "..#..##..#..",
+        ".....##.....",
+    };
+
+    /** Engranaje en píxeles (12×12), para botones de ajustes. */
+    public static void drawGear(net.minecraft.client.gui.DrawContext c, int x, int y, int color) {
+        for (int r = 0; r < GEAR.length; r++) {
+            String row = GEAR[r];
+            int start = -1;
+            for (int col = 0; col <= row.length(); col++) {
+                boolean on = col < row.length() && row.charAt(col) == '#';
+                if (on && start < 0) start = col;
+                if (!on && start >= 0) { c.fill(x + start, y + r, x + col, y + r + 1, color); start = -1; }
+            }
+        }
+    }
+
     public static final int BACKDROP_TOP = 0x8C050506;
     public static final int BACKDROP_BOTTOM = 0xC008080A;
 

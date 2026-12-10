@@ -4,8 +4,9 @@ import java.util.*;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.Element;
 import net.minecraft.client.gui.tooltip.Tooltip;
+import net.minecraft.client.gui.widget.ClickableWidget;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.text.Text;
@@ -13,14 +14,26 @@ import net.minecraft.util.Identifier;
 import org.lwjgl.glfw.GLFW;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiButton;
+import smp.carpet428.client.ui.UiScreen;
 import smp.carpet428.client.ui.UiTextField;
 import smp.carpet428.network.*;
 
-/** Server-authoritative, one-pixel-per-block map. Textures are temporary and freed on close. */
-final class ExplorationMapScreen extends Screen {
+/**
+ * Mapa del servidor, un píxel por bloque. Las texturas son temporales y se liberan al cerrar.
+ * Mapa a la izquierda con capas, zoom y ajustes flotantes; a la derecha un panel plegable con
+ * buscador, lista de zonas y acciones de la zona seleccionada.
+ */
+final class ExplorationMapScreen extends UiScreen {
     private static final int TILE = 128;
-    private static final int HEADER_H = 38;
-    private static final int FOOTER_H = 44;
+    private static final int HEADER_H = 44;
+    private static final int FOOTER_H = 18;
+    private static final int SIDE_W = 172;
+    private static final int ROW_H = 20;
+    private static final int SEL_H = 64;
+    private static final int POP_W = 176;
+    private static final int POP_H = 88;
+    private static final String[] DIMS = {"minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"};
+    private static final String[] DIM_NAMES = {"Overworld", "Nether", "End"};
 
     private List<ExplorationMapOpenPayload.Area> areas;
     private final Map<Key, Identifier> tiles = new HashMap<>();
@@ -30,19 +43,27 @@ final class ExplorationMapScreen extends Screen {
     private int maxRequests;
     private float mspt;
     private long lastStatusRequest;
-    private boolean dragging, showChunkGrid, showRegionGrid, formOpen, selecting;
-    private double lastX, lastY;
-    private int selStartChunkX, selStartChunkZ, selEndChunkX, selEndChunkZ;
 
-    private int panelX, panelY, panelW, panelH;
+    private boolean dragging, selecting, formOpen;
+    private boolean showChunkGrid, showRegionGrid, showLabels = true, showWaypoints = true, stateRequested;
+    private boolean sideOpen = true, settingsOpen, deleteArmed, clearArmed;
+    private double lastX, lastY, pressX, pressY;
+    private int selStartChunkX, selStartChunkZ, selEndChunkX, selEndChunkZ;
+    private String selectedName;
+    private double listScroll;
+
     private int mapL, mapT, mapR, mapB;
+    private int sideX, sideY, sideB;
+    private int popX, popY;
     private int formX, formY, formW, formH;
 
-    private UiButton dimButton, chunkGridButton, regionGridButton, maxReqButton;
-    private UiButton clearVisibleButton, clearAllButton, closeFooterButton;
-    private UiButton submitButton, cancelButton, deleteButton;
-    private UiTextField nameField;
-    private int blinkMaxReq, blinkClearAll, blinkClearVisible;
+    private final UiButton[] dimTabs = new UiButton[3];
+    private UiButton chunkGridButton, regionGridButton, labelsButton, waypointsButton, sideToggle;
+    private UiButton zoomOutButton, zoomLabelButton, zoomInButton, meButton, settingsButton;
+    private UiButton maxReqButton, reloadButton, clearAllButton;
+    private UiButton goButton, editButton, deleteButton;
+    private UiButton submitButton, cancelButton;
+    private UiTextField nameField, searchField;
     private ExplorationMapOpenPayload.Area editingArea;
 
     ExplorationMapScreen(ExplorationMapOpenPayload data) {
@@ -55,74 +76,92 @@ final class ExplorationMapScreen extends Screen {
         areas = data.areas();
     }
 
-    /** A server save sends a fresh area list; keep the map viewport and loaded textures intact. */
+    /** Al guardar, el servidor manda la lista de zonas otra vez; el mapa y las texturas se quedan como están. */
     void replaceData(ExplorationMapOpenPayload data) {
         areas = data.areas();
         maxRequests = data.maxRequests();
         mspt = data.mspt();
-        if (maxReqButton != null) maxReqButton.setMessage(Text.literal("Req: " + maxRequests));
+        if (selected() == null) selectedName = null;
+        if (maxReqButton != null) maxReqButton.setLabel("Peticiones: " + maxRequests);
     }
 
     void acceptMspt(float value) {
         mspt = value;
     }
 
+    // ---------------------------------------------------------------- layout
+
     private void computeLayout() {
         panelX = 10;
         panelY = 8;
-        panelW = Math.max(320, width - 20);
-        panelH = Math.max(220, height - 16);
+        panelW = Math.max(360, width - 20);
+        panelH = Math.max(240, height - 16);
         mapL = panelX + 8;
-        mapT = panelY + HEADER_H + 4;
-        mapR = panelX + panelW - 8;
+        mapT = panelY + HEADER_H + 6;
         mapB = panelY + panelH - FOOTER_H - 4;
+        mapR = panelX + panelW - 8 - (sideOpen ? SIDE_W + 6 : 0);
+        sideX = mapR + 6;
+        sideY = mapT;
+        sideB = mapB;
+        popX = mapR - 6 - POP_W;
+        popY = mapB - 6 - 16 - 4 - POP_H;
         formW = Math.min(264, panelW - 24);
-        formH = 112;
+        formH = 96;
         formX = (width - formW) / 2;
         formY = (height - formH) / 2;
     }
 
     @Override
     protected void init() {
+        // Al cambiar el tamaño de la ventana se recrean los controles: se conserva lo escrito.
+        String oldSearch = searchField != null ? searchField.getText() : "";
+        String oldName = nameField != null ? nameField.getText() : "";
         clearChildren();
         computeLayout();
 
-        int btnY = panelY + panelH - 26;
-        int x = panelX + 10;
+        for (int i = 0; i < 3; i++) {
+            String dim = DIMS[i];
+            dimTabs[i] = UiButton.secondary(0, 0, 64, 20, DIM_NAMES[i], b -> dimension(dim));
+            addDrawableChild(dimTabs[i]);
+        }
 
-        dimButton = UiButton.secondary(x, btnY, 92, 19, "Dim: " + shortDim(), b -> {
-            String[] dims = {"minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"};
-            for (int i = 0; i < dims.length; i++) {
-                if (dims[i].equals(dimension)) {
-                    dimension(dims[(i + 1) % dims.length]);
-                    break;
-                }
-            }
-            updateDimButton();
-        });
-        dimButton.setTooltip(Tooltip.of(Text.literal("Cambiar dimensión vista en el mapa")));
-        addDrawableChild(dimButton);
-        updateDimButton();
-        x += 96;
-
-        chunkGridButton = UiButton.secondary(x, btnY, 64, 19, "Chunks", b -> {
-            showChunkGrid = !showChunkGrid;
-            updateGridButtons();
-        });
-        chunkGridButton.setTooltip(Tooltip.of(Text.literal("Mostrar / ocultar cuadrícula de chunks (16×16)")));
+        chunkGridButton = UiButton.secondary(0, 0, 50, 16, "Chunks", b -> showChunkGrid = !showChunkGrid);
+        chunkGridButton.setTooltip(Tooltip.of(Text.literal("Cuadrícula de chunks (16×16)")));
+        regionGridButton = UiButton.secondary(0, 0, 60, 16, "Regiones", b -> showRegionGrid = !showRegionGrid);
+        regionGridButton.setTooltip(Tooltip.of(Text.literal("Cuadrícula de regiones (.mca, 512×512)")));
+        labelsButton = UiButton.secondary(0, 0, 60, 16, "Etiquetas", b -> showLabels = !showLabels);
+        labelsButton.setTooltip(Tooltip.of(Text.literal("Nombres de las zonas. Las que se pisan se ocultan; pasa el ratón o acerca el zoom para verlas")));
+        waypointsButton = UiButton.secondary(0, 0, 64, 16, "Waypoints", b -> showWaypoints = !showWaypoints);
+        waypointsButton.setTooltip(Tooltip.of(Text.literal("Waypoints de esta dimensión. Clic en uno para ir (creativo o espectador)")));
+        sideToggle = UiButton.secondary(0, 0, 58, 16, "", b -> sideOpen = !sideOpen);
         addDrawableChild(chunkGridButton);
-        x += 68;
-
-        regionGridButton = UiButton.secondary(x, btnY, 72, 19, "Regiones", b -> {
-            showRegionGrid = !showRegionGrid;
-            updateGridButtons();
-        });
-        regionGridButton.setTooltip(Tooltip.of(Text.literal("Mostrar / ocultar cuadrícula de regiones (.mca 512×512)")));
         addDrawableChild(regionGridButton);
-        updateGridButtons();
-        x += 76;
+        addDrawableChild(labelsButton);
+        addDrawableChild(waypointsButton);
+        if (!stateRequested) {
+            stateRequested = true;
+            Menu428Screen.requestState();
+        }
+        addDrawableChild(sideToggle);
 
-        maxReqButton = UiButton.secondary(x, btnY, 54, 19, "Req: " + maxRequests, b -> {
+        zoomOutButton = UiButton.secondary(0, 0, 16, 16, "−", b -> zoomBy(-2));
+        zoomLabelButton = UiButton.secondary(0, 0, 44, 16, "", b -> zoomTo(1));
+        zoomLabelButton.setTooltip(Tooltip.of(Text.literal("Volver a 1×")));
+        zoomInButton = UiButton.secondary(0, 0, 16, 16, "+", b -> zoomBy(2));
+        meButton = UiButton.secondary(0, 0, 42, 16, "⌖ Yo", b -> centerOnPlayer());
+        meButton.setTooltip(Tooltip.of(Text.literal("Centrar en tu posición (Espacio)")));
+        settingsButton = UiButton.secondary(0, 0, 18, 16, "⚙", b -> {
+            settingsOpen = !settingsOpen;
+            clearArmed = false;
+        });
+        settingsButton.setTooltip(Tooltip.of(Text.literal("Ajustes avanzados")));
+        addDrawableChild(zoomOutButton);
+        addDrawableChild(zoomLabelButton);
+        addDrawableChild(zoomInButton);
+        addDrawableChild(meButton);
+        addDrawableChild(settingsButton);
+
+        maxReqButton = UiButton.secondary(0, 0, POP_W - 16, 18, "Peticiones: " + maxRequests, b -> {
             int[] vals = {4, 8, 16, 32, 48, 64};
             int next = 4;
             for (int v : vals) {
@@ -132,85 +171,264 @@ final class ExplorationMapScreen extends Screen {
                 }
             }
             maxRequests = next;
-            b.setMessage(Text.literal("Req: " + maxRequests));
-            blinkMaxReq = 10;
-            b.active = false;
+            b.setLabel("Peticiones: " + maxRequests);
             ClientPlayNetworking.send(new ExplorationMapMaxRequestsPayload(maxRequests));
         });
-        maxReqButton.setTooltip(Tooltip.of(Text.literal("Máximo de tiles solicitados simultáneamente al servidor")));
+        maxReqButton.setTooltip(Tooltip.of(Text.literal("Trozos del mapa que se piden a la vez al servidor. Más es más rápido pero carga más el servidor")));
+        reloadButton = UiButton.secondary(0, 0, POP_W - 16, 18, "Recargar lo cargado", b -> reloadLoaded());
+        reloadButton.setTooltip(Tooltip.of(Text.literal("Vuelve a pedir al servidor los trozos ya cargados")));
+        clearAllButton = UiButton.danger(0, 0, POP_W - 16, 18, "Vaciar caché del mapa", b -> {
+            if (!clearArmed) {
+                clearArmed = true;
+                return;
+            }
+            clearArmed = false;
+            settingsOpen = false;
+            clearCache();
+        });
+        clearAllButton.setTooltip(Tooltip.of(Text.literal("Borra toda la caché del mapa de esta dimensión en el servidor; se regenerará al verla")));
         addDrawableChild(maxReqButton);
-        x += 58;
-
-        clearVisibleButton = UiButton.secondary(x, btnY, 84, 19, "Limpiar vista", b -> {
-            blinkClearVisible = 10;
-            b.active = false;
-            List<ExplorationMapClearCachePayload.TileCoord> coords = new ArrayList<>();
-            if (client != null) {
-                for (var e : tiles.entrySet()) {
-                    coords.add(new ExplorationMapClearCachePayload.TileCoord(e.getKey().x, e.getKey().z));
-                    client.getTextureManager().destroyTexture(e.getValue());
-                }
-            }
-            tiles.clear();
-            ClientPlayNetworking.send(new ExplorationMapClearCachePayload(dimension, true, coords));
-        });
-        clearVisibleButton.setTooltip(Tooltip.of(Text.literal("Recargar los tiles actualmente cargados")));
-        addDrawableChild(clearVisibleButton);
-        x += 88;
-
-        clearAllButton = UiButton.danger(x, btnY, 82, 19, "Limpiar todo", b -> {
-            blinkClearAll = 10;
-            b.active = false;
-            if (client != null) {
-                for (Identifier id : tiles.values()) client.getTextureManager().destroyTexture(id);
-            }
-            tiles.clear();
-            requested.clear();
-            ClientPlayNetworking.send(new ExplorationMapClearCachePayload(dimension, false, List.of()));
-        });
-        clearAllButton.setTooltip(Tooltip.of(Text.literal("Vaciar toda la caché del mapa en esta dimensión")));
+        addDrawableChild(reloadButton);
         addDrawableChild(clearAllButton);
 
-        closeFooterButton = UiButton.ghost(panelX + panelW - 72, btnY, 62, 19, "Cerrar", b -> close());
-        addDrawableChild(closeFooterButton);
+        searchField = new UiTextField(textRenderer, sideX + 6, sideY + 6, SIDE_W - 12, 18, "Buscar zona…");
+        searchField.setMaxLength(64);
+        searchField.setText(oldSearch);
+        searchField.setChangedListener(s -> listScroll = 0);
+        addSelectableChild(searchField);
 
-        nameField = new UiTextField(textRenderer, formX + 12, formY + 48, formW - 24, 19, "Nombre de la región");
-        nameField.setMaxLength(64);
-        submitButton = UiButton.primary(formX + formW - 116, formY + formH - 28, 104, 19, "Nueva región", b -> submit());
-        deleteButton = UiButton.danger(formX + 12, formY + formH - 28, 76, 19, "Eliminar", b -> delete());
-        cancelButton = UiButton.ghost(formX + formW - 28, formY + 6, 20, 18, "\u00D7", b -> toggleForm(false));
-        addDrawableChild(nameField);
-        addDrawableChild(submitButton);
+        goButton = UiButton.secondary(0, 0, 40, 18, "Ir", b -> {
+            var a = selected();
+            if (a != null) focusArea(a, true);
+        });
+        goButton.setTooltip(Tooltip.of(Text.literal("Centrar y ajustar el zoom a la zona")));
+        editButton = UiButton.secondary(0, 0, 40, 18, "Editar", b -> {
+            var a = selected();
+            if (a != null) openEdit(a);
+        });
+        deleteButton = UiButton.danger(0, 0, 40, 18, "Borrar", b -> {
+            if (!deleteArmed) {
+                deleteArmed = true;
+                return;
+            }
+            deleteSelected();
+        });
+        addDrawableChild(goButton);
+        addDrawableChild(editButton);
         addDrawableChild(deleteButton);
+
+        nameField = new UiTextField(textRenderer, formX + 12, formY + 40, formW - 24, 19, "Nombre de la zona");
+        nameField.setMaxLength(64);
+        nameField.setText(oldName);
+        submitButton = UiButton.primary(formX + formW - 116, formY + formH - 28, 104, 19, editingArea == null ? "Crear zona" : "Guardar", b -> submit());
+        cancelButton = UiButton.ghost(formX + formW - 28, formY + 6, 20, 18, "×", b -> formOpen = false);
+        addSelectableChild(nameField);
+        addDrawableChild(submitButton);
         addDrawableChild(cancelButton);
-        toggleForm(formOpen);
+
+        layoutWidgets();
     }
 
-    private void toggleForm(boolean open) {
-        formOpen = open;
-        if (nameField != null) {
-            nameField.visible = open;
-            submitButton.visible = open;
-            cancelButton.visible = open;
-            deleteButton.visible = open && editingArea != null;
-            boolean bar = !open;
-            if (dimButton != null) dimButton.visible = bar;
-            if (chunkGridButton != null) chunkGridButton.visible = bar;
-            if (regionGridButton != null) regionGridButton.visible = bar;
-            if (maxReqButton != null) maxReqButton.visible = bar;
-            if (clearAllButton != null) clearAllButton.visible = bar;
-            if (clearVisibleButton != null) clearVisibleButton.visible = bar;
-            if (closeFooterButton != null) closeFooterButton.visible = bar;
+    /** Coloca y muestra/oculta cada control según el estado. Nada se queda gris: lo que no aplica se oculta. */
+    private void layoutWidgets() {
+        boolean bar = !formOpen;
+        boolean op = isOp();
+
+        int tabW = 64;
+        int tx = panelX + panelW - 34 - 3 * tabW - 2 * 4;
+        for (int i = 0; i < 3; i++) {
+            UiButton tab = dimTabs[i];
+            tab.setX(tx + i * (tabW + 4));
+            tab.setY(panelY + 12);
+            tab.visible = bar;
+            tab.setVariant(DIMS[i].equals(dimension) ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
         }
+
+        int x = mapL + 6;
+        int y = mapT + 6;
+        for (UiButton b : new UiButton[]{chunkGridButton, regionGridButton, labelsButton, waypointsButton}) {
+            b.setX(x);
+            b.setY(y);
+            b.visible = bar;
+            x += b.getWidth() + 3;
+        }
+        chunkGridButton.setVariant(showChunkGrid ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+        regionGridButton.setVariant(showRegionGrid ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+        labelsButton.setVariant(showLabels ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+        waypointsButton.visible = bar && !mapWaypoints().isEmpty();
+        waypointsButton.setVariant(showWaypoints ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+
+        sideToggle.setLabel(sideOpen ? "Zonas ▸" : "◂ Zonas");
+        sideToggle.setX(mapR - 6 - sideToggle.getWidth());
+        sideToggle.setY(y);
+        sideToggle.visible = bar;
+
+        zoomLabelButton.setLabel(String.format(Locale.ROOT, zoom < 1 ? "%.2f×" : "%.1f×", zoom));
+        boolean playerHere = playerInDimension();
+        int bx = mapR - 6;
+        int by = mapB - 6 - 16;
+        for (UiButton b : new UiButton[]{settingsButton, meButton, zoomInButton, zoomLabelButton, zoomOutButton}) {
+            boolean show = bar && (b != meButton || playerHere);
+            b.visible = show;
+            if (!show) continue;
+            bx -= b.getWidth();
+            b.setX(bx);
+            b.setY(by);
+            bx -= 3;
+        }
+        settingsButton.setVariant(settingsOpen ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+
+        boolean pop = bar && settingsOpen;
+        int py = popY + 20;
+        for (UiButton b : new UiButton[]{maxReqButton, reloadButton, clearAllButton}) {
+            b.setX(popX + 8);
+            b.setY(py);
+            b.visible = pop;
+            py += 22;
+        }
+        clearAllButton.setLabel(clearArmed ? "Pulsa otra vez para vaciar" : "Vaciar caché del mapa");
+
+        boolean side = bar && sideOpen;
+        searchField.setBoxBounds(sideX + 6, sideY + 6, SIDE_W - 12, 18);
+        searchField.visible = side;
+        var sel = selected();
+        boolean showSel = side && sel != null;
+        int selY = sideB - SEL_H;
+        int inner = SIDE_W - 12;
+        int btnY = selY + 42;
+        if (op) {
+            int w = (inner - 6) / 3;
+            goButton.setWidth(w);
+            editButton.setWidth(w);
+            deleteButton.setWidth(inner - 2 * w - 6);
+            goButton.setX(sideX + 6);
+            editButton.setX(sideX + 6 + w + 3);
+            deleteButton.setX(sideX + 6 + 2 * (w + 3));
+        } else {
+            goButton.setWidth(inner);
+            goButton.setX(sideX + 6);
+        }
+        goButton.setY(btnY);
+        editButton.setY(btnY);
+        deleteButton.setY(btnY);
+        goButton.visible = showSel;
+        editButton.visible = showSel && op;
+        deleteButton.visible = showSel && op;
+        deleteButton.setLabel(deleteArmed ? "¿Seguro?" : "Borrar");
+        deleteButton.setTooltip(Tooltip.of(Text.literal(deleteArmed ? "Pulsa otra vez para borrar la zona" : "Borrar la zona")));
+
+        nameField.setBoxBounds(formX + 12, formY + 40, formW - 24, 19);
+        nameField.visible = formOpen;
+        submitButton.setX(formX + formW - 116);
+        submitButton.setY(formY + formH - 28);
+        submitButton.visible = formOpen;
+        cancelButton.setX(formX + formW - 28);
+        cancelButton.setY(formY + 6);
+        cancelButton.visible = formOpen;
+    }
+
+    // ---------------------------------------------------------------- state helpers
+
+    private boolean isOp() {
+        return client != null && client.player != null && client.player.hasPermissionLevel(2);
+    }
+
+    private boolean playerInDimension() {
+        return client != null && client.player != null
+            && client.player.getWorld().getRegistryKey().getValue().toString().equals(dimension);
+    }
+
+    private ExplorationMapOpenPayload.Area selected() {
+        if (selectedName == null) return null;
+        for (var a : areas) {
+            if (a.dimension().equals(dimension) && a.name().equals(selectedName)) return a;
+        }
+        return null;
+    }
+
+    private void select(ExplorationMapOpenPayload.Area area) {
+        String name = area == null ? null : area.name();
+        if (!Objects.equals(name, selectedName)) deleteArmed = false;
+        selectedName = name;
+    }
+
+    private List<ExplorationMapOpenPayload.Area> zoneList() {
+        String q = searchField == null ? "" : searchField.getText().trim().toLowerCase(Locale.ROOT);
+        List<ExplorationMapOpenPayload.Area> out = new ArrayList<>();
+        for (var a : areas) {
+            if (!a.dimension().equals(dimension)) continue;
+            if (!q.isEmpty() && !a.name().toLowerCase(Locale.ROOT).contains(q)) continue;
+            out.add(a);
+        }
+        out.sort(Comparator.comparing(a -> a.name().toLowerCase(Locale.ROOT)));
+        return out;
+    }
+
+    private int zoneCount() {
+        int n = 0;
+        for (var a : areas) if (a.dimension().equals(dimension)) n++;
+        return n;
+    }
+
+    private static String size(ExplorationMapOpenPayload.Area a) {
+        return (a.maxChunkX() - a.minChunkX() + 1) + "×" + (a.maxChunkZ() - a.minChunkZ() + 1) + "c";
+    }
+
+    private static long areaSize(ExplorationMapOpenPayload.Area a) {
+        return (long) (a.maxChunkX() - a.minChunkX() + 1) * (a.maxChunkZ() - a.minChunkZ() + 1);
+    }
+
+    private void focusArea(ExplorationMapOpenPayload.Area a, boolean fit) {
+        centerX = (a.minChunkX() * 16 + (a.maxChunkX() + 1) * 16) / 2.0;
+        centerZ = (a.minChunkZ() * 16 + (a.maxChunkZ() + 1) * 16) / 2.0;
+        if (fit) {
+            double wBlocks = (a.maxChunkX() - a.minChunkX() + 1) * 16.0;
+            double hBlocks = (a.maxChunkZ() - a.minChunkZ() + 1) * 16.0;
+            double z = Math.min((mapR - mapL) * 0.7 / wBlocks, (mapB - mapT) * 0.7 / hBlocks);
+            zoom = Math.max(.0625, Math.min(16, z));
+        }
+    }
+
+    private void centerOnPlayer() {
+        if (client == null || client.player == null || !playerInDimension()) return;
+        centerX = client.player.getX();
+        centerZ = client.player.getZ();
+    }
+
+    private void zoomBy(double steps) {
+        zoom = Math.max(.0625, Math.min(16, zoom * Math.pow(1.18, steps)));
+    }
+
+    private void zoomTo(double z) {
+        zoom = z;
+    }
+
+    private void reloadLoaded() {
+        List<ExplorationMapClearCachePayload.TileCoord> coords = new ArrayList<>();
+        if (client != null) {
+            for (var e : tiles.entrySet()) {
+                coords.add(new ExplorationMapClearCachePayload.TileCoord(e.getKey().x, e.getKey().z));
+                client.getTextureManager().destroyTexture(e.getValue());
+            }
+        }
+        tiles.clear();
+        ClientPlayNetworking.send(new ExplorationMapClearCachePayload(dimension, true, coords));
+    }
+
+    private void clearCache() {
+        if (client != null) {
+            for (Identifier id : tiles.values()) client.getTextureManager().destroyTexture(id);
+        }
+        tiles.clear();
+        requested.clear();
+        ClientPlayNetworking.send(new ExplorationMapClearCachePayload(dimension, false, List.of()));
     }
 
     private void openCreate() {
         editingArea = null;
         nameField.setText("");
-        submitButton.setMessage(Text.literal("Nueva región"));
-        toggleForm(true);
-        setFocused(nameField);
-        nameField.setFocused(true);
+        submitButton.setLabel("Crear zona");
+        openForm();
     }
 
     private void openEdit(ExplorationMapOpenPayload.Area area) {
@@ -220,15 +438,21 @@ final class ExplorationMapScreen extends Screen {
         selStartChunkZ = area.minChunkZ();
         selEndChunkX = area.maxChunkX();
         selEndChunkZ = area.maxChunkZ();
-        submitButton.setMessage(Text.literal("Aplicar cambios"));
-        toggleForm(true);
+        submitButton.setLabel("Guardar");
+        openForm();
+    }
+
+    private void openForm() {
+        formOpen = true;
+        settingsOpen = false;
+        searchField.setFocused(false);
         setFocused(nameField);
         nameField.setFocused(true);
     }
 
     private void submit() {
         String name = nameField.getText().trim();
-        if (name.isBlank() || selStartChunkX > selEndChunkX || selStartChunkZ > selEndChunkZ) return;
+        if (name.isBlank()) return;
         int minCX = Math.min(selStartChunkX, selEndChunkX);
         int maxCX = Math.max(selStartChunkX, selEndChunkX);
         int minCZ = Math.min(selStartChunkZ, selEndChunkZ);
@@ -238,35 +462,16 @@ final class ExplorationMapScreen extends Screen {
         } else {
             ClientPlayNetworking.send(new ExplorationMapUpdateRegionPayload(editingArea.name(), name, editingArea.dimension(), minCX, minCZ, maxCX, maxCZ, false));
         }
-        toggleForm(false);
+        selectedName = name;
+        formOpen = false;
     }
 
-    private void delete() {
-        if (editingArea == null) return;
-        ClientPlayNetworking.send(new ExplorationMapUpdateRegionPayload(editingArea.name(), "", dimension, 0, 0, 0, 0, true));
-        toggleForm(false);
-    }
-
-    private void updateDimButton() {
-        if (dimButton == null) return;
-        dimButton.setMessage(Text.literal("Dim: " + shortDim()));
-        int accent = switch (dimension) {
-            case "minecraft:the_nether" -> 0xFFD452FF;
-            case "minecraft:the_end" -> Theme428.ACCENT_GOLD;
-            default -> Theme428.ACCENT_GREEN;
-        };
-        dimButton.setCustomAccent(accent);
-    }
-
-    private void updateGridButtons() {
-        if (chunkGridButton != null) {
-            chunkGridButton.setVariant(showChunkGrid ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-            chunkGridButton.setCustomAccent(showChunkGrid ? Theme428.ACCENT_CYAN : -1);
-        }
-        if (regionGridButton != null) {
-            regionGridButton.setVariant(showRegionGrid ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-            regionGridButton.setCustomAccent(showRegionGrid ? Theme428.ACCENT_GOLD : -1);
-        }
+    private void deleteSelected() {
+        var a = selected();
+        deleteArmed = false;
+        if (a == null) return;
+        ClientPlayNetworking.send(new ExplorationMapUpdateRegionPayload(a.name(), "", a.dimension(), 0, 0, 0, 0, true));
+        selectedName = null;
     }
 
     private void dimension(String next) {
@@ -276,14 +481,15 @@ final class ExplorationMapScreen extends Screen {
         centerX = centerZ = 0;
         zoom = 1;
         selecting = false;
+        selectedName = null;
+        deleteArmed = false;
+        clearArmed = false;
+        listScroll = 0;
     }
 
     private String shortDim() {
-        return switch (dimension) {
-            case "minecraft:the_nether" -> "Nether";
-            case "minecraft:the_end" -> "End";
-            default -> "Overworld";
-        };
+        for (int i = 0; i < DIMS.length; i++) if (DIMS[i].equals(dimension)) return DIM_NAMES[i];
+        return dimension;
     }
 
     void accept(ExplorationMapTilePayload p) {
@@ -300,78 +506,45 @@ final class ExplorationMapScreen extends Screen {
         NativeImageBackedTexture texture = new NativeImageBackedTexture(() -> "carpet428-map", image);
         texture.setFilter(false, false);
         texture.setClamp(true);
-        // A record hash is not an identifier: e.g. coordinates offset by 31 can collide.
-        // Use the actual tile address so streaming one tile can never replace another's GPU texture.
+        // El hash de un record no sirve de identificador (coordenadas desplazadas 31 pueden chocar):
+        // se usa la dirección real del trozo para que uno nunca sustituya la textura de otro.
         Identifier id = Identifier.of("carpet428", "map/" + key.dimension.replace(':', '_') + "/" + key.x + "_" + key.z);
         client.getTextureManager().registerTexture(id, texture);
         tiles.put(key, id);
         requested.remove(key);
     }
 
-    @Override
-    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
-        context.fillGradient(0, 0, width, height, Theme428.BACKDROP_TOP, Theme428.BACKDROP_BOTTOM);
-    }
+    // ---------------------------------------------------------------- render
 
     @Override
     public void render(DrawContext c, int mx, int my, float d) {
         computeLayout();
-        if (blinkMaxReq > 0 && --blinkMaxReq == 0 && maxReqButton != null) maxReqButton.active = true;
-        if (blinkClearAll > 0 && --blinkClearAll == 0 && clearAllButton != null) clearAllButton.active = true;
-        if (blinkClearVisible > 0 && --blinkClearVisible == 0 && clearVisibleButton != null) clearVisibleButton.active = true;
+        layoutWidgets();
         long now = System.currentTimeMillis();
         if (now - lastStatusRequest >= 1000) {
             lastStatusRequest = now;
             ClientPlayNetworking.send(new ExplorationMapStatusRequestPayload());
         }
 
-        renderBackground(c, mx, my, d);
-        Theme428.drawPanel(c, panelX, panelY, panelW, panelH);
-        Theme428.drawHeader(c, panelX, panelY, panelW, HEADER_H);
-        c.fill(panelX + 1, panelY + 1, panelX + 4, panelY + HEADER_H - 1, Theme428.ACCENT_GOLD);
-
-        int l = mapL;
-        int t = mapT;
-        int r = mapR;
-        int b = mapB;
+        int l = mapL, t = mapT, r = mapR, b = mapB;
         int cx = (l + r) / 2;
         int cy = (t + b) / 2;
+        boolean inMap = !formOpen && mx >= l && mx < r && my >= t && my < b && !overWidget(mx, my) && !inPopover(mx, my);
 
-        // Header left: title + dimension + MSPT
-        String title = "Mapa de exploración";
-        c.drawTextWithShadow(textRenderer, title, panelX + 14, panelY + 8, Theme428.TEXT_PRIMARY);
-        int dimTagColor = switch (dimension) {
-            case "minecraft:the_nether" -> 0xFFD452FF;
-            case "minecraft:the_end" -> Theme428.ACCENT_GOLD;
-            default -> Theme428.ACCENT_GREEN;
-        };
-        int msptColor = mspt <= 35f ? Theme428.ACCENT_GREEN : (mspt <= 48f ? Theme428.ACCENT_GOLD : Theme428.ACCENT_RED);
-        String msptStr = String.format(Locale.ROOT, "%.1f mspt", mspt);
-        int dimX = panelX + 14 + textRenderer.getWidth(title) + 8;
-        String dimStr = shortDim().toUpperCase(Locale.ROOT);
-        c.drawText(textRenderer, dimStr, dimX, panelY + 8, dimTagColor, false);
-        int msptX = dimX + textRenderer.getWidth(dimStr) + 8;
-        c.drawText(textRenderer, "· " + msptStr, msptX, panelY + 8, msptColor, false);
-        if (!requested.isEmpty()) {
-            c.drawText(textRenderer, "· Cargando " + requested.size(), msptX + textRenderer.getWidth("· " + msptStr) + 6, panelY + 8, Theme428.ACCENT_CYAN, false);
-        }
-
-        // Header second line: cursor coordinates, chunk, region & zoom
-        int clampedMx = Math.max(l, Math.min(r - 1, mx));
-        int clampedMy = Math.max(t, Math.min(b - 1, my));
-        int wx = (int) Math.floor(centerX + (clampedMx - cx) / zoom);
-        int wz = (int) Math.floor(centerZ + (clampedMy - cy) / zoom);
+        renderBackground(c, mx, my, d);
+        int px = inMap ? mx : cx;
+        int pz = inMap ? my : cy;
+        int wx = (int) Math.floor(centerX + (px - cx) / zoom);
+        int wz = (int) Math.floor(centerZ + (pz - cy) / zoom);
         int chunkX = Math.floorDiv(wx, 16);
         int chunkZ = Math.floorDiv(wz, 16);
-        String coordsLine = "Bloque " + wx + ", " + wz + "  ·  Chunk " + chunkX + ", " + chunkZ
-            + "  ·  Región " + Math.floorDiv(chunkX, 32) + ", " + Math.floorDiv(chunkZ, 32)
-            + "  ·  Zoom " + String.format(Locale.ROOT, "%.2fx", zoom);
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, coordsLine, panelW - 56), panelX + 14, panelY + 23, Theme428.TEXT_SECONDARY, false);
+        String subtitle = wx + ", " + wz + "  ·  chunk " + chunkX + ", " + chunkZ
+            + "  ·  región " + Math.floorDiv(chunkX, 32) + ", " + Math.floorDiv(chunkZ, 32);
+        int subMax = dimTabs[0].getX() - panelX - 30 - (Menu428Screen.isMenuChild(this) ? 70 : 0);
+        drawWindowFrame(c, "Mapa · " + shortDim(), Theme428.ellipsize(textRenderer, subtitle, Math.max(40, subMax)));
+        if (!formOpen) drawCloseButton(c, mx, my);
 
-        // Header close X
-        drawHeaderCloseButton(c, mx, my);
-
-        // Map viewport
+        // Mapa
         c.fill(l, t, r, b, 0xFF0E1015);
         c.enableScissor(l, t, r, b);
         request(l, t, r, b, cx, cy);
@@ -387,62 +560,152 @@ final class ExplorationMapScreen extends Screen {
             }
         }
         grid(c, l, t, r, b, cx, cy);
-        areas(c, l, t, r, b, cx, cy);
+        var hoveredWp = inMap && !dragging ? waypointAt(mx, my) : null;
+        var hovered = inMap && !dragging && hoveredWp == null ? areaAt(mx, my) : null;
+        drawAreas(c, l, t, r, b, cx, cy, hovered);
+        drawWaypoints(c, l, t, r, b, cx, cy, hoveredWp);
         playerCursor(c, cx, cy);
         c.disableScissor();
-        c.drawBorder(l, t, r - l, b - t, Theme428.BORDER_BRIGHT);
+        c.drawBorder(l, t, r - l, b - t, Theme428.BORDER_SUBTLE);
 
-        // Footer bar & subtle shortcut hint
-        Theme428.drawFooter(c, panelX, panelY + panelH - FOOTER_H, panelW, panelY + panelH);
-        String hint = "Arrastra izq: mover  ·  Rueda: zoom  ·  Click der: región (OP)  ·  Espacio: tu pos  ·  F: 0,0";
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, hint, panelW - 24), panelX + 12, panelY + panelH - FOOTER_H + 5, Theme428.TEXT_MUTED, false);
+        if (sideOpen && !formOpen) drawSidePanel(c, mx, my, d);
+        if (settingsOpen && !formOpen) drawPopover(c);
+
+        // Pie: estado técnico a la izquierda, atajos a la derecha
+        int fy = panelY + panelH - FOOTER_H + 1;
+        int msptColor = mspt <= 35f ? Theme428.TEXT_SECONDARY : (mspt <= 48f ? 0xFFE0C060 : 0xFFE05A5A);
+        String status = String.format(Locale.ROOT, "%.1f mspt", mspt);
+        c.drawText(textRenderer, status, panelX + 12, fy + 4, msptColor, false);
+        int sx = panelX + 12 + textRenderer.getWidth(status);
+        if (!requested.isEmpty()) {
+            String loading = "  ·  cargando " + requested.size();
+            c.drawText(textRenderer, loading, sx, fy + 4, Theme428.TEXT_MUTED, false);
+            sx += textRenderer.getWidth(loading);
+        }
+        String hint = "Arrastrar mueve · rueda zoom · clic selecciona" + (isOp() ? " · clic der. nueva zona" : "") + " · Espacio tu pos · F 0,0";
+        hint = Theme428.ellipsize(textRenderer, hint, Math.max(0, panelX + panelW - 12 - sx - 16));
+        c.drawText(textRenderer, hint, panelX + panelW - 12 - textRenderer.getWidth(hint), fy + 4, Theme428.TEXT_MUTED, false);
 
         if (formOpen) {
             c.fill(0, 0, width, height, 0x80000000);
-            drawRegionFormPanel(c, mx, my, d);
+            drawFormPanel(c, mx, my, d);
         }
 
         super.render(c, mx, my, d);
 
-        if (!formOpen && isHeaderCloseHit(mx, my)) {
+        if (!formOpen && isCloseButtonHit(mx, my)) {
             c.drawTooltip(textRenderer, Text.literal("Cerrar"), mx, my);
+        } else if (hoveredWp != null) {
+            List<Text> lines = new ArrayList<>();
+            lines.add(Text.literal(hoveredWp.name));
+            lines.add(Text.literal("§7" + hoveredWp.x + ", " + hoveredWp.y + ", " + hoveredWp.z));
+            if (playerInDimension()) {
+                double dx = hoveredWp.x + 0.5 - client.player.getX();
+                double dz = hoveredWp.z + 0.5 - client.player.getZ();
+                lines.add(Text.literal("§7a " + Math.round(Math.sqrt(dx * dx + dz * dz)) + " bloques"));
+            }
+            if (canTeleport()) lines.add(Text.literal("§bClic: ir"));
+            c.drawTooltip(textRenderer, lines, mx, my);
+        } else if (hovered != null) {
+            c.drawTooltip(textRenderer, List.of(
+                Text.literal(hovered.name()),
+                Text.literal(size(hovered) + "  ·  chunks " + hovered.minChunkX() + "," + hovered.minChunkZ()
+                    + " → " + hovered.maxChunkX() + "," + hovered.maxChunkZ())), mx, my);
         }
     }
 
-    private void drawHeaderCloseButton(DrawContext c, int mx, int my) {
-        int bx = panelX + panelW - 28;
-        int by = panelY + 9;
-        boolean hover = !formOpen && isHeaderCloseHit(mx, my);
-        if (hover) {
-            c.fill(bx, by, bx + 20, by + 20, 0x40E55353);
-            c.drawBorder(bx, by, 20, 20, Theme428.withAlpha(Theme428.ACCENT_RED, 0x90));
+    private boolean overWidget(double mx, double my) {
+        for (Element e : children()) {
+            if (e instanceof ClickableWidget w && w.visible && w.isMouseOver(mx, my)) return true;
         }
-        c.drawTextWithShadow(textRenderer, "\u00D7", bx + 7, by + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
+        return false;
     }
 
-    private boolean isHeaderCloseHit(double mx, double my) {
-        int bx = panelX + panelW - 28;
-        int by = panelY + 9;
-        return mx >= bx && mx < bx + 20 && my >= by && my < by + 20;
+    private boolean inPopover(double mx, double my) {
+        return settingsOpen && mx >= popX && mx < popX + POP_W && my >= popY && my < popY + POP_H;
     }
 
-    private void drawRegionFormPanel(DrawContext c, int mx, int my, float d) {
+    private boolean inSide(double mx, double my) {
+        return sideOpen && mx >= sideX && mx < sideX + SIDE_W && my >= sideY && my < sideB;
+    }
+
+    private void drawPopover(DrawContext c) {
+        Theme428.drawCard(c, popX, popY, POP_W, POP_H, Theme428.PANEL_BG, Theme428.BORDER_BRIGHT);
+        c.drawText(textRenderer, "AJUSTES AVANZADOS", popX + 8, popY + 7, Theme428.TEXT_MUTED, false);
+    }
+
+    private int listTop() {
+        return sideY + 42;
+    }
+
+    private int listBottom() {
+        return selected() != null ? sideB - SEL_H - 4 : sideB - 4;
+    }
+
+    private void drawSidePanel(DrawContext c, int mx, int my, float d) {
+        Theme428.drawCard(c, sideX, sideY, SIDE_W, sideB - sideY, Theme428.SIDEBAR_BG, Theme428.BORDER_SUBTLE);
+        searchField.renderBox(c, sideX + 6, sideY + 6, SIDE_W - 12, 18, mx, my, d);
+
+        List<ExplorationMapOpenPayload.Area> list = zoneList();
+        String q = searchField.getText().trim();
+        String label = q.isEmpty() ? "ZONAS · " + zoneCount() : "ZONAS · " + list.size() + " DE " + zoneCount();
+        c.drawText(textRenderer, label, sideX + 7, sideY + 30, Theme428.TEXT_MUTED, false);
+
+        int top = listTop();
+        int bottom = listBottom();
+        int maxScroll = Math.max(0, list.size() * ROW_H - (bottom - top));
+        listScroll = Math.max(0, Math.min(listScroll, maxScroll));
+        boolean scrolls = maxScroll > 0;
+        int rowW = SIDE_W - 12 - (scrolls ? 6 : 0);
+        var sel = selected();
+
+        if (list.isEmpty()) {
+            String empty = q.isEmpty() ? "Sin zonas en esta dimensión" : "Sin resultados";
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, empty, SIDE_W - 14), sideX + 7, top + 4, Theme428.TEXT_MUTED, false);
+        }
+        c.enableScissor(sideX + 1, top, sideX + SIDE_W - 1, bottom);
+        for (int i = 0; i < list.size(); i++) {
+            var a = list.get(i);
+            int y = top + i * ROW_H - (int) listScroll;
+            if (y + ROW_H <= top || y >= bottom) continue;
+            boolean isSel = sel != null && a.name().equals(sel.name());
+            boolean hover = mx >= sideX + 6 && mx < sideX + 6 + rowW && my >= Math.max(top, y) && my < Math.min(bottom, y + ROW_H - 2);
+            int bg = isSel ? Theme428.CARD_SELECTED : (hover ? Theme428.CARD_HOVER : Theme428.CARD_BG);
+            Theme428.drawCard(c, sideX + 6, y, rowW, ROW_H - 2, bg, isSel ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+            String sz = size(a);
+            int szW = textRenderer.getWidth(sz);
+            c.drawText(textRenderer, sz, sideX + 6 + rowW - 5 - szW, y + 5, Theme428.TEXT_MUTED, false);
+            String name = Theme428.ellipsize(textRenderer, a.name(), rowW - szW - 16);
+            c.drawText(textRenderer, name, sideX + 11, y + 5, isSel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+        }
+        c.disableScissor();
+        if (scrolls) {
+            Theme428.drawScrollbar(c, sideX + SIDE_W - 9, top, bottom, list.size() * ROW_H, bottom - top, listScroll, false);
+        }
+
+        if (sel != null) {
+            int y = sideB - SEL_H;
+            c.fill(sideX + 1, y - 2, sideX + SIDE_W - 1, y - 1, Theme428.BORDER_SUBTLE);
+            c.drawText(textRenderer, "SELECCIONADA", sideX + 7, y + 4, Theme428.TEXT_MUTED, false);
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, sel.name(), SIDE_W - 14), sideX + 7, y + 16, Theme428.TEXT_PRIMARY, false);
+            String info = size(sel) + " · " + sel.minChunkX() + "," + sel.minChunkZ() + " → " + sel.maxChunkX() + "," + sel.maxChunkZ();
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, info, SIDE_W - 14), sideX + 7, y + 28, Theme428.TEXT_SECONDARY, false);
+        }
+    }
+
+    private void drawFormPanel(DrawContext c, int mx, int my, float d) {
         Theme428.drawPanel(c, formX, formY, formW, formH);
         Theme428.drawHeader(c, formX, formY, formW, 32);
         c.fill(formX + 1, formY + 1, formX + 4, formY + 31, Theme428.ACCENT_GOLD);
-
-        String title = editingArea == null ? "Nueva región" : ("Editar · " + editingArea.name());
+        String title = editingArea == null ? "Nueva zona" : ("Editar · " + editingArea.name());
         c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, title, formW - 44), formX + 12, formY + 6, Theme428.TEXT_PRIMARY);
         int minCX = Math.min(selStartChunkX, selEndChunkX);
         int maxCX = Math.max(selStartChunkX, selEndChunkX);
         int minCZ = Math.min(selStartChunkZ, selEndChunkZ);
         int maxCZ = Math.max(selStartChunkZ, selEndChunkZ);
-        String bounds = minCX + "," + minCZ + " \u2192 " + maxCX + "," + maxCZ + " (" + (maxCX - minCX + 1) + "×" + (maxCZ - minCZ + 1) + " chunks)";
-        c.drawText(textRenderer, bounds, formX + 12, formY + 19, Theme428.TEXT_SECONDARY, false);
-
-        if (nameField != null) {
-            nameField.renderBox(c, formX + 12, formY + 48, formW - 24, 19, mx, my, d);
-        }
+        String bounds = minCX + "," + minCZ + " → " + maxCX + "," + maxCZ + " (" + (maxCX - minCX + 1) + "×" + (maxCZ - minCZ + 1) + " chunks)";
+        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, bounds, formW - 24), formX + 12, formY + 19, Theme428.TEXT_SECONDARY, false);
+        nameField.renderBox(c, formX + 12, formY + 40, formW - 24, 19, mx, my, d);
         Theme428.drawFooter(c, formX, formY + formH - 36, formW, formY + formH);
     }
 
@@ -469,25 +732,75 @@ final class ExplorationMapScreen extends Screen {
         }
     }
 
-    private void areas(DrawContext c, int l, int t, int r, int b, int cx, int cy) {
+    /** Zona bajo el cursor; si hay varias, la más pequeña (la que está encima). */
+    private ExplorationMapOpenPayload.Area areaAt(double x, double y) {
+        int cx = (mapL + mapR) / 2;
+        int cy = (mapT + mapB) / 2;
+        int chX = Math.floorDiv((int) Math.floor(centerX + (x - cx) / zoom), 16);
+        int chZ = Math.floorDiv((int) Math.floor(centerZ + (y - cy) / zoom), 16);
+        ExplorationMapOpenPayload.Area best = null;
+        for (var a : areas) {
+            if (!a.dimension().equals(dimension)) continue;
+            if (chX < a.minChunkX() || chX > a.maxChunkX() || chZ < a.minChunkZ() || chZ > a.maxChunkZ()) continue;
+            if (best == null || areaSize(a) < areaSize(best)) best = a;
+        }
+        return best;
+    }
+
+    private void drawAreas(DrawContext c, int l, int t, int r, int b, int cx, int cy, ExplorationMapOpenPayload.Area hovered) {
         if (formOpen || selecting) highlight(c, l, t, r, b, cx, cy);
+        var sel = selected();
+        List<ExplorationMapOpenPayload.Area> visible = new ArrayList<>();
+        Map<ExplorationMapOpenPayload.Area, int[]> boxes = new HashMap<>();
         for (var area : areas) {
             if (!area.dimension().equals(dimension)) continue;
-            int x = Math.max(l, (int) (cx + (area.minChunkX() * 16 - centerX) * zoom));
-            int y = Math.max(t, (int) (cy + (area.minChunkZ() * 16 - centerZ) * zoom));
-            int x2 = Math.min(r, (int) (cx + ((area.maxChunkX() + 1) * 16 - centerX) * zoom));
-            int y2 = Math.min(b, (int) (cy + ((area.maxChunkZ() + 1) * 16 - centerZ) * zoom));
-            if (x2 <= x || y2 <= y) continue;
-            c.fill(x, y, x2, y2, 0x3CE0A95B);
-            c.drawBorder(x, y, x2 - x, y2 - y, Theme428.ACCENT_GOLD);
-            String label = area.name() + " · " + (area.maxChunkX() - area.minChunkX() + 1) + "×" + (area.maxChunkZ() - area.minChunkZ() + 1) + "c";
-            int labelX = x2 + 4;
-            int labelWidth = textRenderer.getWidth(label);
-            if (labelX + labelWidth > r) labelX = Math.max(l + 2, x - labelWidth - 4);
-            int labelY = Math.max(t + 2, Math.min(b - 12, y + 2));
-            c.fill(labelX - 2, labelY - 1, labelX + labelWidth + 2, labelY + 10, 0xB00E1015);
-            c.drawTextWithShadow(textRenderer, label, labelX, labelY, 0xFFFFD584);
+            int x = (int) (cx + (area.minChunkX() * 16 - centerX) * zoom);
+            int y = (int) (cy + (area.minChunkZ() * 16 - centerZ) * zoom);
+            int x2 = (int) (cx + ((area.maxChunkX() + 1) * 16 - centerX) * zoom);
+            int y2 = (int) (cy + ((area.maxChunkZ() + 1) * 16 - centerZ) * zoom);
+            int clX = Math.max(l, x), clY = Math.max(t, y), clX2 = Math.min(r, x2), clY2 = Math.min(b, y2);
+            if (clX2 <= clX || clY2 <= clY) continue;
+            boolean isSel = sel != null && area.name().equals(sel.name());
+            boolean isHover = area == hovered;
+            c.fill(clX, clY, clX2, clY2, isSel ? 0x50FFE08A : (isHover ? 0x48E0A95B : 0x30E0A95B));
+            int border = isSel || isHover ? 0xFFFFFFFF : 0xC0FFD584;
+            c.drawBorder(clX, clY, clX2 - clX, clY2 - clY, border);
+            if (isSel && clX2 - clX > 4 && clY2 - clY > 4) c.drawBorder(clX + 1, clY + 1, clX2 - clX - 2, clY2 - clY - 2, border);
+            visible.add(area);
+            boxes.put(area, new int[]{clX, clY, clX2, clY2});
         }
+
+        // Etiquetas sin solaparse: primero la seleccionada y la del cursor, después de mayor a menor.
+        // Una etiqueta que choca con otra ya puesta no se dibuja (se ve al pasar el ratón o al acercar).
+        visible.sort((a1, a2) -> Long.compare(areaSize(a2), areaSize(a1)));
+        List<ExplorationMapOpenPayload.Area> order = new ArrayList<>();
+        if (sel != null && boxes.containsKey(sel)) order.add(sel);
+        if (hovered != null && hovered != sel && boxes.containsKey(hovered)) order.add(hovered);
+        if (showLabels) {
+            for (var a : visible) if (!order.contains(a)) order.add(a);
+        }
+        List<int[]> placed = new ArrayList<>();
+        for (var area : order) {
+            boolean priority = area == sel || area == hovered;
+            int[] box = boxes.get(area);
+            String label = priority ? area.name() + " · " + size(area) : area.name();
+            int lw = textRenderer.getWidth(label);
+            int lx = box[2] + 4;
+            if (lx + lw > r) lx = Math.max(l + 2, box[0] - lw - 4);
+            int ly = Math.max(t + 2, Math.min(b - 12, box[1] + 2));
+            int[] rect = {lx - 2, ly - 1, lx + lw + 2, ly + 10};
+            if (!priority && collides(rect, placed)) continue;
+            placed.add(rect);
+            c.fill(rect[0], rect[1], rect[2], rect[3], priority ? 0xE00E1015 : 0xB00E1015);
+            c.drawTextWithShadow(textRenderer, label, lx, ly, priority ? 0xFFFFFFFF : 0xFFFFD584);
+        }
+    }
+
+    private static boolean collides(int[] rect, List<int[]> placed) {
+        for (int[] p : placed) {
+            if (rect[0] < p[2] + 2 && rect[2] + 2 > p[0] && rect[1] < p[3] + 1 && rect[3] + 1 > p[1]) return true;
+        }
+        return false;
     }
 
     private void highlight(DrawContext c, int l, int t, int r, int b, int cx, int cy) {
@@ -504,7 +817,7 @@ final class ExplorationMapScreen extends Screen {
         int clippedX2 = Math.min(r, x2);
         int clippedY2 = Math.min(b, y2);
         c.fill(clippedX, clippedY, clippedX2, clippedY2, 0x55E55353);
-        c.drawBorder(clippedX, clippedY, Math.max(0, clippedX2 - clippedX), Math.max(0, clippedY2 - clippedY), Theme428.ACCENT_RED);
+        c.drawBorder(clippedX, clippedY, Math.max(0, clippedX2 - clippedX), Math.max(0, clippedY2 - clippedY), 0xFFE55353);
     }
 
     private void grid(DrawContext c, int l, int t, int r, int b, int cx, int cy) {
@@ -512,14 +825,82 @@ final class ExplorationMapScreen extends Screen {
         if (showRegionGrid && 512 * zoom >= 4) gridLines(c, l, t, r, b, cx, cy, 512, 0x90E0E0E0);
     }
 
+    // ---------------------------------------------------------------- waypoints
+
+    private static final int WP_SIZE = 14;
+
+    /** Waypoints de la dimensión que se está viendo (vienen en el estado del dock). */
+    private List<ScreenOpenNetworking.WaypointInfo> mapWaypoints() {
+        var s = DockOverlay428.state();
+        if (s == null || !s.waypoints || s.waypointList == null) return List.of();
+        List<ScreenOpenNetworking.WaypointInfo> out = new ArrayList<>();
+        for (var wp : s.waypointList) if (dimension.equals(wp.dimension)) out.add(wp);
+        return out;
+    }
+
+    private boolean canTeleport() {
+        return client.player != null && client.player.networkHandler != null
+            && (client.player.isCreative() || client.player.isSpectator());
+    }
+
+    private int wpScreenX(ScreenOpenNetworking.WaypointInfo wp, int cx) {
+        return (int) Math.floor(cx + (wp.x + 0.5 - centerX) * zoom);
+    }
+
+    private int wpScreenY(ScreenOpenNetworking.WaypointInfo wp, int cy) {
+        return (int) Math.floor(cy + (wp.z + 0.5 - centerZ) * zoom);
+    }
+
+    /** El de encima (el último que se dibuja) gana si hay varios bajo el ratón. */
+    private ScreenOpenNetworking.WaypointInfo waypointAt(double x, double y) {
+        if (!showWaypoints || x < mapL || x >= mapR || y < mapT || y >= mapB) return null;
+        int cx = (mapL + mapR) / 2;
+        int cy = (mapT + mapB) / 2;
+        var list = mapWaypoints();
+        int h = WP_SIZE / 2 + 1;
+        for (int i = list.size() - 1; i >= 0; i--) {
+            var wp = list.get(i);
+            int sx = wpScreenX(wp, cx);
+            int sy = wpScreenY(wp, cy);
+            if (x >= sx - h && x < sx + h && y >= sy - h && y < sy + h) return wp;
+        }
+        return null;
+    }
+
+    private void drawWaypoints(DrawContext c, int l, int t, int r, int b, int cx, int cy, ScreenOpenNetworking.WaypointInfo hovered) {
+        if (!showWaypoints) return;
+        int h = WP_SIZE / 2;
+        for (var wp : mapWaypoints()) {
+            int sx = wpScreenX(wp, cx);
+            int sy = wpScreenY(wp, cy);
+            if (sx + h + 60 < l || sx - h - 60 > r || sy + h + 12 < t || sy - h > b) continue;
+            boolean over = wp == hovered;
+            int bx = sx - h, by = sy - h;
+            c.fill(bx - 1, by + 1, bx + WP_SIZE + 1, by + WP_SIZE + 2, 0x60000000);
+            Theme428.drawCard(c, bx, by, WP_SIZE, WP_SIZE, over ? 0xF0282834 : 0xE6121216,
+                over ? Theme428.TEXT_PRIMARY : WaypointsScreen.colorOf(wp));
+            c.getMatrices().pushMatrix();
+            c.getMatrices().translate(bx + 2f, by + 2f);
+            c.getMatrices().scale(0.625f, 0.625f);
+            c.drawItem(WaypointDock.icon(wp), 0, 0);
+            c.getMatrices().popMatrix();
+            if (showLabels || over) {
+                String name = Theme428.ellipsize(textRenderer, wp.name, 90);
+                int tw = textRenderer.getWidth(name);
+                int tx = sx - tw / 2, ty = by + WP_SIZE + 2;
+                c.fill(tx - 2, ty - 1, tx + tw + 2, ty + 9, 0xB0000000);
+                c.drawText(textRenderer, name, tx, ty, over ? Theme428.TEXT_PRIMARY : 0xFFE6E6E6, false);
+            }
+        }
+    }
+
     private void playerCursor(DrawContext c, int cx, int cy) {
-        if (client.player == null) return;
-        if (!client.player.getWorld().getRegistryKey().getValue().toString().equals(dimension)) return;
+        if (!playerInDimension()) return;
         double px = cx + (client.player.getX() - centerX) * zoom;
         double py = cy + (client.player.getZ() - centerZ) * zoom;
         int ix = (int) Math.floor(px);
         int iy = (int) Math.floor(py);
-        c.fill(ix - 4, iy - 4, ix + 4, iy + 4, Theme428.ACCENT_RED);
+        c.fill(ix - 4, iy - 4, ix + 4, iy + 4, 0xFFE05A5A);
         c.fill(ix - 2, iy - 2, ix + 2, iy + 2, Theme428.TEXT_PRIMARY);
     }
 
@@ -538,20 +919,35 @@ final class ExplorationMapScreen extends Screen {
         }
     }
 
+    // ---------------------------------------------------------------- input
+
     @Override
     public boolean mouseClicked(double x, double y, int button) {
         if (formOpen) {
             super.mouseClicked(x, y, button);
             return true;
         }
-        if (button == 0 && isHeaderCloseHit(x, y)) {
+        if (button == 0 && isCloseButtonHit(x, y)) {
             close();
             return true;
         }
-        boolean inMap = x >= mapL && x < mapR && y >= mapT && y < mapB;
+        if (super.mouseClicked(x, y, button)) return true;
+        if (searchField.isFocused()) {
+            searchField.setFocused(false);
+            setFocused(null);
+        }
+        if (settingsOpen && !inPopover(x, y)) {
+            settingsOpen = false;
+            clearArmed = false;
+        }
+        if (inSide(x, y)) {
+            if (button == 0) clickZoneList(x, y);
+            return true;
+        }
+        boolean inMap = x >= mapL && x < mapR && y >= mapT && y < mapB && !inPopover(x, y);
         int cx = (mapL + mapR) / 2;
         int cy = (mapT + mapB) / 2;
-        if (button == 1 && inMap && client.player != null && client.player.hasPermissionLevel(2)) {
+        if (button == 1 && inMap && isOp()) {
             selStartChunkX = selEndChunkX = Math.floorDiv((int) Math.floor(centerX + (x - cx) / zoom), 16);
             selStartChunkZ = selEndChunkZ = Math.floorDiv((int) Math.floor(centerZ + (y - cy) / zoom), 16);
             selecting = true;
@@ -559,11 +955,23 @@ final class ExplorationMapScreen extends Screen {
         }
         if (button == 0 && inMap) {
             dragging = true;
-            lastX = x;
-            lastY = y;
+            lastX = pressX = x;
+            lastY = pressY = y;
             return true;
         }
-        return super.mouseClicked(x, y, button);
+        return false;
+    }
+
+    private void clickZoneList(double x, double y) {
+        int top = listTop();
+        int bottom = listBottom();
+        if (y < top || y >= bottom || x < sideX + 6 || x >= sideX + SIDE_W - 6) return;
+        int i = (int) ((y - top + listScroll) / ROW_H);
+        List<ExplorationMapOpenPayload.Area> list = zoneList();
+        if (i < 0 || i >= list.size()) return;
+        var a = list.get(i);
+        select(a);
+        focusArea(a, false);
     }
 
     @Override
@@ -602,21 +1010,18 @@ final class ExplorationMapScreen extends Screen {
             int minCZ = Math.min(selStartChunkZ, selEndChunkZ);
             int maxCZ = Math.max(selStartChunkZ, selEndChunkZ);
             if (selStartChunkX == selEndChunkX && selStartChunkZ == selEndChunkZ) {
-                for (int i = areas.size() - 1; i >= 0; i--) {
-                    var area = areas.get(i);
-                    if (area.dimension().equals(dimension)
-                        && selStartChunkX >= area.minChunkX() && selStartChunkX <= area.maxChunkX()
-                        && selStartChunkZ >= area.minChunkZ() && selStartChunkZ <= area.maxChunkZ()) {
-                        openEdit(area);
-                        return true;
-                    }
+                var area = areaAt(x, y);
+                if (area != null) {
+                    select(area);
+                    openEdit(area);
+                    return true;
                 }
             }
-            for (int i = areas.size() - 1; i >= 0; i--) {
-                var area = areas.get(i);
+            for (var area : areas) {
                 if (area.dimension().equals(dimension)
                     && area.minChunkX() == minCX && area.minChunkZ() == minCZ
                     && area.maxChunkX() == maxCX && area.maxChunkZ() == maxCZ) {
+                    select(area);
                     openEdit(area);
                     return true;
                 }
@@ -626,6 +1031,19 @@ final class ExplorationMapScreen extends Screen {
         }
         if (button == 0 && dragging) {
             dragging = false;
+            if (Math.abs(x - pressX) < 3 && Math.abs(y - pressY) < 3) {
+                var wp = waypointAt(x, y);
+                if (wp != null) {
+                    if (canTeleport()) {
+                        client.player.networkHandler.sendChatCommand("waypoints tp " + wp.name);
+                        client.setScreen(null);
+                    }
+                    return true;
+                }
+                var area = areaAt(x, y);
+                select(area);
+                if (area != null) sideOpen = true;
+            }
             return true;
         }
         return super.mouseReleased(x, y, button);
@@ -635,6 +1053,11 @@ final class ExplorationMapScreen extends Screen {
     public boolean mouseScrolled(double x, double y, double h, double v) {
         if (formOpen || selecting) return true;
         if (v == 0) return false;
+        if (inSide(x, y)) {
+            listScroll -= v * ROW_H * 2;
+            return true;
+        }
+        if (inPopover(x, y)) return true;
         int cx = (mapL + mapR) / 2;
         int cy = (mapT + mapB) / 2;
         double old = zoom;
@@ -648,21 +1071,33 @@ final class ExplorationMapScreen extends Screen {
     public boolean keyPressed(int key, int scan, int modifiers) {
         if (formOpen) {
             if (key == GLFW.GLFW_KEY_ESCAPE) {
-                toggleForm(false);
+                formOpen = false;
                 return true;
             }
             if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
                 submit();
                 return true;
             }
-            // Let the focused input edit itself, then consume every key so map
-            // shortcuts such as Space and F cannot run behind the dialog.
+            // El campo se edita y se consumen todas las teclas para que Espacio o F no muevan el mapa detrás.
             super.keyPressed(key, scan, modifiers);
             return true;
         }
-        if (key == GLFW.GLFW_KEY_SPACE && client.player != null) {
-            centerX = client.player.getBlockX();
-            centerZ = client.player.getBlockZ();
+        if (searchField.isFocused()) {
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                searchField.setFocused(false);
+                setFocused(null);
+                return true;
+            }
+            super.keyPressed(key, scan, modifiers);
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_ESCAPE && settingsOpen) {
+            settingsOpen = false;
+            clearArmed = false;
+            return true;
+        }
+        if (key == GLFW.GLFW_KEY_SPACE) {
+            centerOnPlayer();
             return true;
         }
         if (key == GLFW.GLFW_KEY_F) {
@@ -671,11 +1106,6 @@ final class ExplorationMapScreen extends Screen {
             return true;
         }
         return super.keyPressed(key, scan, modifiers);
-    }
-
-    @Override
-    public boolean shouldPause() {
-        return false;
     }
 
     @Override

@@ -3,9 +3,6 @@ package smp.carpet428.client;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import java.lang.reflect.Type;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -16,12 +13,10 @@ import java.util.Map;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.entity.EntityType;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
-import net.minecraft.item.SpawnEggItem;
 import net.minecraft.registry.Registries;
+import net.minecraft.text.OrderedText;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
@@ -35,41 +30,38 @@ import smp.carpet428.client.ui.UiScreen;
 import smp.carpet428.client.ui.UiTextField;
 import smp.carpet428.motd.MotdMarkup;
 import smp.carpet428.network.AreaContourPreviewPayload;
+import smp.carpet428.network.ScreenOpenRequestPayload;
 import smp.carpet428.network.StatsNetworking.CreateObjectiveRequest;
 import smp.carpet428.network.StatsNetworking.DeleteScoreEntryRequest;
 import smp.carpet428.network.StatsNetworking.EditObjectiveRequest;
-import smp.carpet428.network.StatsNetworking.ItemSlotSnapshot;
-import smp.carpet428.network.StatsNetworking.AccountSideSnapshot;
-import smp.carpet428.network.StatsNetworking.MigrationCheckResult;
-import smp.carpet428.network.StatsNetworking.NameLookupResult;
-import smp.carpet428.network.StatsNetworking.NameLookupSide;
 import smp.carpet428.network.StatsNetworking.PlayerDetailSnapshot;
 import smp.carpet428.network.StatsNetworking.PlayerStatSnapshot;
-import smp.carpet428.network.StatsNetworking.RegistryEntrySnapshot;
 import smp.carpet428.network.StatsNetworking.ScanContourRequest;
 import smp.carpet428.network.StatsNetworking.ScoreboardEntrySnapshot;
 import smp.carpet428.network.StatsNetworking.ScoreboardObjectiveSnapshot;
+import smp.carpet428.network.StatsNetworking;
 import smp.carpet428.network.StatsNetworking.SetScoreRequest;
 import smp.carpet428.network.StatsNetworking.StatsSnapshot;
-import smp.carpet428.network.StatsNetworking.UnexpectedFileSnapshot;
 import smp.carpet428.network.StatsRegistryActionPayload;
 
+/**
+ * Stats · Scoreboards: lista de objetivos a la izquierda (fijados arriba), entradas del objetivo elegido
+ * a la derecha y el formulario de crear/editar. El registro de jugadores está en {@link RegistryScreen}.
+ */
 public final class StatsScreen extends UiScreen {
     private static final Gson GSON = new Gson();
     private static final Type SCORE_ENTRY_LIST_TYPE = new TypeToken<List<ScoreboardEntrySnapshot>>() {}.getType();
-    private static final DateTimeFormatter UNEXPECTED_TIME_FMT =
-        DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault());
-    private static final int TAB_BAR_H = 24;
-    private static final int SIDEBAR_W = 156;
-    private static final int SIDEBAR_ROW_H = 19;
-    private static final int CARD_H = 44;
-    private static final int CARD_GAP = 4;
-    private static final int ROW_STRIDE = CARD_H + CARD_GAP;
-    private static final int UNEXPECTED_ROW_H = 40;
-    private static final int SB_SIDEBAR_ROW_H = 28;
-    private static final int SB_ENTRY_H = 26;
-    private static final int SB_ENTRY_GAP = 3;
-    private static final int SB_ENTRY_STRIDE = SB_ENTRY_H + SB_ENTRY_GAP;
+    private static final int SIDEBAR_W = 160;
+    private static final int SIDE_HEADER_H = 16;
+    private static final int SIDE_ROW_H = 18;
+    private static final int ROW_H = 20;
+    private static final int ROW_STRIDE = 22;
+    private static final int VALUE_COL_W = 48;
+    private static final int POPUP_ROW_H = 16;
+    private static final int AMBER = 0xFFE8C07A;
+    private static final int DANGER = 0xFFE56B6B;
+    private static final long STATUS_MS = 6000L;
+    private static final long ARM_MS = 5000L;
 
     private enum SbPanelMode {
         VIEW,
@@ -77,61 +69,12 @@ public final class StatsScreen extends UiScreen {
         EDIT
     }
 
-    private enum Tab {
-        REGISTRY,
-        SCOREBOARDS,
-        UNEXPECTED,
-        LOOKUP,
-        GUIDE
-    }
-
-    private enum Filter {
-        ALL("Todos"),
-        HUMAN("Humans"),
-        BOT("Bots"),
-        UNKNOWN("Unknown"),
-        ONLINE("Online"),
-        OFFLINE("Offline"),
-        NAMED("Con nombre"),
-        UNNAMED("Sin nombre"),
-        ANOMALY("Anomalías");
-
-        final String label;
-
-        Filter(String label) {
-            this.label = label;
-        }
-    }
-
-    private enum SortMode {
-        NAME("Nombre"),
-        UNNAMED_FIRST("Sin nombre"),
-        TYPE("Tipo"),
-        ORIGIN("Online/Offline"),
-        ANOMALY("Anomalías"),
-        ENDER_INV("Ender + Inv"),
-        MINED("Minados"),
-        CRAFTED("Crafteados"),
-        PLAY_TIME("Horas jugadas");
-
-        final String label;
-
-        SortMode(String label) {
-            this.label = label;
-        }
-
-        SortMode next() {
-            SortMode[] vals = values();
-            return vals[(ordinal() + 1) % vals.length];
-        }
-    }
-
     private enum ScoreFilter {
         ALL("Todos"),
-        HUMAN("Humans"),
+        HUMAN("Humanos"),
         BOT("Bots"),
         BOTH("Ambos"),
-        UNKNOWN("Unknown");
+        UNKNOWN("Sin clasificar");
 
         final String label;
 
@@ -141,8 +84,8 @@ public final class StatsScreen extends UiScreen {
     }
 
     private enum ScoreSort {
-        SCORE_DESC("Score \u2193"),
-        SCORE_ASC("Score \u2191"),
+        SCORE_DESC("Valor ↓"),
+        SCORE_ASC("Valor ↑"),
         NAME("Nombre"),
         TYPE("Tipo");
 
@@ -158,14 +101,34 @@ public final class StatsScreen extends UiScreen {
         }
     }
 
-    private List<RegistryEntrySnapshot> entries = List.of();
-    private final Map<String, RegistryEntrySnapshot> entriesByUuid = new HashMap<>();
-    private final List<String> displayOrder = new ArrayList<>();
-    private boolean recomputeOrderOnNextSnapshot = true;
-    private List<String> unexpectedFiles = List.of();
-    private final Map<String, UnexpectedFileSnapshot> unexpectedDetailsByPath = new HashMap<>();
-    private String armedPromotePath;
-    private long armedPromoteUntilMs;
+    /** Fila de la barra lateral: cabecera de grupo (header != null) u objetivo. */
+    private record SideRow(String header, ScoreboardObjectiveSnapshot obj, boolean pinned) {
+        int height() {
+            return header != null ? SIDE_HEADER_H : SIDE_ROW_H;
+        }
+    }
+
+    private record PopupItem(String label, int color, Runnable action) {}
+
+    private String lastJson = "{}";
+    /** Vista por jugador: la barra lateral lista jugadores y el panel muestra sus puntuaciones. */
+    private boolean playerMode;
+    private List<ScoreboardEntrySnapshot> scorePlayers = List.of();
+    private boolean playersLoaded;
+    private String selectedPlayer;
+    private String loadedPlayer;
+    private List<ScoreboardEntrySnapshot> playerScores = List.of();
+    /** Estadísticas del jugador (las mismas que el detalle de Registro), por categoría. */
+    private static final String SCORES_CAT = "scores";
+    private String playerCategory = "custom";
+    private String playerDetailUuid;
+    private PlayerDetailSnapshot playerDetail;
+    private final Map<String, List<PlayerStatSnapshot>> playerStatsByCat = new HashMap<>();
+    private record ChipHit(String cat, int x1, int x2) {}
+    private final List<ChipHit> chipHits = new ArrayList<>();
+    private record NameHit(String owner, int x1, int y1, int x2, int y2) {}
+    private final List<NameHit> nameHits = new ArrayList<>();
+    private static final java.util.regex.Pattern PLAYER_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9_]{1,16}");
     private List<ScoreboardObjectiveSnapshot> scoreboards = List.of();
     private String selectedObjectiveName;
     private String loadedObjectiveName;
@@ -173,37 +136,13 @@ public final class StatsScreen extends UiScreen {
     private ScoreFilter activeScoreFilter = ScoreFilter.ALL;
     private ScoreSort activeScoreSort = ScoreSort.SCORE_DESC;
     private double sbSidebarScroll, targetSbSidebarScroll;
-    private String hoveredObjectiveDelete;
-    private String hoveredObjectiveEdit;
-    private String armedObjectiveDelete;
-    private long armedObjectiveDeleteUntilMs;
+    private boolean draggingSbSidebarScrollbar;
+    private double listScroll, targetListScroll;
+    private boolean draggingScrollbar;
     private boolean showAeObjectives;
-    private String inspectingPlayerUuid;
-    private PlayerDetailSnapshot inspectingPlayerDetail;
-    private String playerDetailSubtab = "STATS";
-    private String playerStatCategory = "custom";
-    private double playerDetailScroll, targetPlayerDetailScroll;
-    private Map<Integer, ItemStack> inspectingInvStacks = new HashMap<>();
-    private Map<Integer, ItemStack> inspectingEnderStacks = new HashMap<>();
-    private UiTextField playerStatSearchField;
-    private UiButton tpLastPosButton;
-    private long armedTpLastPosUntilMs;
-    private String migrateMode = "PREMIUM";
-    private UiTextField migrateNameField;
-    private String migrateTargetNameInput = "";
-    private MigrationCheckResult migrationCheck;
-    private boolean migrationChecking;
-    private UiTextField lookupQueryField;
-    private String lookupQueryInput = "";
-    private boolean lookupQueryInFlight;
-    private NameLookupResult lookupQueryResult;
-    private String armedLookupDeleteUuid;
-    private long armedLookupDeleteUntilMs;
-    private String migrateDataChoice = "KEEP_A";
-    private String migrateStatsChoice = "MERGE";
-    private String migrateAdvChoice = "MERGE";
     private String editingScoreOwner;
     private UiTextField inlineScoreField;
+    private int inlineBoxX = -1, inlineBoxY = -1;
     private String armedDeleteScoreOwner;
     private long armedDeleteScoreUntilMs;
     private SbPanelMode sbPanelMode = SbPanelMode.VIEW;
@@ -223,32 +162,24 @@ public final class StatsScreen extends UiScreen {
     private String formAreaBlockId = "";
     private int criterionSugScroll;
     private boolean draggingCriterionScrollbar;
-    private boolean lookupRunning;
-    private int lookupDone;
-    private int lookupTotal;
-    private int lookupResolved;
-    private Tab activeTab = Tab.REGISTRY;
-    private Filter activeFilter = Filter.ALL;
-    private SortMode activeSort = SortMode.NAME;
 
     private String statusMessage = "";
     private boolean statusError;
+    private String shownStatus = "";
+    private long statusUntil;
 
-    private double listScroll, targetListScroll;
-    private boolean draggingScrollbar;
-    private boolean draggingSbSidebarScrollbar;
+    private List<PopupItem> popupItems;
+    private int popupX, popupY, popupW;
 
-    private UiTextField searchField;
-    private UiButton sortButton;
-    private UiButton lookupAllButton;
-    private UiButton rescanButton;
-    private UiButton healAnomaliesButton;
-    private UiButton deleteAllButton;
-    private UiTextField scoreSearchField;
+    private UiButton registryButton;
     private UiTextField objectiveSearchField;
     private UiButton sbCreateButton;
+    private UiButton editButton;
+    private UiButton moreButton;
+    private UiTextField scoreSearchField;
     private UiButton scoreSortButton;
     private UiButton scoreRefreshButton;
+    private UiButton pinButton;
     private UiTextField sbNameField;
     private UiTextField sbDisplayField;
     private UiTextField sbCriterionField;
@@ -262,15 +193,11 @@ public final class StatsScreen extends UiScreen {
     private UiTextField areaSeedZField;
     private UiButton sbSaveButton;
     private UiButton sbCancelButton;
-    private String hoveredUnexpectedDelete;
-    private String hoveredRowDeleteUuid;
-    private String hoveredRowHealUuid;
-    private String armedDeleteUuid;
-    private long armedDeleteUntilMs;
 
     public StatsScreen(String json) {
-        super(Text.literal("Stats Admin"));
+        super(Text.literal("Stats"));
         applySnapshot(json);
+        requestSelectedObjectiveDetail();
     }
 
     public void replaceData(String json, String status, boolean error) {
@@ -279,25 +206,1598 @@ public final class StatsScreen extends UiScreen {
             this.statusMessage = status;
             this.statusError = error;
         }
-        if (activeTab == Tab.SCOREBOARDS && selectedObjectiveName != null && !selectedObjectiveName.equals(loadedObjectiveName)) {
+        if (selectedObjectiveName != null && !selectedObjectiveName.equals(loadedObjectiveName)) {
             requestSelectedObjectiveDetail();
         }
-        if (lookupQueryResult != null) {
-            syncLookupSideWithRegistry(lookupQueryResult.online);
-            syncLookupSideWithRegistry(lookupQueryResult.offline);
-            if (activeTab == Tab.LOOKUP) {
+    }
+
+    private void applySnapshot(String json) {
+        try {
+            StatsSnapshot snap = GSON.fromJson(json, StatsSnapshot.class);
+            if (snap == null) return;
+            this.lastJson = json;
+            this.scoreboards = snap.scoreboards != null ? snap.scoreboards : List.of();
+            List<ScoreboardObjectiveSnapshot> visibleObjectives = filteredObjectives();
+            if (visibleObjectives.isEmpty()) {
+                this.selectedObjectiveName = null;
+                this.loadedObjectiveName = null;
+                this.selectedObjectiveEntries = List.of();
+            } else if (this.selectedObjectiveName == null
+                || visibleObjectives.stream().noneMatch(o -> o.name.equals(this.selectedObjectiveName))) {
+                this.selectedObjectiveName = sideRows().stream()
+                    .filter(r -> r.obj() != null).map(r -> r.obj().name).findFirst()
+                    .orElse(visibleObjectives.get(0).name);
+                this.loadedObjectiveName = null;
+                this.selectedObjectiveEntries = List.of();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void openRegistry() {
+        if (client == null) return;
+        client.setScreen(new RegistryScreen(lastJson));
+        ClientPlayNetworking.send(new ScreenOpenRequestPayload("registry"));
+    }
+
+    // ------------------------------------------------------------------ layout
+
+    private int bodyTop() {
+        return panelY + 44;
+    }
+
+    private int footerY() {
+        return panelY + panelH - 32;
+    }
+
+    private int contentX() {
+        return panelX + SIDEBAR_W + 10;
+    }
+
+    private int contentW() {
+        return panelW - SIDEBAR_W - 22;
+    }
+
+    private int sideTop() {
+        return bodyTop() + 54;
+    }
+
+    private int sideBottom() {
+        return footerY() - (!playerMode && aeCount() > 0 ? 22 : 4);
+    }
+
+    private int listTop() {
+        return playerMode ? bodyTop() + 62 : bodyTop() + 82;
+    }
+
+    private int toggleY() {
+        return bodyTop() + 32;
+    }
+
+    private List<ScoreboardEntrySnapshot> filteredPlayers() {
+        String q = objectiveSearchField != null ? objectiveSearchField.getText().trim().toLowerCase(Locale.ROOT) : "";
+        if (q.isEmpty()) return scorePlayers;
+        List<ScoreboardEntrySnapshot> out = new ArrayList<>();
+        for (ScoreboardEntrySnapshot p : scorePlayers) {
+            if (p.owner != null && p.owner.toLowerCase(Locale.ROOT).contains(q)) out.add(p);
+        }
+        return out;
+    }
+
+    private static boolean looksLikePlayer(String owner) {
+        return owner != null && PLAYER_NAME.matcher(owner).matches();
+    }
+
+    private int listBottom() {
+        return footerY() - 6;
+    }
+
+    private int rowW() {
+        return contentW() - 6;
+    }
+
+    private int valueRight() {
+        return contentX() + rowW() - 22;
+    }
+
+    private int aeCount() {
+        int n = 0;
+        for (ScoreboardObjectiveSnapshot o : scoreboards) {
+            if (o != null && o.name != null && o.name.toLowerCase(Locale.ROOT).startsWith("ae-")) n++;
+        }
+        return n;
+    }
+
+    private static boolean inSidebarSlot(ScoreboardObjectiveSnapshot o) {
+        return o != null && o.slots != null && o.slots.contains("SIDEBAR");
+    }
+
+    private List<SideRow> sideRows() {
+        List<ScoreboardObjectiveSnapshot> objs = filteredObjectives();
+        List<ScoreboardObjectiveSnapshot> pinned = new ArrayList<>();
+        List<ScoreboardObjectiveSnapshot> rest = new ArrayList<>();
+        for (ScoreboardObjectiveSnapshot o : objs) {
+            if (o.slots != null && !o.slots.isEmpty()) pinned.add(o);
+            else rest.add(o);
+        }
+        List<SideRow> rows = new ArrayList<>();
+        if (!pinned.isEmpty()) {
+            rows.add(new SideRow("FIJADOS", null, false));
+            for (ScoreboardObjectiveSnapshot o : pinned) rows.add(new SideRow(null, o, true));
+        }
+        if (!rest.isEmpty()) {
+            rows.add(new SideRow((pinned.isEmpty() ? "TODOS (" : "RESTO (") + rest.size() + ")", null, false));
+            for (ScoreboardObjectiveSnapshot o : rest) rows.add(new SideRow(null, o, false));
+        }
+        return rows;
+    }
+
+    private static int sideContentH(List<SideRow> rows) {
+        int h = 0;
+        for (SideRow r : rows) h += r.height();
+        return h;
+    }
+
+    private int maxSideScroll() {
+        int h = playerMode ? filteredPlayers().size() * SIDE_ROW_H : sideContentH(sideRows());
+        return Math.max(0, h - (sideBottom() - sideTop()));
+    }
+
+    private int maxListScroll() {
+        if (playerMode) {
+            if (selectedPlayer == null) return 0;
+            if (!SCORES_CAT.equals(playerCategory)) {
+                int rows = playerStatsByCat.getOrDefault(playerCategory, List.of()).size();
+                return Math.max(0, rows * ROW_STRIDE - ROW_STRIDE + ROW_H - (listBottom() - listTop()));
+            }
+            if (!selectedPlayer.equals(loadedPlayer)) return 0;
+            int rows = playerScores.size();
+            return Math.max(0, rows * ROW_STRIDE - ROW_STRIDE + ROW_H - (listBottom() - listTop()));
+        }
+        ScoreboardObjectiveSnapshot sel = selectedObjectiveSnapshot();
+        if (sel == null || !sel.name.equals(loadedObjectiveName)) return 0;
+        int rows = filteredScoreEntries(sel).size() + (hasTotalRow(sel) ? 1 : 0);
+        return Math.max(0, rows * ROW_STRIDE - ROW_STRIDE + ROW_H - (listBottom() - listTop()));
+    }
+
+    private static String slotLabel(String slot) {
+        return switch (slot) {
+            case "SIDEBAR" -> "sidebar";
+            case "LIST" -> "tab";
+            case "BELOW_NAME" -> "nombre";
+            default -> slot.toLowerCase(Locale.ROOT);
+        };
+    }
+
+    private static String abbrev(long v) {
+        long a = Math.abs(v);
+        if (a < 1000L) return String.valueOf(v);
+        String[] units = {"k", "M", "B", "T"};
+        double d = v;
+        int u = -1;
+        while (Math.abs(d) >= 1000.0 && u < units.length - 1) {
+            d /= 1000.0;
+            u++;
+        }
+        String s = Math.abs(d) >= 100 ? String.format(Locale.US, "%.0f", d) : String.format(Locale.US, "%.1f", d);
+        if (s.endsWith(".0")) s = s.substring(0, s.length() - 2);
+        return s + units[u];
+    }
+
+    private static String exact(long v) {
+        return String.format(Locale.US, "%,d", v);
+    }
+
+    private static Text displayText(ScoreboardObjectiveSnapshot o) {
+        if (o.displayNameMarkup != null && !o.displayNameMarkup.isEmpty()) return MotdMarkup.parse(o.displayNameMarkup);
+        return Text.literal(o.displayName != null && !o.displayName.isEmpty() ? o.displayName : o.name);
+    }
+
+    private static int badgeBg(String badge) {
+        return switch (badge) {
+            case "HUMAN" -> 0xFF1A281E;
+            case "BOT" -> 0xFF18222C;
+            case "AMBOS" -> 0xFF2D2414;
+            default -> 0xFF1A1A20;
+        };
+    }
+
+    private static int badgeFg(String badge) {
+        return switch (badge) {
+            case "HUMAN" -> 0xFF9DF0B4;
+            case "BOT" -> 0xFF9CD0FF;
+            case "AMBOS" -> 0xFFFFC57A;
+            default -> Theme428.TEXT_SECONDARY;
+        };
+    }
+
+    // ------------------------------------------------------------------ init
+
+    @Override
+    protected void init() {
+        String prevScoreQuery = scoreSearchField != null ? scoreSearchField.getText() : "";
+        String prevObjQuery = objectiveSearchField != null ? objectiveSearchField.getText() : "";
+        String prevInline = inlineScoreField != null ? inlineScoreField.getText() : "";
+        String prevSbName = sbNameField != null ? sbNameField.getText() : "";
+        String prevSbDisplay = sbDisplayField != null ? sbDisplayField.getText() : "";
+        String prevSbCriterion = sbCriterionField != null ? sbCriterionField.getText() : "";
+        String prevSbAlias = sbAliasField != null ? sbAliasField.getText() : "";
+        String prevAreaX1 = areaX1Field != null ? areaX1Field.getText() : "0";
+        String prevAreaZ1 = areaZ1Field != null ? areaZ1Field.getText() : "0";
+        String prevAreaX2 = areaX2Field != null ? areaX2Field.getText() : "0";
+        String prevAreaZ2 = areaZ2Field != null ? areaZ2Field.getText() : "0";
+        String prevSeedX = areaSeedXField != null ? areaSeedXField.getText() : "";
+        String prevSeedY = areaSeedYField != null ? areaSeedYField.getText() : "";
+        String prevSeedZ = areaSeedZField != null ? areaSeedZField.getText() : "";
+        clearChildren();
+        computeStandardPanel();
+        popupItems = null;
+
+        int contentTop = bodyTop();
+        int fy = footerY();
+        int contentX = contentX();
+        int contentW = contentW();
+        inlineScoreField = null;
+        scoreSearchField = null;
+        scoreSortButton = null;
+        editButton = null;
+        moreButton = null;
+        sbNameField = null;
+        sbDisplayField = null;
+        sbCriterionField = null;
+        sbAliasField = null;
+        areaX1Field = null;
+        areaZ1Field = null;
+        areaX2Field = null;
+        areaZ2Field = null;
+        areaSeedXField = null;
+        areaSeedYField = null;
+        areaSeedZField = null;
+        sbSaveButton = null;
+        sbCancelButton = null;
+
+        int regW = textRenderer.getWidth("Registro") + 20;
+        registryButton = UiButton.secondary(panelX + panelW - 34 - regW, panelY + 12, regW, 20, "Registro", b -> openRegistry());
+        addDrawableChild(registryButton);
+
+        objectiveSearchField = new UiTextField(textRenderer, panelX + 8, contentTop + 8, playerMode ? SIDEBAR_W - 16 : SIDEBAR_W - 38, 18, playerMode ? "Jugador…" : "Objetivo…");
+        objectiveSearchField.setMaxLength(64);
+        objectiveSearchField.setText(prevObjQuery);
+        objectiveSearchField.setChangedListener(s -> {
+            targetSbSidebarScroll = 0;
+            sbSidebarScroll = 0;
+        });
+        addSelectableChild(objectiveSearchField);
+
+        sbCreateButton = UiButton.primary(panelX + SIDEBAR_W - 26, contentTop + 8, 18, 18, "+", b -> openCreateObjectiveForm());
+        addDrawableChild(sbCreateButton);
+
+        scoreRefreshButton = UiButton.secondary(panelX + panelW - 14 - 80, fy + 6, 80, 20, "Refrescar", b -> {
+            statusMessage = "Actualizando scoreboards…";
+            statusError = false;
+            loadedObjectiveName = null;
+            ClientPlayNetworking.send(new StatsRegistryActionPayload("refresh_scoreboards", "", ""));
+            if (playerMode) {
+                ClientPlayNetworking.send(new StatsRegistryActionPayload("list_score_players", "", ""));
+                if (selectedPlayer != null) {
+                    ClientPlayNetworking.send(new StatsRegistryActionPayload("select_score_player", "", selectedPlayer));
+                    playerDetailUuid = null;
+                    requestPlayerDetailIfNeeded();
+                }
+            }
+        });
+        addDrawableChild(scoreRefreshButton);
+
+        int pinW = textRenderer.getWidth("Mostrar en sidebar") + 20;
+        pinButton = UiButton.secondary(panelX + panelW - 14 - 80 - 6 - pinW, fy + 6, pinW, 20, "Mostrar en sidebar", b -> {
+            ScoreboardObjectiveSnapshot sel = selectedObjectiveSnapshot();
+            if (sel != null) toggleSidebarSlot(sel);
+        });
+        addDrawableChild(pinButton);
+
+        if (sbPanelMode == SbPanelMode.VIEW) {
+            inlineScoreField = new UiTextField(textRenderer, 0, 0, 64, 18, "Valor");
+            inlineScoreField.setMaxLength(16);
+            inlineScoreField.setText(prevInline);
+            inlineScoreField.setVisible(editingScoreOwner != null);
+            addSelectableChild(inlineScoreField);
+
+            int moreW = 22;
+            moreButton = UiButton.secondary(contentX + contentW - moreW, contentTop + 8, moreW, 20, "···", b -> openMorePopup());
+            addDrawableChild(moreButton);
+            int editW = textRenderer.getWidth("Editar") + 20;
+            editButton = UiButton.secondary(contentX + contentW - moreW - 4 - editW, contentTop + 8, editW, 20, "Editar", b -> {
+                ScoreboardObjectiveSnapshot sel = selectedObjectiveSnapshot();
+                if (sel != null) openEditObjectiveForm(sel);
+            });
+            addDrawableChild(editButton);
+
+            int sortW = 110;
+            int searchW = Math.max(100, contentW - sortW - 6);
+            scoreSearchField = new UiTextField(textRenderer, contentX, contentTop + 34, searchW, 20, "Entrada…");
+            scoreSearchField.setMaxLength(80);
+            scoreSearchField.setText(prevScoreQuery);
+            scoreSearchField.setChangedListener(s -> {
+                targetListScroll = 0;
+                listScroll = 0;
+            });
+            addSelectableChild(scoreSearchField);
+
+            scoreSortButton = UiButton.secondary(contentX + searchW + 6, contentTop + 34, sortW, 20, "Orden: " + activeScoreSort.label, b -> {
+                activeScoreSort = activeScoreSort.next();
+                b.setLabel("Orden: " + activeScoreSort.label);
+                targetListScroll = 0;
+                listScroll = 0;
+            });
+            addDrawableChild(scoreSortButton);
+        } else {
+            int dispLabelY = formDisplayLabelY(contentTop);
+            sbNameField = new UiTextField(textRenderer, contentX, contentTop + 35, contentW, 18, "ej: dig_diamantes");
+            sbNameField.setMaxLength(128);
+            sbNameField.setText(prevSbName);
+            addSelectableChild(sbNameField);
+
+            sbCriterionField = new UiTextField(textRenderer, contentX, contentTop + 69, contentW, 18, "vacío = dummy");
+            sbCriterionField.setMaxLength(128);
+            sbCriterionField.setText(prevSbCriterion);
+            sbCriterionField.setChangedListener(s -> criterionSugScroll = 0);
+            addSelectableChild(sbCriterionField);
+
+            sbDisplayField = new UiTextField(textRenderer, contentX, dispLabelY + 11, contentW, 18, "Ej: \\gold\\boldMi Scoreboard (vacío = ID)");
+            sbDisplayField.setMaxLength(128);
+            sbDisplayField.setText(prevSbDisplay);
+            addSelectableChild(sbDisplayField);
+
+            int aliasY = dispLabelY + 60;
+            sbAliasField = new UiTextField(textRenderer, contentX, aliasY, 150, 18, "ej: gold (vacío = sin atajo)");
+            sbAliasField.setMaxLength(32);
+            sbAliasField.setText(prevSbAlias);
+            addSelectableChild(sbAliasField);
+
+            if ("RECTANGLE".equals(formAreaMode)) {
+                int rectY = contentTop + 278;
+                areaX1Field = areaField(contentX + 16, rectY, 54, "X1", prevAreaX1);
+                areaZ1Field = areaField(contentX + 88, rectY, 54, "Z1", prevAreaZ1);
+                int x2Start = contentX + 196;
+                areaX2Field = areaField(x2Start + 16, rectY, 54, "X2", prevAreaX2);
+                areaZ2Field = areaField(x2Start + 88, rectY, 54, "Z2", prevAreaZ2);
+            } else if ("CUSTOM".equals(formAreaMode)) {
+                int seedY = contentTop + 254;
+                areaSeedXField = areaField(contentX + 12, seedY, 56, "X", prevSeedX);
+                areaSeedYField = areaField(contentX + 82, seedY, 48, "Y", prevSeedY);
+                areaSeedYField.setMaxLength(6);
+                areaSeedZField = areaField(contentX + 144, seedY, 56, "Z", prevSeedZ);
+            }
+
+            sbSaveButton = UiButton.primary(panelX + panelW - 14 - 80 - 6 - 80, fy + 6, 80, 20,
+                sbPanelMode == SbPanelMode.CREATE ? "Crear" : "Guardar", b -> submitScoreboardForm());
+            sbCancelButton = UiButton.secondary(panelX + panelW - 14 - 80, fy + 6, 80, 20, "Cancelar", b -> {
+                sbPanelMode = SbPanelMode.VIEW;
                 init();
+            });
+            addDrawableChild(sbSaveButton);
+            addDrawableChild(sbCancelButton);
+        }
+        updateButtons();
+    }
+
+    private UiTextField areaField(int x, int y, int w, String placeholder, String text) {
+        UiTextField f = new UiTextField(textRenderer, x, y, w, 18, placeholder);
+        f.setMaxLength(10);
+        f.setText(text);
+        addSelectableChild(f);
+        return f;
+    }
+
+    /** Visibilidad de los botones según el modo y el objetivo elegido (nada en gris: lo que no aplica se oculta). */
+    private void updateButtons() {
+        ScoreboardObjectiveSnapshot sel = playerMode ? null : selectedObjectiveSnapshot();
+        boolean view = sbPanelMode == SbPanelMode.VIEW;
+        if (moreButton != null) moreButton.visible = view && !playerMode && aeCount() > 0;
+        if (sbCreateButton != null) sbCreateButton.visible = !playerMode;
+        if (editButton != null) {
+            editButton.visible = view && sel != null;
+            int right = contentX() + contentW();
+            editButton.setX((moreButton != null && moreButton.visible ? moreButton.getX() - 4 : right) - editButton.getWidth());
+        }
+        if (scoreSearchField != null) scoreSearchField.setVisible(view && sel != null);
+        if (scoreSortButton != null) scoreSortButton.visible = view && sel != null;
+        if (scoreRefreshButton != null) scoreRefreshButton.visible = view;
+        if (pinButton != null) pinButton.visible = view && sel != null && !inSidebarSlot(sel);
+    }
+
+    // ------------------------------------------------------------------ acciones
+
+    private void selectObjective(String name) {
+        if (name == null) return;
+        boolean changed = !name.equals(selectedObjectiveName);
+        if (sbPanelMode != SbPanelMode.VIEW) {
+            sbPanelMode = SbPanelMode.VIEW;
+            selectedObjectiveName = name;
+            init();
+        }
+        if (!changed && name.equals(loadedObjectiveName)) return;
+        selectedObjectiveName = name;
+        loadedObjectiveName = null;
+        selectedObjectiveEntries = List.of();
+        clearInlineScoreEdit();
+        armedDeleteScoreOwner = null;
+        activeScoreFilter = ScoreFilter.ALL;
+        listScroll = targetListScroll = 0;
+        requestSelectedObjectiveDetail();
+    }
+
+    /** Pone o quita el objetivo de la sidebar reenviando su configuración actual con el slot cambiado. */
+    private void toggleSidebarSlot(ScoreboardObjectiveSnapshot obj) {
+        EditObjectiveRequest req = new EditObjectiveRequest();
+        req.originalName = obj.name;
+        req.name = obj.name;
+        req.criterion = obj.criterion != null ? obj.criterion : "dummy";
+        req.displayName = obj.displayNameMarkup != null && !obj.displayNameMarkup.isEmpty()
+            ? obj.displayNameMarkup
+            : (obj.displayName != null ? obj.displayName : "");
+        List<String> slots = new ArrayList<>(obj.slots != null ? obj.slots : List.of());
+        boolean wasOn = slots.remove("SIDEBAR");
+        if (!wasOn) slots.add("SIDEBAR");
+        req.slots = slots;
+        req.chatAlias = obj.chatAlias != null ? obj.chatAlias : "";
+        req.totalEnabled = obj.totalEnabled;
+        req.totalHumans = obj.totalHumans;
+        req.totalBots = obj.totalBots;
+        req.totalUnknown = obj.totalUnknown;
+        req.areaMode = obj.areaMode != null ? obj.areaMode : "NONE";
+        req.areaDimension = obj.areaDimension != null && !obj.areaDimension.isEmpty() ? obj.areaDimension : "minecraft:overworld";
+        req.areaX1 = obj.areaX1;
+        req.areaZ1 = obj.areaZ1;
+        req.areaX2 = obj.areaX2;
+        req.areaZ2 = obj.areaZ2;
+        statusMessage = wasOn ? "Quitando '" + obj.name + "' de la sidebar…" : "Mostrando '" + obj.name + "' en la sidebar…";
+        statusError = false;
+        ClientPlayNetworking.send(new StatsRegistryActionPayload("edit_objective", "", GSON.toJson(req)));
+    }
+
+    private void openPopup(int x, int y, List<PopupItem> items) {
+        int w = 120;
+        for (PopupItem it : items) w = Math.max(w, textRenderer.getWidth(it.label()) + 20);
+        popupW = w;
+        popupX = Math.max(panelX + 4, Math.min(x, panelX + panelW - w - 4));
+        popupY = Math.max(panelY + 4, Math.min(y, panelY + panelH - items.size() * POPUP_ROW_H - 8));
+        popupItems = items;
+    }
+
+    private void openObjectiveMenu(ScoreboardObjectiveSnapshot obj, int x, int y, boolean confirmDelete) {
+        List<PopupItem> items = new ArrayList<>();
+        items.add(new PopupItem("Editar", Theme428.TEXT_PRIMARY, () -> {
+            selectObjective(obj.name);
+            openEditObjectiveForm(obj);
+        }));
+        items.add(new PopupItem(inSidebarSlot(obj) ? "Quitar de sidebar" : "Mostrar en sidebar", Theme428.TEXT_PRIMARY,
+            () -> toggleSidebarSlot(obj)));
+        if (confirmDelete) {
+            items.add(new PopupItem("Confirmar: borrar '" + obj.name + "'", DANGER, () -> {
+                statusMessage = "Borrando '" + obj.name + "'…";
+                statusError = false;
+                ClientPlayNetworking.send(new StatsRegistryActionPayload("delete_objective", "", obj.name));
+            }));
+        } else {
+            items.add(new PopupItem("Borrar…", DANGER, () -> openObjectiveMenu(obj, popupX, popupY, true)));
+        }
+        openPopup(x, y, items);
+    }
+
+    private void openMorePopup() {
+        openMorePopup(false);
+    }
+
+    private void openMorePopup(boolean confirm) {
+        if (moreButton == null) return;
+        int n = aeCount();
+        List<PopupItem> items = new ArrayList<>();
+        if (confirm) {
+            items.add(new PopupItem("Confirmar: borrar " + n + " scoreboards ae-*", DANGER, () -> {
+                statusMessage = "Limpiando scoreboards ae-*…";
+                statusError = false;
+                ClientPlayNetworking.send(new StatsRegistryActionPayload("clear_ae_objectives", "", ""));
+            }));
+        } else {
+            items.add(new PopupItem("Limpiar ae-* (" + n + ")", DANGER, () -> openMorePopup(true)));
+        }
+        int w = 120;
+        for (PopupItem it : items) w = Math.max(w, textRenderer.getWidth(it.label()) + 20);
+        openPopup(moreButton.getX() + moreButton.getWidth() - w, moreButton.getY() + 22, items);
+    }
+
+    // ------------------------------------------------------------------ render
+
+    @Override
+    public void render(DrawContext c, int mouseX, int mouseY, float delta) {
+        boolean popupOpen = popupItems != null;
+        int mx = popupOpen ? -10000 : mouseX;
+        int my = popupOpen ? -10000 : mouseY;
+        if (armedDeleteScoreOwner != null && System.currentTimeMillis() > armedDeleteScoreUntilMs) {
+            armedDeleteScoreOwner = null;
+        }
+        updateButtons();
+
+        renderBackground(c, mouseX, mouseY, delta);
+        drawWindowFrame(c, "Stats · Scoreboards", subtitle());
+        drawCloseButton(c, mx, my);
+
+        String tooltip = drawSidebar(c, mx, my, delta);
+        if (sbPanelMode == SbPanelMode.VIEW) {
+            String t = playerMode ? drawPlayerView(c, mx, my, delta) : drawView(c, mx, my, delta);
+            if (t != null) tooltip = t;
+        } else {
+            renderScoreboardForm(c, mx, my);
+            renderFormFields(c, mx, my, delta);
+        }
+        drawFooter(c);
+        super.render(c, mx, my, delta);
+
+        if (sbPanelMode != SbPanelMode.VIEW && sbCriterionField != null && sbCriterionField.isFocused()) {
+            renderCriterionSuggestions(c, mx, my);
+        }
+        if (popupOpen) {
+            drawPopup(c, mouseX, mouseY);
+        } else if (isCloseButtonHit(mx, my)) {
+            c.drawTooltip(textRenderer, Text.literal("Cerrar"), mx, my);
+        } else if (sbCreateButton != null && sbCreateButton.isHovered()) {
+            c.drawTooltip(textRenderer, Text.literal("Crear scoreboard"), mx, my);
+        } else if (registryButton != null && registryButton.isHovered()) {
+            c.drawTooltip(textRenderer, Text.literal("Registro de jugadores, archivos raros y consultas"), mx, my);
+        } else if (moreButton != null && moreButton.visible && moreButton.isHovered()) {
+            c.drawTooltip(textRenderer, Text.literal("Más acciones"), mx, my);
+        } else if (tooltip != null) {
+            c.drawTooltip(textRenderer, Text.literal(tooltip), mx, my);
+        }
+    }
+
+    private String subtitle() {
+        if (playerMode) {
+            return scorePlayers.size() + (scorePlayers.size() == 1 ? " jugador" : " jugadores") + " con puntuaciones  ·  "
+                + scoreboards.size() + " objetivos";
+        }
+        String inSidebar = null;
+        for (ScoreboardObjectiveSnapshot o : scoreboards) {
+            if (inSidebarSlot(o)) {
+                inSidebar = o.name;
+                break;
+            }
+        }
+        return scoreboards.size() + " objetivos  ·  " + (inSidebar != null ? inSidebar + " en sidebar" : "sidebar vacía");
+    }
+
+    private String drawSidebar(DrawContext c, int mx, int my, float delta) {
+        int bodyTop = bodyTop();
+        int fy = footerY();
+        c.fill(panelX + 1, bodyTop, panelX + SIDEBAR_W, fy, Theme428.SIDEBAR_BG);
+        c.fill(panelX + SIDEBAR_W, bodyTop, panelX + SIDEBAR_W + 1, fy, Theme428.BORDER_SUBTLE);
+        if (objectiveSearchField != null) {
+            objectiveSearchField.renderBox(c, panelX + 8, bodyTop + 8, playerMode ? SIDEBAR_W - 16 : SIDEBAR_W - 38, 18, mx, my, delta);
+        }
+        String toggleTip = drawModeToggle(c, mx, my);
+        if (playerMode) {
+            String t = drawPlayerSidebar(c, mx, my, delta);
+            return t != null ? t : toggleTip;
+        }
+
+        List<SideRow> rows = sideRows();
+        int sTop = sideTop(), sBottom = sideBottom();
+        int maxS = Math.max(0, sideContentH(rows) - (sBottom - sTop));
+        targetSbSidebarScroll = Math.max(0, Math.min(targetSbSidebarScroll, maxS));
+        sbSidebarScroll += (targetSbSidebarScroll - sbSidebarScroll) * Math.min(1.0, delta * 0.45 + 0.25);
+        sbSidebarScroll = Math.max(0, Math.min(sbSidebarScroll, maxS));
+
+        String tip = null;
+        if (rows.isEmpty()) {
+            boolean searching = objectiveSearchField != null && !objectiveSearchField.getText().isBlank();
+            c.drawText(textRenderer, searching ? "Nada coincide" : "Sin scoreboards", panelX + 12, sTop + 6, Theme428.TEXT_MUTED, false);
+        } else {
+            boolean inSide = mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= sTop && my < sBottom;
+            c.enableScissor(panelX + 2, sTop, panelX + SIDEBAR_W - 1, sBottom);
+            int y = sTop - (int) Math.round(sbSidebarScroll);
+            int right = panelX + SIDEBAR_W - (maxS > 0 ? 9 : 6);
+            for (SideRow row : rows) {
+                int h = row.height();
+                if (y + h >= sTop && y <= sBottom) {
+                    if (row.header() != null) {
+                        c.drawText(textRenderer, row.header(), panelX + 10, y + 5, Theme428.TEXT_MUTED, false);
+                    } else {
+                        ScoreboardObjectiveSnapshot obj = row.obj();
+                        boolean sel = obj.name.equals(selectedObjectiveName);
+                        boolean hover = inSide && my >= y && my < y + h;
+                        if (sel) {
+                            c.fill(panelX + 4, y, right, y + h, Theme428.CARD_SELECTED);
+                            c.fill(panelX + 4, y, panelX + 6, y + h, Theme428.ACCENT_GOLD);
+                        } else if (hover) {
+                            c.fill(panelX + 4, y, right, y + h, Theme428.CARD_HOVER);
+                        }
+                        int rightW;
+                        if (row.pinned()) {
+                            String chip = slotLabel(obj.slots.get(0)) + (obj.slots.size() > 1 ? "+" : "");
+                            rightW = textRenderer.getWidth(chip) + 10;
+                            Theme428.drawBadge(c, textRenderer, right - 3 - rightW, y + 3, chip,
+                                inSidebarSlot(obj) ? 0xFF2D2414 : Theme428.CARD_ALT_BG,
+                                inSidebarSlot(obj) ? AMBER : Theme428.TEXT_SECONDARY);
+                        } else {
+                            String count = abbrev(obj.entryCount);
+                            rightW = textRenderer.getWidth(count);
+                            c.drawText(textRenderer, count, right - 4 - rightW, y + 5, Theme428.TEXT_MUTED, false);
+                        }
+                        String label = Theme428.ellipsize(textRenderer, obj.name, right - 10 - rightW - (panelX + 10));
+                        c.drawText(textRenderer, label, panelX + 10, y + 5, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                        if (hover && !label.equals(obj.name)) tip = obj.name;
+                    }
+                }
+                y += h;
+            }
+            c.disableScissor();
+            if (maxS > 0) {
+                Theme428.drawScrollbar(c, panelX + SIDEBAR_W - 6, sTop, sBottom, sideContentH(rows), sBottom - sTop,
+                    sbSidebarScroll, draggingSbSidebarScrollbar);
+            }
+        }
+
+        int ae = aeCount();
+        if (ae > 0) {
+            int ay = fy - 20;
+            boolean hover = mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= ay && my < ay + 18;
+            if (hover) c.fill(panelX + 4, ay, panelX + SIDEBAR_W - 4, ay + 18, Theme428.CARD_HOVER);
+            c.fill(panelX + 4, ay - 2, panelX + SIDEBAR_W - 4, ay - 1, Theme428.BORDER_SUBTLE);
+            String dot = showAeObjectives ? "●" : "○";
+            c.drawText(textRenderer, dot, panelX + 10, ay + 5, showAeObjectives ? AMBER : Theme428.TEXT_MUTED, false);
+            c.drawText(textRenderer, "ae-* " + (showAeObjectives ? "visibles" : "ocultos") + " (" + ae + ")",
+                panelX + 10 + textRenderer.getWidth("● "), ay + 5, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            if (hover) tip = showAeObjectives ? "Ocultar los objetivos ae-* de la lista" : "Mostrar los objetivos ae-* en la lista";
+        }
+        return tip != null ? tip : toggleTip;
+    }
+
+    /** Selector Objetivos | Jugadores encima de la lista lateral. */
+    private String drawModeToggle(DrawContext c, int mx, int my) {
+        int x = panelX + 8, w = SIDEBAR_W - 16, y = toggleY(), h = 16;
+        Theme428.drawCard(c, x, y, w, h, Theme428.CARD_ALT_BG, Theme428.BORDER_SUBTLE);
+        int half = w / 2;
+        String[] labels = {"Objetivos", "Jugadores"};
+        String tip = null;
+        for (int i = 0; i < 2; i++) {
+            int sx = x + i * half, sw = i == 0 ? half : w - half;
+            boolean on = (i == 1) == playerMode;
+            boolean over = mx >= sx && mx < sx + sw && my >= y && my < y + h;
+            if (on) Theme428.drawCard(c, sx + 1, y + 1, sw - 2, h - 2, Theme428.CARD_SELECTED, Theme428.ACCENT_GOLD);
+            else if (over) c.fill(sx + 1, y + 1, sx + sw - 1, y + h - 1, Theme428.CARD_HOVER);
+            int lw = textRenderer.getWidth(labels[i]);
+            c.drawText(textRenderer, labels[i], sx + (sw - lw) / 2, y + 4, on ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            if (over && !on) tip = i == 1 ? "Ver las puntuaciones de cada jugador" : "Ver los objetivos";
+        }
+        return tip;
+    }
+
+    private String drawPlayerSidebar(DrawContext c, int mx, int my, float delta) {
+        List<ScoreboardEntrySnapshot> players = filteredPlayers();
+        int sTop = sideTop(), sBottom = sideBottom();
+        int contentH = players.size() * SIDE_ROW_H;
+        int maxS = Math.max(0, contentH - (sBottom - sTop));
+        targetSbSidebarScroll = Math.max(0, Math.min(targetSbSidebarScroll, maxS));
+        sbSidebarScroll += (targetSbSidebarScroll - sbSidebarScroll) * Math.min(1.0, delta * 0.45 + 0.25);
+        sbSidebarScroll = Math.max(0, Math.min(sbSidebarScroll, maxS));
+        if (players.isEmpty()) {
+            boolean searching = objectiveSearchField != null && !objectiveSearchField.getText().isBlank();
+            String msg = !playersLoaded ? "Cargando…" : searching ? "Nada coincide" : "Sin jugadores";
+            c.drawText(textRenderer, msg, panelX + 12, sTop + 6, Theme428.TEXT_MUTED, false);
+            return null;
+        }
+        String tip = null;
+        boolean inSide = mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= sTop && my < sBottom;
+        c.enableScissor(panelX + 2, sTop, panelX + SIDEBAR_W - 1, sBottom);
+        int y = sTop - (int) Math.round(sbSidebarScroll);
+        int right = panelX + SIDEBAR_W - (maxS > 0 ? 9 : 6);
+        for (ScoreboardEntrySnapshot p : players) {
+            int h = SIDE_ROW_H;
+            if (y + h >= sTop && y <= sBottom) {
+                boolean sel = p.owner.equalsIgnoreCase(selectedPlayer != null ? selectedPlayer : "");
+                boolean hover = inSide && my >= y && my < y + h;
+                if (sel) {
+                    c.fill(panelX + 4, y, right, y + h, Theme428.CARD_SELECTED);
+                    c.fill(panelX + 4, y, panelX + 6, y + h, Theme428.ACCENT_GOLD);
+                } else if (hover) {
+                    c.fill(panelX + 4, y, right, y + h, Theme428.CARD_HOVER);
+                }
+                PlayerFaces.draw(c, p.owner, p.uuid, panelX + 10, y + 4, 10);
+                String count = p.score > 0 ? String.valueOf(p.score) : "";
+                int cw = textRenderer.getWidth(count);
+                c.drawText(textRenderer, count, right - 4 - cw, y + 5, Theme428.TEXT_MUTED, false);
+                int nx = panelX + 25;
+                String label = Theme428.ellipsize(textRenderer, p.owner, right - 10 - cw - nx);
+                c.drawText(textRenderer, label, nx, y + 5, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                if (hover) tip = p.owner + (p.score > 0 ? "  ·  en " + p.score + (p.score == 1 ? " objetivo" : " objetivos") : "  ·  sin puntuaciones");
+            }
+            y += h;
+        }
+        c.disableScissor();
+        if (maxS > 0) {
+            Theme428.drawScrollbar(c, panelX + SIDEBAR_W - 6, sTop, sBottom, contentH, sBottom - sTop,
+                sbSidebarScroll, draggingSbSidebarScrollbar);
+        }
+        return tip;
+    }
+
+    private ScoreboardEntrySnapshot selectedPlayerSnapshot() {
+        if (selectedPlayer == null) return null;
+        for (ScoreboardEntrySnapshot p : scorePlayers) {
+            if (p.owner.equalsIgnoreCase(selectedPlayer)) return p;
+        }
+        return null;
+    }
+
+    /** Panel derecho en modo Jugadores: cara, nombre, sus estadísticas (como en Registro) y sus puntuaciones. */
+    private String drawPlayerView(DrawContext c, int mx, int my, float delta) {
+        int bodyTop = bodyTop();
+        int cx = contentX(), cw = contentW();
+        inlineBoxX = -1;
+        if (inlineScoreField != null) inlineScoreField.setVisible(false);
+        if (selectedPlayer == null) {
+            String msg = playersLoaded && scorePlayers.isEmpty() ? "Sin jugadores." : "Selecciona un jugador.";
+            c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, bodyTop + (footerY() - bodyTop) / 2 - 4, Theme428.TEXT_SECONDARY);
+            return null;
+        }
+        ScoreboardEntrySnapshot snap = selectedPlayerSnapshot();
+        String uuid = snap != null ? snap.uuid : "";
+        Theme428.drawCard(c, cx - 1, bodyTop + 5, 30, 30, Theme428.CARD_ALT_BG, Theme428.BORDER_SUBTLE);
+        PlayerFaces.draw(c, selectedPlayer, uuid, cx + 2, bodyTop + 8, 24);
+        int tx = cx + 38;
+        c.drawTextWithShadow(textRenderer, selectedPlayer, tx, bodyTop + 9, Theme428.TEXT_PRIMARY);
+        int metaX = tx;
+        if (snap != null && snap.badge != null) {
+            Theme428.drawBadge(c, textRenderer, tx + textRenderer.getWidth(selectedPlayer) + 8, bodyTop + 7, snap.badge,
+                badgeBg(snap.badge), badgeFg(snap.badge));
+        }
+        boolean online = client != null && client.getNetworkHandler() != null
+            && client.getNetworkHandler().getPlayerListEntry(selectedPlayer) != null;
+        String meta;
+        if (!selectedPlayer.equals(loadedPlayer)) {
+            meta = "Cargando…";
+        } else {
+            int firsts = 0;
+            for (ScoreboardEntrySnapshot e : playerScores) if (e.rank == 1) firsts++;
+            meta = playerScores.size() + (playerScores.size() == 1 ? " objetivo" : " objetivos")
+                + (firsts > 0 ? "  ·  " + firsts + (firsts == 1 ? " primer puesto" : " primeros puestos") : "")
+                + playTimeMeta()
+                + (online ? "  ·  conectado" : "");
+        }
+        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, meta, cx + cw - metaX), metaX, bodyTop + 22, Theme428.TEXT_MUTED, false);
+
+        String chipTip = drawPlayerChips(c, mx, my, bodyTop + 40);
+        int lTop = listTop(), lBottom = listBottom();
+        int viewH = Math.max(1, lBottom - lTop);
+        if (!SCORES_CAT.equals(playerCategory)) {
+            String t = drawPlayerStats(c, mx, my, delta, lTop, lBottom);
+            return t != null ? t : chipTip;
+        }
+        if (!selectedPlayer.equals(loadedPlayer)) return null;
+        if (playerScores.isEmpty()) {
+            c.drawCenteredTextWithShadow(textRenderer, "Sin puntuaciones.", cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
+            return null;
+        }
+        int maxL = maxListScroll();
+        targetListScroll = Math.max(0, Math.min(targetListScroll, maxL));
+        listScroll += (targetListScroll - listScroll) * Math.min(1.0, delta * 0.45 + 0.25);
+        listScroll = Math.max(0, Math.min(listScroll, maxL));
+
+        int rowX = cx, rowW = rowW();
+        int valueRight = contentX() + rowW - 8;
+        int rankColW = textRenderer.getWidth("#000") + 8;
+        int barW = Math.max(40, Math.min(120, cw / 5));
+        int ofW = textRenderer.getWidth("de 0000") + 8;
+        boolean inArea = my >= lTop && my < lBottom;
+        String tip = null;
+        c.enableScissor(panelX + SIDEBAR_W + 2, lTop, panelX + panelW - 4, lBottom);
+        int scroll = (int) Math.round(listScroll);
+        for (int i = 0; i < playerScores.size(); i++) {
+            int y = lTop + i * ROW_STRIDE - scroll;
+            if (y + ROW_H < lTop || y > lBottom) continue;
+            ScoreboardEntrySnapshot e = playerScores.get(i);
+            boolean hover = inArea && mx >= rowX && mx < rowX + rowW && my >= y && my < y + ROW_H;
+            Theme428.drawCard(c, rowX, y, rowW, ROW_H, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG,
+                hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+            int rankColor = switch (e.rank) {
+                case 1 -> AMBER;
+                case 2 -> 0xFFD8DEE9;
+                case 3 -> 0xFFD08A4A;
+                default -> Theme428.TEXT_MUTED;
+            };
+            c.drawText(textRenderer, "#" + e.rank, rowX + 8, y + 6, rankColor, false);
+            int nameX = rowX + 8 + rankColW;
+            int barRight = valueRight - VALUE_COL_W - 6;
+            int barLeft = barRight - barW;
+            int ofRight = barLeft - 8;
+            if (ofRight - ofW - nameX < 50) {
+                barLeft = barRight;
+                ofRight = barRight;
+            }
+            String of = "de " + e.of;
+            c.drawText(textRenderer, of, ofRight - textRenderer.getWidth(of), y + 6, Theme428.TEXT_MUTED, false);
+            String name = Theme428.ellipsize(textRenderer, e.owner, Math.max(30, ofRight - ofW - nameX));
+            c.drawText(textRenderer, name, nameX, y + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            if (barLeft < barRight) {
+                c.fill(barLeft, y + 8, barRight, y + 12, 0xFF22222A);
+                double frac = e.max > 0 ? Math.max(0, e.score) / (double) e.max : 0;
+                int fill = (int) Math.round((barRight - barLeft) * Math.min(1.0, frac));
+                if (fill > 0) c.fill(barLeft, y + 8, barLeft + fill, y + 12, e.rank <= 3 ? rankColor : 0xFF7C828C);
+            }
+            String val = abbrev(e.score);
+            c.drawText(textRenderer, val, valueRight - textRenderer.getWidth(val), y + 6, Theme428.TEXT_PRIMARY, false);
+            if (hover) tip = e.owner + ": " + exact(e.score) + "  ·  puesto " + e.rank + " de " + e.of + "  ·  clic para abrir el objetivo";
+        }
+        c.disableScissor();
+        if (maxL > 0) {
+            Theme428.drawScrollbar(c, panelX + panelW - 10, lTop, lBottom, playerScores.size() * ROW_STRIDE, viewH, listScroll, draggingScrollbar);
+        }
+        return tip;
+    }
+
+    private String playTimeMeta() {
+        for (PlayerStatSnapshot st : playerStatsByCat.getOrDefault("custom", List.of())) {
+            if ("minecraft:play_time".equals(st.key)) {
+                return "  ·  " + RegistryScreen.formatStatValue(st.category, st.key, st.value) + " jugadas";
+            }
+        }
+        return "";
+    }
+
+    /** Categorías con datos (más la activa): las de Registro y Puntuaciones al final. */
+    private List<String[]> playerChips() {
+        List<String[]> out = new ArrayList<>();
+        for (String[] cat : RegistryScreen.PLAYER_STAT_CATEGORIES) {
+            if (cat[0].equals(playerCategory) || !playerStatsByCat.getOrDefault(cat[0], List.of()).isEmpty()) out.add(cat);
+        }
+        if (SCORES_CAT.equals(playerCategory) || !playerScores.isEmpty()) out.add(new String[] {SCORES_CAT, "Puntuaciones"});
+        return out;
+    }
+
+    private String drawPlayerChips(DrawContext c, int mx, int my, int y) {
+        chipHits.clear();
+        int x = contentX();
+        int maxX = contentX() + rowW();
+        String tip = null;
+        for (String[] cat : playerChips()) {
+            int n = SCORES_CAT.equals(cat[0]) ? playerScores.size() : playerStatsByCat.getOrDefault(cat[0], List.of()).size();
+            int w = textRenderer.getWidth(cat[1]) + 10;
+            if (x + w > maxX) break;
+            boolean sel = cat[0].equals(playerCategory);
+            boolean over = mx >= x && mx < x + w && my >= y && my < y + 16;
+            Theme428.drawCard(c, x, y, w, 16,
+                sel ? Theme428.CARD_SELECTED : (over ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG),
+                sel ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE);
+            c.drawText(textRenderer, cat[1], x + 5, y + 4, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            chipHits.add(new ChipHit(cat[0], x, x + w));
+            if (over) tip = cat[1] + ": " + n + (n == 1 ? " registro" : " registros");
+            x += w + 4;
+        }
+        return tip;
+    }
+
+    /** Filas de estadísticas del jugador en la categoría activa, como en Registro. */
+    private String drawPlayerStats(DrawContext c, int mx, int my, float delta, int lTop, int lBottom) {
+        int cx = contentX(), cw = contentW();
+        int viewH = Math.max(1, lBottom - lTop);
+        List<PlayerStatSnapshot> rows = playerStatsByCat.getOrDefault(playerCategory, List.of());
+        String msg = null;
+        if (playerDetailUuid == null) msg = playersLoaded ? "Sin UUID en el registro: no hay estadísticas." : "Cargando estadísticas…";
+        else if (playerDetail == null) msg = "Cargando estadísticas…";
+        else if (!playerDetail.hasStats) msg = "Sin archivo de estadísticas.";
+        else if (rows.isEmpty()) msg = "Sin registros en esta categoría.";
+        if (msg != null) {
+            c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
+            return null;
+        }
+        int maxL = maxListScroll();
+        targetListScroll = Math.max(0, Math.min(targetListScroll, maxL));
+        listScroll += (targetListScroll - listScroll) * Math.min(1.0, delta * 0.45 + 0.25);
+        listScroll = Math.max(0, Math.min(listScroll, maxL));
+        int rowX = cx, rowW = rowW();
+        int valueRight = rowX + rowW - 8;
+        boolean inArea = my >= lTop && my < lBottom;
+        String tip = null;
+        c.enableScissor(panelX + SIDEBAR_W + 2, lTop, panelX + panelW - 4, lBottom);
+        int scroll = (int) Math.round(listScroll);
+        for (int i = 0; i < rows.size(); i++) {
+            int y = lTop + i * ROW_STRIDE - scroll;
+            if (y + ROW_H < lTop || y > lBottom) continue;
+            PlayerStatSnapshot st = rows.get(i);
+            boolean hover = inArea && mx >= rowX && mx < rowX + rowW && my >= y && my < y + ROW_H;
+            Theme428.drawCard(c, rowX, y, rowW, ROW_H, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG,
+                hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+            String val = RegistryScreen.formatStatValue(st.category, st.key, st.value);
+            int vw = textRenderer.getWidth(val);
+            c.drawText(textRenderer, val, valueRight - vw, y + 6, AMBER, false);
+            ItemStack icon = RegistryScreen.resolveStatIconStack(st.category, st.key);
+            int labelX = rowX + 8;
+            if (!icon.isEmpty()) {
+                c.drawItem(icon, rowX + 4, y + 2);
+                labelX = rowX + 24;
+            }
+            String label = RegistryScreen.resolveStatDisplayName(st.category, st.key);
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, label, Math.max(30, valueRight - vw - labelX - 8)),
+                labelX, y + 6, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            if (hover) tip = label + ": " + String.format(Locale.US, "%,d", st.value) + "  ·  " + st.key;
+        }
+        c.disableScissor();
+        if (maxL > 0) {
+            Theme428.drawScrollbar(c, panelX + panelW - 10, lTop, lBottom, rows.size() * ROW_STRIDE, viewH, listScroll, draggingScrollbar);
+        }
+        return tip;
+    }
+
+    /** Pide el detalle de Registro del jugador elegido en cuanto se conoce su UUID. */
+    private void requestPlayerDetailIfNeeded() {
+        if (selectedPlayer == null || playerDetailUuid != null) return;
+        String uuid = null;
+        for (ScoreboardEntrySnapshot p : scorePlayers) {
+            if (p.owner.equalsIgnoreCase(selectedPlayer) && p.uuid != null && !p.uuid.isEmpty()) uuid = p.uuid;
+        }
+        if (uuid == null) {
+            if (playersLoaded && !SCORES_CAT.equals(playerCategory)) playerCategory = SCORES_CAT;
+            return;
+        }
+        playerDetailUuid = uuid;
+        ClientPlayNetworking.send(new StatsRegistryActionPayload("request_player_detail", uuid, ""));
+    }
+
+    public void acceptPlayerDetail(String uuid, String json) {
+        if (uuid == null || !uuid.equals(playerDetailUuid)) return;
+        try {
+            PlayerDetailSnapshot snap = GSON.fromJson(json, PlayerDetailSnapshot.class);
+            if (snap == null) return;
+            playerDetail = snap;
+            playerStatsByCat.clear();
+            if (snap.stats != null) {
+                for (PlayerStatSnapshot st : snap.stats) {
+                    playerStatsByCat.computeIfAbsent(st.category, k -> new ArrayList<>()).add(st);
+                }
+            }
+            if (!SCORES_CAT.equals(playerCategory) && playerStatsByCat.getOrDefault(playerCategory, List.of()).isEmpty()) {
+                playerCategory = playerStatsByCat.isEmpty() ? SCORES_CAT : firstStatCategory();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private String firstStatCategory() {
+        for (String[] cat : RegistryScreen.PLAYER_STAT_CATEGORIES) {
+            if (!playerStatsByCat.getOrDefault(cat[0], List.of()).isEmpty()) return cat[0];
+        }
+        return SCORES_CAT;
+    }
+
+    private void setPlayerMode(boolean on) {
+        if (playerMode == on) return;
+        playerMode = on;
+        targetSbSidebarScroll = sbSidebarScroll = 0;
+        listScroll = targetListScroll = 0;
+        clearInlineScoreEdit();
+        if (objectiveSearchField != null) objectiveSearchField.setText("");
+        if (sbPanelMode != SbPanelMode.VIEW) sbPanelMode = SbPanelMode.VIEW;
+        if (on) ClientPlayNetworking.send(new StatsRegistryActionPayload("list_score_players", "", ""));
+        init();
+    }
+
+    /** Abre la vista de un jugador (desde la lista lateral o desde su nombre en un objetivo). */
+    private void openPlayer(String name) {
+        if (name == null || name.isEmpty()) return;
+        setPlayerMode(true);
+        if (name.equals(selectedPlayer) && name.equals(loadedPlayer)) return;
+        selectedPlayer = name;
+        loadedPlayer = null;
+        playerScores = List.of();
+        playerDetail = null;
+        playerDetailUuid = null;
+        playerStatsByCat.clear();
+        playerCategory = "custom";
+        listScroll = targetListScroll = 0;
+        ClientPlayNetworking.send(new StatsRegistryActionPayload("select_score_player", "", name));
+        requestPlayerDetailIfNeeded();
+    }
+
+    /** Chips de filtro visibles (los vacíos se ocultan salvo Todos y el activo). */
+    private List<ScoreFilter> visibleChips(ScoreboardObjectiveSnapshot sel) {
+        List<ScoreFilter> out = new ArrayList<>();
+        for (ScoreFilter sf : ScoreFilter.values()) {
+            if (sf == ScoreFilter.ALL || sf == activeScoreFilter || countScoreFilter(sel, sf) > 0) out.add(sf);
+        }
+        return out;
+    }
+
+    private String chipLabel(ScoreboardObjectiveSnapshot sel, ScoreFilter sf) {
+        return sf.label + "  " + countScoreFilter(sel, sf);
+    }
+
+    private String drawView(DrawContext c, int mx, int my, float delta) {
+        int bodyTop = bodyTop();
+        int cx = contentX(), cw = contentW();
+        ScoreboardObjectiveSnapshot sel = selectedObjectiveSnapshot();
+        inlineBoxX = -1;
+        if (sel == null) {
+            String msg = scoreboards.isEmpty() ? "No hay scoreboards. Crea una con +" : "Selecciona una scoreboard.";
+            c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, bodyTop + (footerY() - bodyTop) / 2 - 4, Theme428.TEXT_SECONDARY);
+            return null;
+        }
+
+        // Cabecera del objetivo
+        int titleRight = editButton != null && editButton.visible ? editButton.getX() - 8 : cx + cw;
+        List<OrderedText> titleLines = textRenderer.wrapLines(displayText(sel), Math.max(20, titleRight - cx));
+        if (!titleLines.isEmpty()) c.drawTextWithShadow(textRenderer, titleLines.get(0), cx, bodyTop + 7, Theme428.TEXT_PRIMARY);
+        StringBuilder meta = new StringBuilder();
+        String crit = sel.criterion != null && !sel.criterion.isEmpty() ? sel.criterion : "dummy";
+        meta.append(crit).append("  ·  ").append(exact(sel.entryCount)).append(sel.entryCount == 1 ? " entrada" : " entradas");
+        if (sel.chatAlias != null && !sel.chatAlias.isEmpty()) meta.append("  ·  !!").append(sel.chatAlias);
+        if (sel.areaMode != null && !"NONE".equals(sel.areaMode)) {
+            meta.append("  ·  área ").append(shortDimName(sel.areaDimension));
+        }
+        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, meta.toString(), titleRight - cx), cx, bodyTop + 20, Theme428.TEXT_MUTED, false);
+
+        if (scoreSearchField != null) {
+            scoreSearchField.renderBox(c, scoreSearchField.boxX(), scoreSearchField.boxY(), scoreSearchField.getWidth() + 12, 20, mx, my, delta);
+        }
+
+        // Chips de filtro
+        int chipY = bodyTop + 60;
+        int chipX = cx;
+        for (ScoreFilter sf : visibleChips(sel)) {
+            String label = chipLabel(sel, sf);
+            int w = textRenderer.getWidth(label) + 12;
+            boolean on = sf == activeScoreFilter;
+            boolean over = mx >= chipX && mx < chipX + w && my >= chipY && my < chipY + 16;
+            Theme428.drawCard(c, chipX, chipY, w, 16,
+                on ? Theme428.CARD_SELECTED : (over ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG),
+                on ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE);
+            c.drawText(textRenderer, label, chipX + 6, chipY + 4, on ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            chipX += w + 4;
+        }
+
+        int lTop = listTop(), lBottom = listBottom();
+        int viewH = Math.max(1, lBottom - lTop);
+        if (!sel.name.equals(loadedObjectiveName)) {
+            if (inlineScoreField != null) inlineScoreField.setVisible(false);
+            c.drawCenteredTextWithShadow(textRenderer, "Cargando entradas…", cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
+            return null;
+        }
+
+        List<ScoreboardEntrySnapshot> shown = filteredScoreEntries(sel);
+        boolean totalRow = hasTotalRow(sel);
+        int totalRows = shown.size() + (totalRow ? 1 : 0);
+        int maxL = maxListScroll();
+        targetListScroll = Math.max(0, Math.min(targetListScroll, maxL));
+        listScroll += (targetListScroll - listScroll) * Math.min(1.0, delta * 0.45 + 0.25);
+        listScroll = Math.max(0, Math.min(listScroll, maxL));
+
+        if (totalRows == 0) {
+            if (inlineScoreField != null) inlineScoreField.setVisible(false);
+            boolean searching = scoreSearchField != null && !scoreSearchField.getText().isBlank();
+            String msg = searching || activeScoreFilter != ScoreFilter.ALL ? "Ninguna entrada coincide." : "Sin entradas en esta scoreboard.";
+            c.drawCenteredTextWithShadow(textRenderer, msg, cx + cw / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
+            return null;
+        }
+
+        Map<String, Integer> globalRank = new HashMap<>();
+        int nextRank = 1;
+        List<ScoreboardEntrySnapshot> ranked = new ArrayList<>(selectedObjectiveEntries);
+        ranked.sort(Comparator.comparingInt((ScoreboardEntrySnapshot e) -> e.score).reversed());
+        for (ScoreboardEntrySnapshot e : ranked) {
+            if (e != null && e.owner != null && isIncludedInScoreboard(sel, e) && !globalRank.containsKey(e.owner)) {
+                globalRank.put(e.owner, nextRank++);
+            }
+        }
+        long maxAbs = 1;
+        for (ScoreboardEntrySnapshot e : shown) maxAbs = Math.max(maxAbs, Math.abs((long) e.score));
+
+        int rowX = cx, rowW = rowW();
+        int valueRight = valueRight();
+        int rankColW = textRenderer.getWidth("000.") + 6;
+        int barW = Math.max(40, Math.min(120, cw / 5));
+        boolean inArea = my >= lTop && my < lBottom;
+        boolean inlinePlaced = false;
+        nameHits.clear();
+        String tip = null;
+        long now = System.currentTimeMillis();
+
+        c.enableScissor(panelX + SIDEBAR_W + 2, lTop, panelX + panelW - 4, lBottom);
+        int scroll = (int) Math.round(listScroll);
+        if (totalRow) {
+            int y = lTop - scroll;
+            if (y + ROW_H >= lTop && y <= lBottom) {
+                Theme428.drawCard(c, rowX, y, rowW, ROW_H, 0xFF1E1A12, Theme428.withAlpha(AMBER, 0x80));
+                c.drawText(textRenderer, "Σ Total", rowX + 8, y + 6, AMBER, false);
+                String tot = exact(computeObjectiveTotal(sel));
+                c.drawText(textRenderer, tot, valueRight - textRenderer.getWidth(tot), y + 6, AMBER, false);
+            }
+        }
+        for (int i = 0; i < shown.size(); i++) {
+            int y = lTop + (i + (totalRow ? 1 : 0)) * ROW_STRIDE - scroll;
+            if (y + ROW_H < lTop || y > lBottom) continue;
+            ScoreboardEntrySnapshot item = shown.get(i);
+            boolean hover = inArea && mx >= rowX && mx < rowX + rowW && my >= y && my < y + ROW_H;
+            Theme428.drawCard(c, rowX, y, rowW, ROW_H, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG,
+                hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+
+            Integer rank = globalRank.get(item.owner);
+            int rankColor = rank == null ? Theme428.TEXT_MUTED : switch (rank) {
+                case 1 -> AMBER;
+                case 2 -> 0xFFD8DEE9;
+                case 3 -> 0xFFD08A4A;
+                default -> Theme428.TEXT_MUTED;
+            };
+            c.drawText(textRenderer, rank != null ? rank + "." : "–", rowX + 8, y + 6, rankColor, false);
+
+            int nameX = rowX + 8 + rankColW;
+            boolean isPlayer = looksLikePlayer(item.owner);
+            int faceX = nameX;
+            if (isPlayer) nameX += 13;
+            int barRight = valueRight - VALUE_COL_W - 6;
+            int barLeft = barRight - barW;
+            String badge = item.badge != null ? item.badge : "UNKNOWN";
+            int badgeW = textRenderer.getWidth(badge) + 10;
+            if (barLeft - 8 - nameX - badgeW - 6 < 40) barLeft = barRight;
+            int nameMax = Math.max(30, barLeft - 8 - nameX - badgeW - 6);
+            String owner = Theme428.ellipsize(textRenderer, item.owner, nameMax);
+            if (isPlayer) {
+                int ow = textRenderer.getWidth(owner);
+                boolean overName = hover && mx >= faceX && mx < nameX + ow && my >= y + 2 && my < y + ROW_H - 2;
+                PlayerFaces.draw(c, item.owner, item.uuid, faceX, y + 5, 10);
+                c.drawText(textRenderer, owner, nameX, y + 6, overName ? AMBER : Theme428.TEXT_PRIMARY, false);
+                if (overName) {
+                    c.fill(nameX, y + 15, nameX + ow, y + 16, AMBER);
+                    tip = "Ver stats de " + item.owner;
+                }
+                if (y >= lTop && y + ROW_H <= lBottom) nameHits.add(new NameHit(item.owner, faceX, y + 2, nameX + ow, y + ROW_H - 2));
+            } else {
+                c.drawText(textRenderer, owner, nameX, y + 6, Theme428.TEXT_PRIMARY, false);
+            }
+            int bx = nameX + textRenderer.getWidth(owner) + 6;
+            if (bx + badgeW <= (barLeft < barRight ? barLeft - 4 : valueRight - VALUE_COL_W)) {
+                Theme428.drawBadge(c, textRenderer, bx, y + 4, badge, badgeBg(badge), badgeFg(badge));
+            }
+            if (barLeft < barRight) {
+                c.fill(barLeft, y + 8, barRight, y + 12, 0xFF22222A);
+                int fill = (int) Math.round((barRight - barLeft) * (Math.abs((long) item.score) / (double) maxAbs));
+                if (fill > 0) c.fill(barLeft, y + 8, barLeft + fill, y + 12, rank != null && rank <= 3 ? rankColor : 0xFF7C828C);
+            }
+
+            if (item.owner.equals(editingScoreOwner) && inlineScoreField != null) {
+                inlineBoxX = valueRight - 64;
+                inlineBoxY = y + 1;
+                inlineScoreField.setBoxBounds(inlineBoxX, inlineBoxY, 64, 18);
+                inlinePlaced = y >= lTop && y + ROW_H <= lBottom;
+            } else {
+                String val = abbrev(item.score);
+                int vw = textRenderer.getWidth(val);
+                boolean overVal = hover && mx >= valueRight - VALUE_COL_W && mx < valueRight + 2;
+                c.drawText(textRenderer, val, valueRight - vw, y + 6, overVal ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+                if (overVal) {
+                    c.fill(valueRight - vw, y + 15, valueRight, y + 16, Theme428.TEXT_PRIMARY);
+                    tip = exact(item.score) + "  ·  clic para editar";
+                }
+            }
+
+            boolean armed = item.owner.equals(armedDeleteScoreOwner) && now <= armedDeleteScoreUntilMs;
+            if (hover || armed) {
+                int delX = rowX + rowW - 18, delY = y + 3;
+                boolean overDel = hover && mx >= delX && mx < delX + 14 && my >= delY && my < delY + 14;
+                Theme428.drawCard(c, delX, delY, 14, 14,
+                    armed ? 0xFF5A1D22 : (overDel ? 0xFF3A1A1F : Theme428.CARD_ALT_BG),
+                    armed || overDel ? DANGER : Theme428.BORDER_SUBTLE);
+                c.drawCenteredTextWithShadow(textRenderer, armed ? "!" : "×", delX + 7, delY + 3, armed || overDel ? DANGER : Theme428.TEXT_MUTED);
+                if (overDel) tip = armed ? "Clic otra vez para borrar la entrada" : "Borrar entrada";
+            }
+        }
+        c.disableScissor();
+        if (maxL > 0) {
+            Theme428.drawScrollbar(c, panelX + panelW - 10, lTop, lBottom, totalRows * ROW_STRIDE, viewH, listScroll, draggingScrollbar);
+        }
+        if (inlineScoreField != null) {
+            inlineScoreField.setVisible(inlinePlaced);
+            if (inlinePlaced) inlineScoreField.renderBox(c, inlineBoxX, inlineBoxY, 64, 18, mx, my, delta);
+        }
+        return tip;
+    }
+
+    private void renderFormFields(DrawContext c, int mx, int my, float delta) {
+        UiTextField[] fields = {
+            sbNameField, sbCriterionField, sbDisplayField, sbAliasField,
+            areaX1Field, areaZ1Field, areaX2Field, areaZ2Field,
+            areaSeedXField, areaSeedYField, areaSeedZField
+        };
+        for (UiTextField f : fields) {
+            if (f != null) f.renderBox(c, f.boxX(), f.boxY(), f.getWidth() + 12, 18, mx, my, delta);
+        }
+    }
+
+    private void drawFooter(DrawContext c) {
+        int fy = footerY();
+        Theme428.drawFooter(c, panelX, fy, panelW, panelY + panelH);
+        int ty = fy + 12;
+        int textRight = panelX + panelW - 14;
+        for (UiButton b : new UiButton[] {pinButton, scoreRefreshButton, sbSaveButton, sbCancelButton}) {
+            if (b != null && b.visible) textRight = Math.min(textRight, b.getX() - 10);
+        }
+        int avail = textRight - (panelX + 14);
+        long now = System.currentTimeMillis();
+        if (!statusMessage.equals(shownStatus)) {
+            shownStatus = statusMessage;
+            statusUntil = now + STATUS_MS;
+        }
+        if (!statusMessage.isEmpty() && now < statusUntil) {
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, statusMessage, avail), panelX + 14, ty,
+                statusError ? DANGER : Theme428.TEXT_PRIMARY, false);
+            return;
+        }
+        String hint;
+        if (sbPanelMode != SbPanelMode.VIEW) {
+            hint = "Esc para cancelar  ·  los cambios se aplican al pulsar " + (sbPanelMode == SbPanelMode.CREATE ? "Crear" : "Guardar");
+        } else {
+            hint = "Clic derecho en un objetivo: editar, sidebar, borrar  ·  clic en un valor para cambiarlo";
+        }
+        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, hint, avail), panelX + 14, ty, Theme428.TEXT_MUTED, false);
+    }
+
+    private void drawPopup(DrawContext c, int mx, int my) {
+        c.createNewRootLayer();
+        int h = popupItems.size() * POPUP_ROW_H + 4;
+        Theme428.drawCard(c, popupX, popupY, popupW, h, Theme428.HEADER_BG, Theme428.BORDER_BRIGHT);
+        for (int i = 0; i < popupItems.size(); i++) {
+            PopupItem it = popupItems.get(i);
+            int ry = popupY + 2 + i * POPUP_ROW_H;
+            boolean hover = mx >= popupX + 2 && mx < popupX + popupW - 2 && my >= ry && my < ry + POPUP_ROW_H;
+            if (hover) c.fill(popupX + 2, ry, popupX + popupW - 2, ry + POPUP_ROW_H, Theme428.CARD_HOVER);
+            c.drawText(textRenderer, it.label(), popupX + 8, ry + 4, it.color(), false);
+        }
+    }
+
+    // ------------------------------------------------------------------ input
+
+    @Override
+    public boolean mouseClicked(double mx, double my, int button) {
+        if (popupItems != null) {
+            List<PopupItem> items = popupItems;
+            popupItems = null;
+            int h = items.size() * POPUP_ROW_H + 4;
+            if (button == 0 && mx >= popupX && mx < popupX + popupW && my >= popupY + 2 && my < popupY + h - 2) {
+                int idx = (int) ((my - popupY - 2) / POPUP_ROW_H);
+                if (idx >= 0 && idx < items.size()) items.get(idx).action().run();
+            }
+            return true;
+        }
+        if (button == 0 && isCloseButtonHit(mx, my)) {
+            close();
+            return true;
+        }
+        if (button == 0 && sbPanelMode != SbPanelMode.VIEW && handleCriterionSuggestionClick(mx, my)) {
+            return true;
+        }
+        if (editingScoreOwner != null
+            && !(inlineBoxX >= 0 && mx >= inlineBoxX && mx < inlineBoxX + 64 && my >= inlineBoxY && my < inlineBoxY + 18)) {
+            clearInlineScoreEdit();
+        }
+        if (button == 0) clearTextFieldFocusIfOutside(mx, my);
+        if (super.mouseClicked(mx, my, button)) return true;
+
+        // Selector Objetivos | Jugadores
+        int ty = toggleY();
+        if (button == 0 && mx >= panelX + 8 && mx < panelX + SIDEBAR_W - 8 && my >= ty && my < ty + 16) {
+            setPlayerMode(mx >= panelX + 8 + (SIDEBAR_W - 16) / 2);
+            return true;
+        }
+
+        // Barra lateral
+        int sTop = sideTop(), sBottom = sideBottom();
+        if (mx >= panelX + 2 && mx < panelX + SIDEBAR_W && my >= sTop && my < sBottom) {
+            int maxS = maxSideScroll();
+            if (button == 0 && maxS > 0 && mx >= panelX + SIDEBAR_W - 8) {
+                draggingSbSidebarScrollbar = true;
+                dragSidebarTo(my);
+                return true;
+            }
+            if (playerMode) {
+                int idx = (int) Math.floor((my - sTop + sbSidebarScroll) / SIDE_ROW_H);
+                List<ScoreboardEntrySnapshot> players = filteredPlayers();
+                if (button == 0 && idx >= 0 && idx < players.size()) openPlayer(players.get(idx).owner);
+                return true;
+            }
+            int y = sTop - (int) Math.round(sbSidebarScroll);
+            for (SideRow row : sideRows()) {
+                if (my >= y && my < y + row.height()) {
+                    if (row.obj() != null) {
+                        if (button == 1) openObjectiveMenu(row.obj(), (int) mx, (int) my, false);
+                        else if (button == 0) selectObjective(row.obj().name);
+                    }
+                    return true;
+                }
+                y += row.height();
+            }
+            return true;
+        }
+        int fy = footerY();
+        if (button == 0 && !playerMode && aeCount() > 0 && mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= fy - 20 && my < fy - 2) {
+            showAeObjectives = !showAeObjectives;
+            targetSbSidebarScroll = sbSidebarScroll = 0;
+            applySnapshot(lastJson);
+            if (selectedObjectiveName != null && !selectedObjectiveName.equals(loadedObjectiveName)) requestSelectedObjectiveDetail();
+            return true;
+        }
+        if (button != 0) return false;
+
+        if (sbPanelMode != SbPanelMode.VIEW) {
+            return handleScoreboardFormClick(mx, my);
+        }
+        if (playerMode) return handlePlayerViewClick(mx, my);
+
+        ScoreboardObjectiveSnapshot sel = selectedObjectiveSnapshot();
+        if (sel == null) return false;
+
+        // Chips
+        int chipY = bodyTop() + 60;
+        if (my >= chipY && my < chipY + 16) {
+            int chipX = contentX();
+            for (ScoreFilter sf : visibleChips(sel)) {
+                int w = textRenderer.getWidth(chipLabel(sel, sf)) + 12;
+                if (mx >= chipX && mx < chipX + w) {
+                    activeScoreFilter = sf;
+                    listScroll = targetListScroll = 0;
+                    return true;
+                }
+                chipX += w + 4;
+            }
+        }
+
+        // Lista de entradas
+        int lTop = listTop(), lBottom = listBottom();
+        if (!sel.name.equals(loadedObjectiveName) || my < lTop || my >= lBottom) return false;
+        if (maxListScroll() > 0 && mx >= panelX + panelW - 12 && mx < panelX + panelW - 4) {
+            draggingScrollbar = true;
+            dragListTo(my);
+            return true;
+        }
+        int rowX = contentX(), rowW = rowW();
+        if (mx < rowX || mx >= rowX + rowW) return false;
+        double rel = my - lTop + listScroll;
+        int idx = (int) Math.floor(rel / ROW_STRIDE);
+        if (rel - idx * (double) ROW_STRIDE >= ROW_H) return false;
+        boolean totalRow = hasTotalRow(sel);
+        if (totalRow) idx--;
+        List<ScoreboardEntrySnapshot> shown = filteredScoreEntries(sel);
+        if (idx < 0 || idx >= shown.size()) return false;
+        ScoreboardEntrySnapshot item = shown.get(idx);
+        int y = lTop + (idx + (totalRow ? 1 : 0)) * ROW_STRIDE - (int) Math.round(listScroll);
+        for (NameHit h : nameHits) {
+            if (mx >= h.x1() && mx < h.x2() && my >= h.y1() && my < h.y2()) {
+                openPlayer(h.owner());
+                return true;
+            }
+        }
+
+        int delX = rowX + rowW - 18, delY = y + 3;
+        if (mx >= delX && mx < delX + 14 && my >= delY && my < delY + 14) {
+            long now = System.currentTimeMillis();
+            if (item.owner.equals(armedDeleteScoreOwner) && now <= armedDeleteScoreUntilMs) {
+                armedDeleteScoreOwner = null;
+                DeleteScoreEntryRequest req = new DeleteScoreEntryRequest();
+                req.objective = sel.name;
+                req.owner = item.owner;
+                statusMessage = "Borrando " + item.owner + " de '" + sel.name + "'…";
+                statusError = false;
+                ClientPlayNetworking.send(new StatsRegistryActionPayload("delete_score_entry", "", GSON.toJson(req)));
+            } else {
+                armedDeleteScoreOwner = item.owner;
+                armedDeleteScoreUntilMs = now + ARM_MS;
+            }
+            return true;
+        }
+        int valueRight = valueRight();
+        if (mx >= valueRight - VALUE_COL_W && mx < valueRight + 2) {
+            startInlineScoreEdit(item.owner, item.score);
+            return true;
+        }
+        return false;
+    }
+
+    private boolean handlePlayerViewClick(double mx, double my) {
+        if (selectedPlayer == null) return false;
+        int chipY = bodyTop() + 40;
+        if (my >= chipY && my < chipY + 16) {
+            for (ChipHit h : chipHits) {
+                if (mx >= h.x1() && mx < h.x2()) {
+                    if (!h.cat().equals(playerCategory)) {
+                        playerCategory = h.cat();
+                        listScroll = targetListScroll = 0;
+                    }
+                    return true;
+                }
+            }
+        }
+        if (!SCORES_CAT.equals(playerCategory)) {
+            int lTop = listTop(), lBottom = listBottom();
+            if (my >= lTop && my < lBottom && maxListScroll() > 0 && mx >= panelX + panelW - 12 && mx < panelX + panelW - 4) {
+                draggingScrollbar = true;
+                dragListTo(my);
+                return true;
+            }
+            return false;
+        }
+        if (!selectedPlayer.equals(loadedPlayer)) return false;
+        int lTop = listTop(), lBottom = listBottom();
+        if (my < lTop || my >= lBottom) return false;
+        if (maxListScroll() > 0 && mx >= panelX + panelW - 12 && mx < panelX + panelW - 4) {
+            draggingScrollbar = true;
+            dragListTo(my);
+            return true;
+        }
+        int rowX = contentX();
+        if (mx < rowX || mx >= rowX + rowW()) return false;
+        double rel = my - lTop + listScroll;
+        int idx = (int) Math.floor(rel / ROW_STRIDE);
+        if (rel - idx * (double) ROW_STRIDE >= ROW_H || idx < 0 || idx >= playerScores.size()) return false;
+        String objective = playerScores.get(idx).owner;
+        setPlayerMode(false);
+        selectObjective(objective);
+        return true;
+    }
+
+    private void dragSidebarTo(double my) {
+        int sTop = sideTop(), sBottom = sideBottom();
+        double frac = Math.max(0.0, Math.min(1.0, (my - sTop) / Math.max(1.0, sBottom - sTop)));
+        targetSbSidebarScroll = sbSidebarScroll = frac * maxSideScroll();
+    }
+
+    private void dragListTo(double my) {
+        int lTop = listTop(), lBottom = listBottom();
+        double frac = Math.max(0.0, Math.min(1.0, (my - lTop) / Math.max(1.0, lBottom - lTop)));
+        targetListScroll = listScroll = frac * maxListScroll();
+    }
+
+    private void clearTextFieldFocusIfOutside(double mx, double my) {
+        UiTextField[] fields = {
+            scoreSearchField, objectiveSearchField,
+            sbNameField, sbCriterionField, sbDisplayField, sbAliasField,
+            areaX1Field, areaZ1Field, areaX2Field, areaZ2Field,
+            areaSeedXField, areaSeedYField, areaSeedZField
+        };
+        for (UiTextField tf : fields) {
+            if (tf == null || !tf.isFocused()) continue;
+            int bx = tf.boxX();
+            int by = tf.boxY();
+            int bw = tf.getWidth() + 12;
+            if (mx < bx || mx >= bx + bw || my < by || my >= by + 20) {
+                tf.setFocused(false);
+                if (getFocused() == tf) setFocused(null);
             }
         }
     }
 
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (popupItems != null && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            popupItems = null;
+            return true;
+        }
+        if (editingScoreOwner != null && inlineScoreField != null && inlineScoreField.isFocused()) {
+            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+                commitInlineScoreEdit();
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                clearInlineScoreEdit();
+                return true;
+            }
+        }
+        if (sbPanelMode != SbPanelMode.VIEW && keyCode == GLFW.GLFW_KEY_ESCAPE) {
+            sbPanelMode = SbPanelMode.VIEW;
+            init();
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean mouseReleased(double mx, double my, int button) {
+        draggingScrollbar = false;
+        draggingSbSidebarScrollbar = false;
+        draggingCriterionScrollbar = false;
+        return super.mouseReleased(mx, my, button);
+    }
+
+    @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (draggingCriterionScrollbar && sbCriterionField != null) {
+            List<String> suggestions = criterionSuggestions();
+            int visible = Math.min(8, suggestions.size());
+            int maxScroll = Math.max(0, suggestions.size() - visible);
+            int y = sbCriterionField.boxY() + 19;
+            int h = visible * 14 + 2;
+            double frac = Math.max(0.0, Math.min(1.0, (my - (y + 2)) / Math.max(1.0, h - 4)));
+            criterionSugScroll = (int) Math.round(frac * maxScroll);
+            return true;
+        }
+        if (draggingSbSidebarScrollbar) {
+            dragSidebarTo(my);
+            return true;
+        }
+        if (draggingScrollbar) {
+            dragListTo(my);
+            return true;
+        }
+        return super.mouseDragged(mx, my, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double hAmt, double vAmt) {
+        if (popupItems != null) return true;
+        if (sbPanelMode != SbPanelMode.VIEW && sbCriterionField != null && sbCriterionField.isFocused()) {
+            List<String> suggestions = criterionSuggestions();
+            if (!suggestions.isEmpty()) {
+                int visible = Math.min(8, suggestions.size());
+                int x = sbCriterionField.boxX();
+                int y = sbCriterionField.boxY() + 19;
+                int w = sbCriterionField.getWidth() + 12;
+                int h = visible * 14 + 2;
+                if (mx >= x && mx < x + w && my >= y && my < y + h) {
+                    int maxScroll = Math.max(0, suggestions.size() - visible);
+                    criterionSugScroll = Math.max(0, Math.min(maxScroll, criterionSugScroll - (int) Math.signum(vAmt) * 2));
+                    return true;
+                }
+            }
+        }
+        if (mx >= panelX + 2 && mx < panelX + SIDEBAR_W && my >= sideTop() && my < sideBottom()) {
+            targetSbSidebarScroll = Math.max(0, Math.min(maxSideScroll(), targetSbSidebarScroll - vAmt * 22.0));
+            return true;
+        }
+        if (sbPanelMode == SbPanelMode.VIEW && mx >= panelX + SIDEBAR_W && my >= listTop() && my < listBottom()) {
+            targetListScroll = Math.max(0.0, Math.min(maxListScroll(), targetListScroll - vAmt * 26.0));
+            return true;
+        }
+        return super.mouseScrolled(mx, my, hAmt, vAmt);
+    }
+
+    @Override
+    public void removed() {
+        if (client != null && client.getNetworkHandler() != null) {
+            ClientPlayNetworking.send(new StatsRegistryActionPayload("close_screen", "", ""));
+        }
+        super.removed();
+    }
+
+    // ------------------------------------------------------------------ código reutilizado del original
+
     public void replaceScoreboardDetail(String objectiveName, String json) {
+        if (StatsNetworking.PLAYERS_KEY.equals(objectiveName)) {
+            scorePlayers = parseEntries(json);
+            playersLoaded = true;
+            requestPlayerDetailIfNeeded();
+            return;
+        }
+        if (objectiveName != null && objectiveName.startsWith(StatsNetworking.PLAYER_KEY_PREFIX)) {
+            String name = objectiveName.substring(StatsNetworking.PLAYER_KEY_PREFIX.length());
+            if (name.equalsIgnoreCase(selectedPlayer)) {
+                selectedPlayer = name;
+                loadedPlayer = name;
+                playerScores = parseEntries(json);
+            }
+            return;
+        }
         this.loadedObjectiveName = objectiveName;
         try {
             List<ScoreboardEntrySnapshot> list = GSON.fromJson(json, SCORE_ENTRY_LIST_TYPE);
             this.selectedObjectiveEntries = list != null ? list : List.of();
         } catch (Exception ignored) {
             this.selectedObjectiveEntries = List.of();
+        }
+    }
+
+    private static List<ScoreboardEntrySnapshot> parseEntries(String json) {
+        try {
+            List<ScoreboardEntrySnapshot> list = GSON.fromJson(json, SCORE_ENTRY_LIST_TYPE);
+            return list != null ? list : List.of();
+        } catch (Exception ignored) {
+            return List.of();
         }
     }
 
@@ -321,1118 +1821,6 @@ public final class StatsScreen extends UiScreen {
             this.formAreaPreviewGrid = payload.previewGrid();
             this.formAreaBlockId = payload.blockId();
         }
-    }
-
-    private void applySnapshot(String json) {
-        try {
-            StatsSnapshot snap = GSON.fromJson(json, StatsSnapshot.class);
-            if (snap != null) {
-                this.entries = snap.entries != null ? snap.entries : List.of();
-                this.unexpectedFiles = snap.unexpectedFiles != null ? snap.unexpectedFiles : List.of();
-                this.unexpectedDetailsByPath.clear();
-                if (snap.unexpectedDetails != null) {
-                    for (UnexpectedFileSnapshot detail : snap.unexpectedDetails) {
-                        if (detail != null && detail.path != null) {
-                            this.unexpectedDetailsByPath.put(detail.path, detail);
-                        }
-                    }
-                }
-                this.scoreboards = snap.scoreboards != null ? snap.scoreboards : List.of();
-                List<ScoreboardObjectiveSnapshot> visibleObjectives = filteredObjectives();
-                if (visibleObjectives.isEmpty()) {
-                    this.selectedObjectiveName = null;
-                    this.loadedObjectiveName = null;
-                    this.selectedObjectiveEntries = List.of();
-                } else if (this.selectedObjectiveName == null
-                    || visibleObjectives.stream().noneMatch(o -> o.name.equals(this.selectedObjectiveName))) {
-                    this.selectedObjectiveName = visibleObjectives.get(0).name;
-                    this.loadedObjectiveName = null;
-                    this.selectedObjectiveEntries = List.of();
-                }
-                this.lookupRunning = snap.lookupRunning;
-                this.lookupDone = snap.lookupDone;
-                this.lookupTotal = snap.lookupTotal;
-                this.lookupResolved = snap.lookupResolved;
-                this.entriesByUuid.clear();
-                for (RegistryEntrySnapshot e : this.entries) {
-                    if (e.uuid != null) {
-                        this.entriesByUuid.put(e.uuid, e);
-                    }
-                }
-                if (recomputeOrderOnNextSnapshot || displayOrder.isEmpty()) {
-                    recomputeDisplayOrder();
-                    recomputeOrderOnNextSnapshot = false;
-                } else {
-                    for (RegistryEntrySnapshot e : this.entries) {
-                        if (e.uuid != null && !displayOrder.contains(e.uuid)) {
-                            displayOrder.add(e.uuid);
-                        }
-                    }
-                }
-                return;
-            }
-        } catch (Exception ignored) {
-        }
-        this.entries = List.of();
-        this.entriesByUuid.clear();
-        this.displayOrder.clear();
-        this.unexpectedFiles = List.of();
-        this.unexpectedDetailsByPath.clear();
-    }
-
-    private void recomputeDisplayOrder() {
-        Comparator<RegistryEntrySnapshot> byNameOrUuid = Comparator
-            .comparing((RegistryEntrySnapshot e) -> e.name == null || e.name.isEmpty())
-            .thenComparing(e -> (e.name == null || e.name.isEmpty()) ? e.uuid : e.name, String.CASE_INSENSITIVE_ORDER);
-        Comparator<RegistryEntrySnapshot> byUnnamedFirst = Comparator
-            .comparing((RegistryEntrySnapshot e) -> e.name != null && !e.name.isEmpty())
-            .thenComparing(e -> (e.name == null || e.name.isEmpty()) ? e.uuid : e.name, String.CASE_INSENSITIVE_ORDER);
-        Comparator<RegistryEntrySnapshot> comparator = switch (activeSort) {
-            case NAME -> byNameOrUuid;
-            case UNNAMED_FIRST -> byUnnamedFirst;
-            case TYPE -> Comparator.comparingInt((RegistryEntrySnapshot e) -> switch (e.type) {
-                case "HUMAN" -> 0;
-                case "BOT" -> 1;
-                default -> 2;
-            }).thenComparing(byNameOrUuid);
-            case ORIGIN -> Comparator.comparingInt((RegistryEntrySnapshot e) -> switch (e.uuidVersion) {
-                case 4 -> 0;
-                case 3 -> 1;
-                default -> 2;
-            }).thenComparing(byNameOrUuid);
-            case ANOMALY -> Comparator.comparing((RegistryEntrySnapshot e) -> !e.anomaly).thenComparing(byNameOrUuid);
-            case ENDER_INV -> byDescMetric(e -> (e.enderSlots < 0 && e.invSlots < 0)
-                ? -1L
-                : (Math.max(0, e.enderSlots) + Math.max(0, e.invSlots)), byNameOrUuid);
-            case MINED -> byDescMetric(e -> e.mined, byNameOrUuid);
-            case CRAFTED -> byDescMetric(e -> e.crafted, byNameOrUuid);
-            case PLAY_TIME -> byDescMetric(e -> e.playTimeTicks, byNameOrUuid);
-        };
-        List<RegistryEntrySnapshot> sorted = new ArrayList<>(entries);
-        sorted.sort(comparator);
-        displayOrder.clear();
-        for (RegistryEntrySnapshot e : sorted) {
-            if (e.uuid != null) {
-                displayOrder.add(e.uuid);
-            }
-        }
-    }
-
-    private static Comparator<RegistryEntrySnapshot> byDescMetric(
-        java.util.function.ToLongFunction<RegistryEntrySnapshot> getter,
-        Comparator<RegistryEntrySnapshot> tieBreaker
-    ) {
-        return Comparator
-            .comparing((RegistryEntrySnapshot e) -> getter.applyAsLong(e) < 0L)
-            .thenComparing(Comparator.comparingLong(getter).reversed())
-            .thenComparing(tieBreaker);
-    }
-
-    @Override
-    protected void init() {
-        String prevQuery = searchField != null ? searchField.getText() : "";
-        String prevScoreQuery = scoreSearchField != null ? scoreSearchField.getText() : "";
-        String prevObjQuery = objectiveSearchField != null ? objectiveSearchField.getText() : "";
-        String prevSbName = sbNameField != null ? sbNameField.getText() : "";
-        String prevSbDisplay = sbDisplayField != null ? sbDisplayField.getText() : "";
-        String prevSbCriterion = sbCriterionField != null ? sbCriterionField.getText() : "";
-        String prevSbAlias = sbAliasField != null ? sbAliasField.getText() : "";
-        String prevAreaX1 = areaX1Field != null ? areaX1Field.getText() : "0";
-        String prevAreaZ1 = areaZ1Field != null ? areaZ1Field.getText() : "0";
-        String prevAreaX2 = areaX2Field != null ? areaX2Field.getText() : "0";
-        String prevAreaZ2 = areaZ2Field != null ? areaZ2Field.getText() : "0";
-        String prevSeedX = areaSeedXField != null ? areaSeedXField.getText() : "";
-        String prevSeedY = areaSeedYField != null ? areaSeedYField.getText() : "";
-        String prevSeedZ = areaSeedZField != null ? areaSeedZField.getText() : "";
-        clearChildren();
-        computePanel(Math.min(780, (int) (width * 0.88)), Math.min(470, (int) (height * 0.85)));
-
-        int contentTop = panelY + 44 + TAB_BAR_H;
-        searchField = null;
-        sortButton = null;
-        lookupAllButton = null;
-        rescanButton = null;
-        healAnomaliesButton = null;
-        deleteAllButton = null;
-        scoreSearchField = null;
-        objectiveSearchField = null;
-        sbCreateButton = null;
-        scoreSortButton = null;
-        scoreRefreshButton = null;
-        sbNameField = null;
-        sbDisplayField = null;
-        sbCriterionField = null;
-        sbAliasField = null;
-        areaX1Field = null;
-        areaZ1Field = null;
-        areaX2Field = null;
-        areaZ2Field = null;
-        areaSeedXField = null;
-        areaSeedYField = null;
-        areaSeedZField = null;
-        sbSaveButton = null;
-        sbCancelButton = null;
-        playerStatSearchField = null;
-
-        if (activeTab == Tab.REGISTRY) {
-            int contentX = panelX + SIDEBAR_W + 10;
-            int contentW = panelW - SIDEBAR_W - 22;
-            if (inspectingPlayerUuid != null) {
-                addDrawableChild(UiButton.secondary(contentX, contentTop + 6, 62, 18, "\u2190 Volver", b -> closePlayerDetail()));
-                addDrawableChild(
-                    "STATS".equals(playerDetailSubtab)
-                        ? UiButton.primary(contentX + 66, contentTop + 6, 78, 18, "Estadísticas", b -> {})
-                        : UiButton.secondary(contentX + 66, contentTop + 6, 78, 18, "Estadísticas", b -> {
-                            playerDetailSubtab = "STATS";
-                            playerDetailScroll = targetPlayerDetailScroll = 0;
-                            init();
-                        })
-                );
-                addDrawableChild(
-                    "INVENTORY".equals(playerDetailSubtab)
-                        ? UiButton.primary(contentX + 148, contentTop + 6, 106, 18, "Inventario / Ender", b -> {})
-                        : UiButton.secondary(contentX + 148, contentTop + 6, 106, 18, "Inventario / Ender", b -> {
-                            playerDetailSubtab = "INVENTORY";
-                            playerDetailScroll = targetPlayerDetailScroll = 0;
-                            init();
-                        })
-                );
-                addDrawableChild(
-                    "MIGRATE".equals(playerDetailSubtab)
-                        ? UiButton.primary(contentX + 258, contentTop + 6, 54, 18, "Migrar", b -> {})
-                        : UiButton.secondary(contentX + 258, contentTop + 6, 54, 18, "Migrar", b -> {
-                            playerDetailSubtab = "MIGRATE";
-                            playerDetailScroll = targetPlayerDetailScroll = 0;
-                            if (migrateTargetNameInput.isEmpty() && inspectingPlayerDetail != null && inspectingPlayerDetail.name != null) {
-                                migrateTargetNameInput = inspectingPlayerDetail.name;
-                            }
-                            init();
-                        })
-                );
-                boolean tpArmed = System.currentTimeMillis() < armedTpLastPosUntilMs;
-                tpLastPosButton = tpArmed
-                    ? UiButton.danger(contentX + contentW - 210, contentTop + 6, 98, 18, "Confirmar TP", b -> handleTpLastPosClick())
-                    : UiButton.secondary(contentX + contentW - 210, contentTop + 6, 98, 18, "TP última pos.", b -> handleTpLastPosClick());
-                tpLastPosButton.active = inspectingPlayerDetail != null && inspectingPlayerDetail.hasLastPos;
-                addDrawableChild(tpLastPosButton);
-                addDrawableChild(UiButton.primary(contentX + contentW - 108, contentTop + 6, 108, 18, "Abrir editor inv.", b -> {
-                    statusMessage = "Abriendo editor de inventario…";
-                    statusError = false;
-                    ClientPlayNetworking.send(new StatsRegistryActionPayload("open_player_inventory", inspectingPlayerUuid, ""));
-                }));
-                if ("STATS".equals(playerDetailSubtab)) {
-                    playerStatSearchField = new UiTextField(textRenderer, contentX, contentTop + 28, contentW, 18, "Buscar estadística…");
-                    playerStatSearchField.setMaxLength(64);
-                    playerStatSearchField.setChangedListener(s -> {
-                        targetPlayerDetailScroll = 0;
-                        playerDetailScroll = 0;
-                    });
-                    addDrawableChild(playerStatSearchField);
-                } else if ("MIGRATE".equals(playerDetailSubtab)) {
-                    initMigrateSubtabWidgets(contentX, contentW, contentTop);
-                }
-            } else {
-                int sortW = 132;
-                int searchW = Math.max(100, contentW - sortW - 6);
-                searchField = new UiTextField(textRenderer, contentX, contentTop + 8, searchW, 20, "Buscar nombre o UUID…");
-                searchField.setMaxLength(80);
-                searchField.setText(prevQuery);
-                searchField.setChangedListener(s -> {
-                    targetListScroll = 0;
-                    listScroll = 0;
-                });
-                addDrawableChild(searchField);
-
-                sortButton = UiButton.secondary(contentX + searchW + 6, contentTop + 8, sortW, 20, "Orden: " + activeSort.label, b -> {
-                    activeSort = activeSort.next();
-                    b.setLabel("Orden: " + activeSort.label);
-                    recomputeDisplayOrder();
-                    targetListScroll = 0;
-                    listScroll = 0;
-                });
-                addDrawableChild(sortButton);
-            }
-
-            lookupAllButton = UiButton.secondary(panelX + 8, panelY + panelH - 114, SIDEBAR_W - 16, 22,
-                lookupRunning ? "Cancelar" : "Consultar online", b -> {
-                    if (lookupRunning) {
-                        ClientPlayNetworking.send(new StatsRegistryActionPayload("cancel_lookup_all", "", ""));
-                    } else {
-                        ClientPlayNetworking.send(new StatsRegistryActionPayload("lookup_all_online", "", ""));
-                    }
-                });
-            addDrawableChild(lookupAllButton);
-
-            rescanButton = UiButton.secondary(panelX + 8, panelY + panelH - 88, SIDEBAR_W - 16, 22, "Re-escanear", b -> {
-                statusMessage = "Re-escaneando archivos…";
-                statusError = false;
-                armedDeleteUuid = null;
-                recomputeOrderOnNextSnapshot = true;
-                ClientPlayNetworking.send(new StatsRegistryActionPayload("rescan", "", ""));
-            });
-            addDrawableChild(rescanButton);
-
-            healAnomaliesButton = UiButton.primary(panelX + 8, panelY + panelH - 62, SIDEBAR_W - 16, 22, "Subsanar todo", b -> {
-                if (countFor(Filter.ANOMALY) <= 0) return;
-                statusMessage = "Subsanando anomalías…";
-                statusError = false;
-                armedDeleteUuid = null;
-                ClientPlayNetworking.send(new StatsRegistryActionPayload("heal_anomalies", "", ""));
-            });
-            healAnomaliesButton.active = countFor(Filter.ANOMALY) > 0;
-            addDrawableChild(healAnomaliesButton);
-        } else if (activeTab == Tab.SCOREBOARDS) {
-            inlineScoreField = new UiTextField(textRenderer, 0, 0, 82, 18, "Score");
-            inlineScoreField.setMaxLength(16);
-            inlineScoreField.setVisible(editingScoreOwner != null && sbPanelMode == SbPanelMode.VIEW);
-            addDrawableChild(inlineScoreField);
-
-            objectiveSearchField = new UiTextField(textRenderer, panelX + 8, contentTop + 6, SIDEBAR_W - 38, 18, "Buscar objetivo…");
-            objectiveSearchField.setMaxLength(64);
-            objectiveSearchField.setText(prevObjQuery);
-            objectiveSearchField.setChangedListener(s -> {
-                targetSbSidebarScroll = 0;
-                sbSidebarScroll = 0;
-            });
-            addDrawableChild(objectiveSearchField);
-
-            sbCreateButton = UiButton.primary(panelX + SIDEBAR_W - 26, contentTop + 6, 18, 18, "+", b -> openCreateObjectiveForm());
-            addDrawableChild(sbCreateButton);
-
-            int aeHalfW = (SIDEBAR_W - 20) / 2;
-            UiButton toggleAeBtn = UiButton.secondary(panelX + 8, panelY + panelH - 88, aeHalfW, 22,
-                showAeObjectives ? "ae-*: ON" : "ae-*: OFF", b -> {
-                    showAeObjectives = !showAeObjectives;
-                    targetSbSidebarScroll = 0;
-                    sbSidebarScroll = 0;
-                    init();
-                });
-            addDrawableChild(toggleAeBtn);
-
-            boolean hasAe = scoreboards.stream().anyMatch(o -> o.name != null && o.name.toLowerCase(Locale.ROOT).startsWith("ae-"));
-            UiButton clearAeBtn = UiButton.danger(panelX + 12 + aeHalfW, panelY + panelH - 88, SIDEBAR_W - 20 - aeHalfW, 22,
-                "Limpiar", b -> {
-                    statusMessage = "Limpiando scoreboards ae-*…";
-                    statusError = false;
-                    ClientPlayNetworking.send(new StatsRegistryActionPayload("clear_ae_objectives", "", ""));
-                });
-            clearAeBtn.active = hasAe;
-            addDrawableChild(clearAeBtn);
-
-            scoreRefreshButton = UiButton.secondary(panelX + 8, panelY + panelH - 62, SIDEBAR_W - 16, 22, "Refrescar", b -> {
-                statusMessage = "Actualizando scoreboards…";
-                statusError = false;
-                armedObjectiveDelete = null;
-                loadedObjectiveName = null;
-                ClientPlayNetworking.send(new StatsRegistryActionPayload("refresh_scoreboards", "", ""));
-            });
-            addDrawableChild(scoreRefreshButton);
-
-            int contentX = panelX + SIDEBAR_W + 10;
-            int contentW = panelW - SIDEBAR_W - 22;
-            if (sbPanelMode == SbPanelMode.VIEW) {
-                int sortW = 122;
-                int searchW = Math.max(100, contentW - sortW - 6);
-                scoreSearchField = new UiTextField(textRenderer, contentX, contentTop + 8, searchW, 20, "Buscar entrada…");
-                scoreSearchField.setMaxLength(80);
-                scoreSearchField.setText(prevScoreQuery);
-                scoreSearchField.setChangedListener(s -> {
-                    targetListScroll = 0;
-                    listScroll = 0;
-                });
-                addDrawableChild(scoreSearchField);
-
-                scoreSortButton = UiButton.secondary(contentX + searchW + 6, contentTop + 8, sortW, 20, "Orden: " + activeScoreSort.label, b -> {
-                    activeScoreSort = activeScoreSort.next();
-                    b.setLabel("Orden: " + activeScoreSort.label);
-                    targetListScroll = 0;
-                    listScroll = 0;
-                });
-                addDrawableChild(scoreSortButton);
-            } else {
-                int dispLabelY = formDisplayLabelY(contentTop);
-                sbNameField = new UiTextField(textRenderer, contentX, contentTop + 35, contentW, 18, "ej: dig_diamantes");
-                sbNameField.setMaxLength(128);
-                sbNameField.setText(prevSbName);
-                addDrawableChild(sbNameField);
-
-                sbCriterionField = new UiTextField(textRenderer, contentX, contentTop + 69, contentW, 18, "vacío = dummy");
-                sbCriterionField.setMaxLength(128);
-                sbCriterionField.setText(prevSbCriterion);
-                sbCriterionField.setChangedListener(s -> criterionSugScroll = 0);
-                addDrawableChild(sbCriterionField);
-
-                sbDisplayField = new UiTextField(textRenderer, contentX, dispLabelY + 11, contentW, 18, "Ej: \\gold\\boldMi Scoreboard (vacío = ID)");
-                sbDisplayField.setMaxLength(128);
-                sbDisplayField.setText(prevSbDisplay);
-                addDrawableChild(sbDisplayField);
-
-                int aliasY = dispLabelY + 60;
-                sbAliasField = new UiTextField(textRenderer, contentX, aliasY, 150, 18, "ej: gold (vacío = sin atajo)");
-                sbAliasField.setMaxLength(32);
-                sbAliasField.setText(prevSbAlias);
-                addDrawableChild(sbAliasField);
-
-                if ("RECTANGLE".equals(formAreaMode)) {
-                    int rectY = contentTop + 278;
-                    areaX1Field = new UiTextField(textRenderer, contentX + 16, rectY, 54, 18, "X1");
-                    areaX1Field.setMaxLength(10);
-                    areaX1Field.setText(prevAreaX1);
-                    addDrawableChild(areaX1Field);
-
-                    areaZ1Field = new UiTextField(textRenderer, contentX + 88, rectY, 54, 18, "Z1");
-                    areaZ1Field.setMaxLength(10);
-                    areaZ1Field.setText(prevAreaZ1);
-                    addDrawableChild(areaZ1Field);
-
-                    int x2Start = contentX + 196;
-                    areaX2Field = new UiTextField(textRenderer, x2Start + 16, rectY, 54, 18, "X2");
-                    areaX2Field.setMaxLength(10);
-                    areaX2Field.setText(prevAreaX2);
-                    addDrawableChild(areaX2Field);
-
-                    areaZ2Field = new UiTextField(textRenderer, x2Start + 88, rectY, 54, 18, "Z2");
-                    areaZ2Field.setMaxLength(10);
-                    areaZ2Field.setText(prevAreaZ2);
-                    addDrawableChild(areaZ2Field);
-                } else if ("CUSTOM".equals(formAreaMode)) {
-                    int seedY = contentTop + 254;
-                    areaSeedXField = new UiTextField(textRenderer, contentX + 12, seedY, 56, 18, "X");
-                    areaSeedXField.setMaxLength(10);
-                    areaSeedXField.setText(prevSeedX);
-                    addDrawableChild(areaSeedXField);
-
-                    areaSeedYField = new UiTextField(textRenderer, contentX + 82, seedY, 48, 18, "Y");
-                    areaSeedYField.setMaxLength(6);
-                    areaSeedYField.setText(prevSeedY);
-                    addDrawableChild(areaSeedYField);
-
-                    areaSeedZField = new UiTextField(textRenderer, contentX + 144, seedY, 56, 18, "Z");
-                    areaSeedZField.setMaxLength(10);
-                    areaSeedZField.setText(prevSeedZ);
-                    addDrawableChild(areaSeedZField);
-                }
-
-                int btnY = panelY + panelH - 64;
-                sbSaveButton = UiButton.primary(contentX + contentW - 156, btnY, 76, 20,
-                    sbPanelMode == SbPanelMode.CREATE ? "Crear" : "Guardar", b -> submitScoreboardForm());
-                sbCancelButton = UiButton.secondary(contentX + contentW - 76, btnY, 76, 20, "Cancelar", b -> {
-                    sbPanelMode = SbPanelMode.VIEW;
-                    init();
-                });
-                addDrawableChild(sbSaveButton);
-                addDrawableChild(sbCancelButton);
-            }
-        } else if (activeTab == Tab.UNEXPECTED) {
-            deleteAllButton = UiButton.danger(panelX + panelW - 216, contentTop + 8, 98, 20, "Borrar todo", b -> {
-                if (!hasShiftDown() || unexpectedFiles.isEmpty()) return;
-                statusMessage = "Borrando todos los archivos raros…";
-                statusError = false;
-                ClientPlayNetworking.send(new StatsRegistryActionPayload("delete_all_unexpected", "", ""));
-            });
-            deleteAllButton.active = !unexpectedFiles.isEmpty() && hasShiftDown();
-            addDrawableChild(deleteAllButton);
-
-            rescanButton = UiButton.secondary(panelX + panelW - 114, contentTop + 8, 102, 20, "Re-escanear", b -> {
-                statusMessage = "Re-escaneando archivos…";
-                statusError = false;
-                ClientPlayNetworking.send(new StatsRegistryActionPayload("rescan", "", ""));
-            });
-            addDrawableChild(rescanButton);
-        } else if (activeTab == Tab.LOOKUP) {
-            initLookupTabWidgets(contentTop);
-        }
-    }
-
-    private List<RegistryEntrySnapshot> filteredEntries() {
-        String q = searchField != null ? searchField.getText().trim().toLowerCase(Locale.ROOT) : "";
-        List<RegistryEntrySnapshot> out = new ArrayList<>();
-        for (String uuid : displayOrder) {
-            RegistryEntrySnapshot e = entriesByUuid.get(uuid);
-            if (e == null || !matchesFilter(e)) continue;
-            if (!q.isEmpty()) {
-                String n = e.name != null ? e.name.toLowerCase(Locale.ROOT) : "";
-                String u = e.uuid != null ? e.uuid.toLowerCase(Locale.ROOT) : "";
-                if (!n.contains(q) && !u.contains(q)) continue;
-            }
-            out.add(e);
-        }
-        return out;
-    }
-
-    private boolean matchesFilter(RegistryEntrySnapshot e) {
-        return switch (activeFilter) {
-            case ALL -> true;
-            case HUMAN -> "HUMAN".equals(e.type);
-            case BOT -> "BOT".equals(e.type);
-            case UNKNOWN -> "UNKNOWN".equals(e.type);
-            case ONLINE -> e.uuidVersion == 4;
-            case OFFLINE -> e.uuidVersion == 3;
-            case NAMED -> e.name != null && !e.name.isEmpty();
-            case UNNAMED -> e.name == null || e.name.isEmpty();
-            case ANOMALY -> e.anomaly;
-        };
-    }
-
-    private int countFor(Filter f) {
-        int count = 0;
-        for (RegistryEntrySnapshot e : entries) {
-            switch (f) {
-                case ALL -> count++;
-                case HUMAN -> { if ("HUMAN".equals(e.type)) count++; }
-                case BOT -> { if ("BOT".equals(e.type)) count++; }
-                case UNKNOWN -> { if ("UNKNOWN".equals(e.type)) count++; }
-                case ONLINE -> { if (e.uuidVersion == 4) count++; }
-                case OFFLINE -> { if (e.uuidVersion == 3) count++; }
-                case NAMED -> { if (e.name != null && !e.name.isEmpty()) count++; }
-                case UNNAMED -> { if (e.name == null || e.name.isEmpty()) count++; }
-                case ANOMALY -> { if (e.anomaly) count++; }
-            }
-        }
-        return count;
-    }
-
-    private int countUnnamedOnline() {
-        int count = 0;
-        for (RegistryEntrySnapshot e : entries) {
-            if (e.uuidVersion == 4 && (e.name == null || e.name.isEmpty())) {
-                count++;
-            }
-        }
-        return count;
-    }
-
-    private int tabBarY() {
-        return panelY + 44;
-    }
-
-    private int listTop() {
-        return switch (activeTab) {
-            case GUIDE -> tabBarY() + TAB_BAR_H + 8;
-            case SCOREBOARDS -> tabBarY() + TAB_BAR_H + 54;
-            default -> tabBarY() + TAB_BAR_H + 34;
-        };
-    }
-
-    private int listBottom() {
-        return panelY + panelH - 42;
-    }
-
-    private int maxListScrollPx(int count, int stride) {
-        int viewH = Math.max(1, listBottom() - listTop());
-        int totalH = Math.max(0, count * stride - (stride == ROW_STRIDE ? CARD_GAP : 0));
-        return Math.max(0, totalH - viewH);
-    }
-
-    @Override
-    public void render(DrawContext c, int mx, int my, float delta) {
-        hoveredUnexpectedDelete = null;
-        hoveredRowDeleteUuid = null;
-        hoveredRowHealUuid = null;
-        hoveredObjectiveDelete = null;
-        hoveredObjectiveEdit = null;
-        if (armedDeleteUuid != null && System.currentTimeMillis() > armedDeleteUntilMs) {
-            armedDeleteUuid = null;
-        }
-        if (armedObjectiveDelete != null && System.currentTimeMillis() > armedObjectiveDeleteUntilMs) {
-            armedObjectiveDelete = null;
-        }
-        if (armedLookupDeleteUuid != null && System.currentTimeMillis() > armedLookupDeleteUntilMs) {
-            armedLookupDeleteUuid = null;
-            if (activeTab == Tab.LOOKUP) {
-                init();
-            }
-        }
-        renderBackground(c, mx, my, delta);
-
-        long anomalyCount = entries.stream().filter(e -> e.anomaly).count();
-        String subtitle = entries.size() + " UUIDs  ·  " + anomalyCount + " anomalías";
-        if (!unexpectedFiles.isEmpty()) {
-            subtitle += "  ·  " + unexpectedFiles.size() + " archivos raros";
-        }
-        drawWindowFrame(c, "STATS ADMIN", subtitle);
-        drawCloseButton(c, mx, my);
-
-        drawTabBar(c, mx, my);
-
-        if (activeTab == Tab.GUIDE) {
-            renderGuideTab(c, delta);
-        } else if (activeTab == Tab.REGISTRY) {
-            renderRegistryTab(c, mx, my, delta);
-        } else if (activeTab == Tab.SCOREBOARDS) {
-            renderScoreboardsTab(c, mx, my, delta);
-        } else if (activeTab == Tab.LOOKUP) {
-            renderLookupTab(c, mx, my);
-        } else {
-            renderUnexpectedTab(c, mx, my, delta);
-        }
-
-        // Footer
-        int footerY = panelY + panelH - 36;
-        Theme428.drawFooter(c, panelX, footerY, panelW, panelY + panelH);
-        if (lookupRunning && lookupTotal > 0) {
-            int barW = Math.min(220, Math.max(120, panelW / 3));
-            int barX = panelX + panelW - barW - 14;
-            int barY = footerY + 20;
-            float ratio = (float) lookupDone / Math.max(1, lookupTotal);
-            int pct = Math.round(ratio * 100f);
-            String progTxt = "Mojang: " + lookupDone + "/" + lookupTotal + " (" + pct + "%) \u00B7 " + lookupResolved + " ok";
-            c.drawText(textRenderer, progTxt, barX, footerY + 8, Theme428.TEXT_PRIMARY, false);
-            Theme428.drawProgressBar(c, barX, barY, barW, 6, ratio, Theme428.ACCENT_GOLD);
-
-            int textMaxW = Math.max(60, barX - panelX - 24);
-            if (!statusMessage.isEmpty()) {
-                int col = statusError ? 0xFFE56B6B : Theme428.TEXT_SECONDARY;
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, statusMessage, textMaxW), panelX + 14, footerY + 14, col, false);
-            } else {
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Consultando perfiles en cola...", textMaxW), panelX + 14, footerY + 14, Theme428.TEXT_MUTED, false);
-            }
-        } else if (!statusMessage.isEmpty()) {
-            int col = statusError ? 0xFFE56B6B : Theme428.TEXT_SECONDARY;
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, statusMessage, panelW - 28), panelX + 14, footerY + 14, col, false);
-        } else {
-            String hint = switch (activeTab) {
-                case GUIDE -> "Guía rápida de administración para /stats";
-                case REGISTRY -> "Click en el tipo para rotar: UNKNOWN \u2192 HUMAN \u2192 BOT";
-                case SCOREBOARDS -> "Datos de scoreboard.dat  ·  Shift + 2 clics en × para borrar objetivo";
-                case UNEXPECTED -> "Archivos fuera de formato <uuid>.dat / <uuid>.json";
-                case LOOKUP -> "Consulta UUID Online (v4) y Offline (v3) por nick para asignar o borrar en el registro";
-            };
-            c.drawText(textRenderer, hint, panelX + 14, footerY + 14, Theme428.TEXT_MUTED, false);
-        }
-
-        if (lookupAllButton != null) {
-            if (lookupRunning) {
-                lookupAllButton.setLabel("Cancelar");
-                lookupAllButton.setVariant(UiButton.Variant.DANGER);
-                lookupAllButton.active = true;
-            } else {
-                lookupAllButton.setLabel("Consultar online");
-                lookupAllButton.setVariant(UiButton.Variant.SECONDARY);
-                lookupAllButton.active = countUnnamedOnline() > 0;
-            }
-        }
-        if (healAnomaliesButton != null) {
-            healAnomaliesButton.active = countFor(Filter.ANOMALY) > 0;
-        }
-        if (deleteAllButton != null) {
-            deleteAllButton.active = !unexpectedFiles.isEmpty() && hasShiftDown();
-        }
-
-        super.render(c, mx, my, delta);
-        if (searchField != null) {
-            searchField.renderBox(c, searchField.boxX(), searchField.boxY(), searchField.getWidth() + 12, 20, mx, my, delta);
-        }
-        if (scoreSearchField != null) {
-            scoreSearchField.renderBox(c, scoreSearchField.boxX(), scoreSearchField.boxY(), scoreSearchField.getWidth() + 12, 20, mx, my, delta);
-        }
-        if (objectiveSearchField != null) {
-            objectiveSearchField.renderBox(c, objectiveSearchField.boxX(), objectiveSearchField.boxY(), objectiveSearchField.getWidth() + 12, 18, mx, my, delta);
-        }
-        if (playerStatSearchField != null) {
-            playerStatSearchField.renderBox(c, playerStatSearchField.boxX(), playerStatSearchField.boxY(), playerStatSearchField.getWidth() + 12, 18, mx, my, delta);
-        }
-        if (sbNameField != null) {
-            sbNameField.renderBox(c, sbNameField.boxX(), sbNameField.boxY(), sbNameField.getWidth() + 12, 18, mx, my, delta);
-        }
-        if (sbCriterionField != null) {
-            sbCriterionField.renderBox(c, sbCriterionField.boxX(), sbCriterionField.boxY(), sbCriterionField.getWidth() + 12, 18, mx, my, delta);
-        }
-        if (sbDisplayField != null) {
-            sbDisplayField.renderBox(c, sbDisplayField.boxX(), sbDisplayField.boxY(), sbDisplayField.getWidth() + 12, 18, mx, my, delta);
-        }
-        if (sbAliasField != null) {
-            sbAliasField.renderBox(c, sbAliasField.boxX(), sbAliasField.boxY(), sbAliasField.getWidth() + 12, 18, mx, my, delta);
-        }
-        if (areaX1Field != null) areaX1Field.renderBox(c, areaX1Field.boxX(), areaX1Field.boxY(), areaX1Field.getWidth() + 12, 18, mx, my, delta);
-        if (areaZ1Field != null) areaZ1Field.renderBox(c, areaZ1Field.boxX(), areaZ1Field.boxY(), areaZ1Field.getWidth() + 12, 18, mx, my, delta);
-        if (areaX2Field != null) areaX2Field.renderBox(c, areaX2Field.boxX(), areaX2Field.boxY(), areaX2Field.getWidth() + 12, 18, mx, my, delta);
-        if (areaZ2Field != null) areaZ2Field.renderBox(c, areaZ2Field.boxX(), areaZ2Field.boxY(), areaZ2Field.getWidth() + 12, 18, mx, my, delta);
-        if (areaSeedXField != null) areaSeedXField.renderBox(c, areaSeedXField.boxX(), areaSeedXField.boxY(), areaSeedXField.getWidth() + 12, 18, mx, my, delta);
-        if (areaSeedYField != null) areaSeedYField.renderBox(c, areaSeedYField.boxX(), areaSeedYField.boxY(), areaSeedYField.getWidth() + 12, 18, mx, my, delta);
-        if (areaSeedZField != null) areaSeedZField.renderBox(c, areaSeedZField.boxX(), areaSeedZField.boxY(), areaSeedZField.getWidth() + 12, 18, mx, my, delta);
-        if (activeTab == Tab.SCOREBOARDS && sbPanelMode != SbPanelMode.VIEW && sbCriterionField != null && sbCriterionField.isFocused()) {
-            renderCriterionSuggestions(c, mx, my);
-        }
-
-        if (isCloseButtonHit(mx, my)) {
-            c.drawTooltip(textRenderer, Text.literal("Cerrar"), mx, my);
-        } else if (sbCreateButton != null && sbCreateButton.isHovered()) {
-            c.drawTooltip(textRenderer, Text.literal("Crear nueva scoreboard"), mx, my);
-        } else if (sortButton != null && sortButton.isHovered()) {
-            c.drawTooltip(textRenderer, Text.literal("Cambiar orden (Nombre, Sin nombre, Tipo, Online/Offline, Anomalías)"), mx, my);
-        } else if (scoreSortButton != null && scoreSortButton.isHovered()) {
-            c.drawTooltip(textRenderer, Text.literal("Cambiar orden (Score \u2193, Score \u2191, Nombre, Tipo)"), mx, my);
-        } else if (activeTab == Tab.SCOREBOARDS && hoveredObjectiveEdit != null) {
-            c.drawTooltip(textRenderer, Text.literal("Editar scoreboard '" + hoveredObjectiveEdit + "'"), mx, my);
-        } else if (activeTab == Tab.SCOREBOARDS && hoveredObjectiveDelete != null) {
-            String tip;
-            if (!hasShiftDown()) {
-                tip = "Mantén Shift para borrar scoreboard '" + hoveredObjectiveDelete + "'";
-            } else if (hoveredObjectiveDelete.equals(armedObjectiveDelete)) {
-                tip = "Clic de nuevo con Shift para BORRAR scoreboard '" + hoveredObjectiveDelete + "'";
-            } else {
-                tip = "Shift + Clic para armar borrado de '" + hoveredObjectiveDelete + "'";
-            }
-            c.drawTooltip(textRenderer, Text.literal(tip), mx, my);
-        } else if (lookupAllButton != null && lookupAllButton.isHovered()) {
-            String tip = lookupRunning
-                ? "Cancelar consulta masiva en curso"
-                : ("Consultar en cola los " + countUnnamedOnline() + " UUIDs online sin nombre");
-            c.drawTooltip(textRenderer, Text.literal(tip), mx, my);
-        } else if (healAnomaliesButton != null && healAnomaliesButton.isHovered()) {
-            List<Text> tip = List.of(
-                Text.literal("Subsanar anomalías:"),
-                Text.literal("\u2022 Restaura .dat_old si falta .dat"),
-                Text.literal("\u2022 Crea stats y advancements vacíos si existe .dat"),
-                Text.literal("\u2022 No inventa inventarios ni .dat desde cero"),
-                Text.literal("\u2022 Omite jugadores o bots conectados actualmente")
-            );
-            c.drawTooltip(textRenderer, tip, mx, my);
-        } else if (deleteAllButton != null && deleteAllButton.isHovered()) {
-            String tip = unexpectedFiles.isEmpty()
-                ? "No hay archivos raros"
-                : (hasShiftDown() ? "Clic para borrar todos los archivos raros" : "Mantén Shift para habilitar Borrar todo");
-            c.drawTooltip(textRenderer, Text.literal(tip), mx, my);
-        } else if (activeTab == Tab.REGISTRY && hoveredRowHealUuid != null) {
-            List<Text> tip = List.of(
-                Text.literal("Subsanar esta UUID:"),
-                Text.literal("\u2022 Restaura .dat_old si falta .dat"),
-                Text.literal("\u2022 Crea stats y advancements vacíos si existe .dat"),
-                Text.literal("\u2022 No inventa inventarios ni .dat desde cero"),
-                Text.literal("\u2022 No aplica si el jugador o bot está conectado")
-            );
-            c.drawTooltip(textRenderer, tip, mx, my);
-        } else if (activeTab == Tab.REGISTRY && hoveredRowDeleteUuid != null) {
-            String tip;
-            if (!hasShiftDown()) {
-                tip = "Mantén Shift para borrar registro y sus archivos";
-            } else if (hoveredRowDeleteUuid.equals(armedDeleteUuid)) {
-                tip = "Clic de nuevo con Shift para BORRAR entrada y archivos";
-            } else {
-                tip = "Shift + Clic para armar borrado";
-            }
-            c.drawTooltip(textRenderer, Text.literal(tip), mx, my);
-        } else if (activeTab == Tab.UNEXPECTED && hoveredUnexpectedDelete != null) {
-            c.drawTooltip(textRenderer, Text.literal("Borrar " + hoveredUnexpectedDelete), mx, my);
-        }
-    }
-
-    private void drawTabBar(DrawContext c, int mx, int my) {
-        int ty = tabBarY();
-        c.fill(panelX + 1, ty, panelX + panelW - 1, ty + TAB_BAR_H, 0xFF0E0E12);
-        c.fill(panelX + 1, ty + TAB_BAR_H - 1, panelX + panelW - 1, ty + TAB_BAR_H, Theme428.BORDER_SUBTLE);
-
-        int x = panelX + 10;
-        x += drawTabButton(c, x, ty + 3, "Registro (" + entries.size() + ")", activeTab == Tab.REGISTRY, false, mx, my) + 6;
-        x += drawTabButton(c, x, ty + 3, "Scoreboards (" + scoreboards.size() + ")", activeTab == Tab.SCOREBOARDS, false, mx, my) + 6;
-        String unexpLabel = "Archivos raros (" + unexpectedFiles.size() + ")";
-        x += drawTabButton(c, x, ty + 3, unexpLabel, activeTab == Tab.UNEXPECTED, !unexpectedFiles.isEmpty(), mx, my) + 6;
-        x += drawTabButton(c, x, ty + 3, "Consulta", activeTab == Tab.LOOKUP, false, mx, my) + 6;
-        drawTabButton(c, x, ty + 3, "Guía", activeTab == Tab.GUIDE, false, mx, my);
-    }
-
-    private int drawTabButton(DrawContext c, int x, int y, String label, boolean selected, boolean alert, int mx, int my) {
-        int w = textRenderer.getWidth(label) + 18;
-        int h = 18;
-        boolean hover = mx >= x && mx < x + w && my >= y && my < y + h;
-        int bg = selected ? Theme428.CARD_SELECTED : (hover ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG);
-        int border = selected ? Theme428.BORDER_BRIGHT : (alert ? 0xFFE59B53 : Theme428.BORDER_SUBTLE);
-        Theme428.drawCard(c, x, y, w, h, bg, border);
-        if (selected) {
-            c.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, alert ? 0xFFE59B53 : Theme428.ACCENT_GOLD);
-        }
-        int fg = selected ? Theme428.TEXT_PRIMARY : (alert ? 0xFFE59B53 : Theme428.TEXT_SECONDARY);
-        c.drawTextWithShadow(textRenderer, label, x + 9, y + 5, fg);
-        return w;
-    }
-
-    private void renderRegistryTab(DrawContext c, int mx, int my, float delta) {
-        int topY = tabBarY() + TAB_BAR_H;
-        int footerY = panelY + panelH - 36;
-
-        // Sidebar
-        c.fill(panelX + 1, topY, panelX + SIDEBAR_W, footerY, Theme428.SIDEBAR_BG);
-        c.fill(panelX + SIDEBAR_W, topY, panelX + SIDEBAR_W + 1, footerY, Theme428.BORDER_SUBTLE);
-
-        Filter[] filters = Filter.values();
-        int fTop = topY + 8;
-        for (int i = 0; i < filters.length; i++) {
-            Filter f = filters[i];
-            int ry = fTop + i * SIDEBAR_ROW_H;
-            boolean sel = f == activeFilter;
-            boolean hover = mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= ry && my < ry + SIDEBAR_ROW_H - 2;
-            if (sel) {
-                c.fill(panelX + 4, ry, panelX + SIDEBAR_W - 4, ry + SIDEBAR_ROW_H - 2, Theme428.CARD_SELECTED);
-                c.fill(panelX + 4, ry, panelX + 7, ry + SIDEBAR_ROW_H - 2, Theme428.ACCENT_GOLD);
-            } else if (hover) {
-                c.fill(panelX + 4, ry, panelX + SIDEBAR_W - 4, ry + SIDEBAR_ROW_H - 2, Theme428.CARD_HOVER);
-            }
-            int cnt = countFor(f);
-            String countStr = String.valueOf(cnt);
-            int countW = textRenderer.getWidth(countStr);
-            c.drawTextWithShadow(textRenderer, f.label, panelX + 12, ry + 6, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
-            c.drawText(textRenderer, countStr, panelX + SIDEBAR_W - 10 - countW, ry + 6,
-                (f == Filter.ANOMALY && cnt > 0) ? 0xFFE59B53 : Theme428.TEXT_MUTED, false);
-        }
-
-        if (inspectingPlayerUuid != null) {
-            renderPlayerDetail(c, mx, my, delta);
-            if (tpLastPosButton != null && tpLastPosButton.isHovered() && inspectingPlayerDetail != null && inspectingPlayerDetail.hasLastPos) {
-                List<Text> tip = new ArrayList<>();
-                tip.add(Text.literal("Última posición registrada").formatted(Formatting.AQUA));
-                tip.add(Text.literal(String.format(Locale.ROOT, "%s · %.1f, %.1f, %.1f",
-                    inspectingPlayerDetail.lastDimension,
-                    inspectingPlayerDetail.lastX,
-                    inspectingPlayerDetail.lastY,
-                    inspectingPlayerDetail.lastZ)).formatted(Formatting.GRAY));
-                if (client != null && client.player != null && !client.player.isCreative() && !client.player.isSpectator()) {
-                    tip.add(Text.literal("Estás en Survival: pedirá confirmación.").formatted(Formatting.YELLOW));
-                }
-                c.drawTooltip(textRenderer, tip, mx, my);
-            }
-            return;
-        }
-
-        // List
-        List<RegistryEntrySnapshot> shown = filteredEntries();
-        int lTop = listTop();
-        int lBottom = listBottom();
-        int viewH = Math.max(1, lBottom - lTop);
-        int maxL = maxListScrollPx(shown.size(), ROW_STRIDE);
-        targetListScroll = Math.max(0, Math.min(targetListScroll, maxL));
-        listScroll += (targetListScroll - listScroll) * Math.min(1.0, delta * 0.45 + 0.25);
-        listScroll = Math.max(0, Math.min(listScroll, maxL));
-
-        int cardX = panelX + SIDEBAR_W + 10;
-        int cardW = panelW - SIDEBAR_W - 26;
-
-        if (shown.isEmpty()) {
-            c.drawCenteredTextWithShadow(textRenderer, "Sin registros para este filtro.", cardX + cardW / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
-            return;
-        }
-
-        c.enableScissor(panelX + SIDEBAR_W + 2, lTop, panelX + panelW - 8, lBottom);
-        for (int i = 0; i < shown.size(); i++) {
-            int cy = lTop + i * ROW_STRIDE - (int) Math.round(listScroll);
-            if (cy + CARD_H < lTop || cy > lBottom) continue;
-
-            RegistryEntrySnapshot item = shown.get(i);
-            boolean inArea = my >= lTop && my < lBottom;
-            boolean overCard = inArea && mx >= cardX && mx < cardX + cardW && my >= cy && my < cy + CARD_H;
-
-            int bg = overCard ? Theme428.CARD_HOVER : Theme428.CARD_BG;
-            int border = item.anomaly ? 0x70E59B53 : (overCard ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-            Theme428.drawCard(c, cardX, cy, cardW, CARD_H, bg, border);
-
-            // Right-side controls at title level
-            int delW = 18;
-            int delH = 18;
-            int delX = cardX + cardW - delW - 6;
-            int rotW = 68;
-            int rotH = 18;
-            int rotX = delX - rotW - 4;
-            int rotY = cy + 5;
-
-            boolean showHeal = item.anomaly;
-            int healW = 54;
-            int healX = rotX - healW - 4;
-            int leftOfHeal = showHeal ? healX : rotX;
-
-            boolean showLookup = item.uuidVersion == 4 && (item.name == null || item.name.isEmpty());
-            int lookW = 66;
-            int lookX = leftOfHeal - lookW - 4;
-            int controlsLeftX = showLookup ? lookX : leftOfHeal;
-
-            // Delete entry button (Shift + confirmation)
-            boolean overDel = inArea && mx >= delX && mx < delX + delW && my >= rotY && my < rotY + delH;
-            if (overDel) {
-                hoveredRowDeleteUuid = item.uuid;
-            }
-            boolean shift = hasShiftDown();
-            boolean armed = item.uuid.equals(armedDeleteUuid);
-            int delBg = !shift ? 0xFF131318 : (armed ? (overDel ? 0xFF8C2A2A : 0xFF6B1E1E) : (overDel ? 0xFF3A2024 : 0xFF221619));
-            int delBorder = !shift ? Theme428.BORDER_SUBTLE : (armed ? 0xFFFF6B6B : (overDel ? 0xFFE56B6B : 0x80E56B6B));
-            int delFg = !shift ? Theme428.TEXT_MUTED : (armed ? 0xFFFFFFFF : 0xFFE58A8A);
-            Theme428.drawCard(c, delX, rotY, delW, delH, delBg, delBorder);
-            c.drawTextWithShadow(textRenderer, armed ? "!" : "\u00D7", delX + (armed ? 7 : 6), rotY + 5, delFg);
-
-            // Rotator button
-            boolean overRot = inArea && mx >= rotX && mx < rotX + rotW && my >= rotY && my < rotY + rotH;
-            int rotBg = switch (item.type) {
-                case "HUMAN" -> overRot ? 0xFF26382B : 0xFF1A281E;
-                case "BOT" -> overRot ? 0xFF24303D : 0xFF18222C;
-                default -> overRot ? 0xFF2B2B35 : 0xFF1A1A20;
-            };
-            int rotBorder = switch (item.type) {
-                case "HUMAN" -> 0xFF7AD694;
-                case "BOT" -> 0xFF72B6F2;
-                default -> Theme428.BORDER_BRIGHT;
-            };
-            int rotFg = switch (item.type) {
-                case "HUMAN" -> 0xFF9DF0B4;
-                case "BOT" -> 0xFF9CD0FF;
-                default -> Theme428.TEXT_SECONDARY;
-            };
-            Theme428.drawCard(c, rotX, rotY, rotW, rotH, rotBg, rotBorder);
-            c.drawTextWithShadow(textRenderer, item.type, rotX + (rotW - textRenderer.getWidth(item.type)) / 2, rotY + 5, rotFg);
-
-            if (showHeal) {
-                boolean overHeal = inArea && mx >= healX && mx < healX + healW && my >= rotY && my < rotY + rotH;
-                if (overHeal) {
-                    hoveredRowHealUuid = item.uuid;
-                }
-                Theme428.drawCard(c, healX, rotY, healW, rotH,
-                    overHeal ? 0xFF3A2D18 : 0xFF281F12,
-                    overHeal ? 0xFFFFB866 : 0xFFE59B53);
-                String healLbl = "Subsanar";
-                c.drawTextWithShadow(textRenderer, healLbl, healX + (healW - textRenderer.getWidth(healLbl)) / 2, rotY + 5, 0xFFFFC57A);
-            }
-
-            if (showLookup) {
-                boolean overLook = inArea && mx >= lookX && mx < lookX + lookW && my >= rotY && my < rotY + rotH;
-                Theme428.drawCard(c, lookX, rotY, lookW, rotH, overLook ? 0xFF2D2D38 : 0xFF1B1B22,
-                    overLook ? Theme428.TEXT_PRIMARY : Theme428.BORDER_BRIGHT);
-                String lookLbl = "Consultar";
-                c.drawTextWithShadow(textRenderer, lookLbl, lookX + (lookW - textRenderer.getWidth(lookLbl)) / 2, rotY + 5, Theme428.TEXT_PRIMARY);
-            }
-
-            // Title + UUID + Online/Offline badge
-            int cursorX = cardX + 10;
-            int maxTitleArea = controlsLeftX - cursorX - 8;
-            String verText = switch (item.uuidVersion) {
-                case 4 -> "ONLINE";
-                case 3 -> "OFFLINE";
-                default -> "v" + item.uuidVersion;
-            };
-            int verW = textRenderer.getWidth(verText) + 10;
-            int verBg = item.uuidVersion == 4 ? 0xFF1A2A22 : (item.uuidVersion == 3 ? 0xFF24242D : 0xFF2A2020);
-            int verFg = item.uuidVersion == 4 ? 0xFF8BE0B2 : (item.uuidVersion == 3 ? 0xFFB8B8C8 : 0xFFE59B53);
-
-            boolean hasName = item.name != null && !item.name.isEmpty();
-            if (hasName) {
-                int availName = Math.max(40, maxTitleArea - verW - 10);
-                String nameShown = Theme428.ellipsize(textRenderer, item.name, availName);
-                c.drawTextWithShadow(textRenderer, nameShown, cursorX, cy + 7, Theme428.TEXT_PRIMARY);
-                cursorX += textRenderer.getWidth(nameShown) + 5;
-
-                String uuidParen = "(" + item.uuid + ")";
-                float scale = 0.78f;
-                int scaledUuidW = Math.round(textRenderer.getWidth(uuidParen) * scale);
-                int availForUuid = controlsLeftX - cursorX - verW - 12;
-                if (availForUuid >= scaledUuidW) {
-                    c.getMatrices().pushMatrix();
-                    c.getMatrices().translate(cursorX, cy + 8.5f);
-                    c.getMatrices().scale(scale, scale);
-                    c.drawText(textRenderer, uuidParen, 0, 0, Theme428.TEXT_MUTED, false);
-                    c.getMatrices().popMatrix();
-                    cursorX += scaledUuidW + 6;
-                } else if (availForUuid > 36) {
-                    String trimmed = Theme428.ellipsize(textRenderer, uuidParen, Math.round(availForUuid / scale));
-                    c.getMatrices().pushMatrix();
-                    c.getMatrices().translate(cursorX, cy + 8.5f);
-                    c.getMatrices().scale(scale, scale);
-                    c.drawText(textRenderer, trimmed, 0, 0, Theme428.TEXT_MUTED, false);
-                    c.getMatrices().popMatrix();
-                    cursorX += Math.round(textRenderer.getWidth(trimmed) * scale) + 6;
-                }
-            } else {
-                int availUuid = Math.max(40, maxTitleArea - verW - 8);
-                String uuidShown = Theme428.ellipsize(textRenderer, item.uuid, availUuid);
-                c.drawTextWithShadow(textRenderer, uuidShown, cursorX, cy + 7, Theme428.TEXT_PRIMARY);
-                cursorX += textRenderer.getWidth(uuidShown) + 6;
-            }
-
-            if (cursorX + verW <= controlsLeftX - 4) {
-                Theme428.drawBadge(c, textRenderer, cursorX, cy + 5, verText, verBg, verFg);
-            }
-
-            // Description row: anomaly / files summary + cached player metrics on the right
-            String desc = buildFileSummary(item);
-            int descColor = item.anomaly ? 0xFFE59B53 : Theme428.TEXT_SECONDARY;
-            String metrics = buildPlayerMetrics(item);
-            if (!metrics.isEmpty()) {
-                int metricsW = textRenderer.getWidth(metrics);
-                int metricsX = cardX + cardW - metricsW - 8;
-                int descMaxW = Math.max(40, metricsX - (cardX + 10) - 8);
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, desc, descMaxW), cardX + 10, cy + 27, descColor, false);
-                c.drawText(textRenderer, metrics, metricsX, cy + 27, 0xFFB8C0CC, false);
-            } else {
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, desc, cardW - 20), cardX + 10, cy + 27, descColor, false);
-            }
-        }
-        c.disableScissor();
-
-        if (maxL > 0) {
-            Theme428.drawScrollbar(c, panelX + panelW - 9, lTop, lBottom,
-                shown.size() * ROW_STRIDE, viewH, listScroll, draggingScrollbar);
-        }
-    }
-
-    private static String buildPlayerMetrics(RegistryEntrySnapshot item) {
-        StringBuilder sb = new StringBuilder();
-        if (item.playerdata && item.enderSlots >= 0 && item.invSlots >= 0) {
-            sb.append("E:").append(item.enderSlots).append(" I:").append(item.invSlots);
-        }
-        if (item.stats && item.playTimeTicks >= 0) {
-            if (!sb.isEmpty()) sb.append("  \u00B7  ");
-            sb.append("T:").append(formatPlayTime(item.playTimeTicks))
-              .append(" M:").append(String.format(Locale.US, "%,d", Math.max(0L, item.mined)))
-              .append(" C:").append(String.format(Locale.US, "%,d", Math.max(0L, item.crafted)));
-        }
-        return sb.toString();
-    }
-
-    private static String formatPlayTime(long ticks) {
-        long mins = Math.max(0L, ticks) / 1200L;
-        if (mins < 60L) {
-            return mins + "m";
-        }
-        double hours = mins / 60.0;
-        if (hours < 24.0) {
-            return hours < 10.0
-                ? String.format(Locale.US, "%.1fh", hours)
-                : Math.round(hours) + "h";
-        }
-        double days = hours / 24.0;
-        return String.format(Locale.US, "%.1fd", days);
-    }
-
-    private record GuideBadge(String text, int bg, int fg) {
-    }
-
-    private record GuideSection(String title, List<GuideBadge> badges, List<String> lines) {
-    }
-
-    private static final List<GuideSection> GUIDE_SECTIONS = List.of(
-        new GuideSection(
-            "1. Modelo de UUIDs en el servidor (v3 vs v4)",
-            List.of(
-                new GuideBadge("ONLINE v4", 0xFF1A2A22, 0xFF8BE0B2),
-                new GuideBadge("OFFLINE v3", 0xFF24242D, 0xFFB8B8C8)
-            ),
-            List.of(
-                "El servidor opera con dos tipos de UUID según el origen de la cuenta:",
-                "\u2022 ONLINE (UUID v4): aquí deben vivir únicamente los usuarios con cuenta Premium de Mojang y los bots de Carpet cuyo nick coincide con una cuenta Mojang existente.",
-                "\u2022 OFFLINE (UUID v3): calculada como OfflinePlayer:<nick>. Aquí quedan solo los bots de Carpet cuyos nombres no existen en Mojang y las cuentas antiguas que no tienen cuenta Premium a la cual migrarse."
-            )
-        ),
-        new GuideSection(
-            "2. Los 3 archivos por cuenta (data, stats y adv)",
-            List.of(),
-            List.of(
-                "Minecraft guarda el progreso de cada UUID en 3 archivos independientes dentro de world/:",
-                "\u2022 data (playerdata/<uuid>.dat): inventario, Ender Chest, posición, dimensión, XP y modo de juego (con respaldo automático <uuid>.dat_old).",
-                "\u2022 stats (stats/<uuid>.json): bloques minados, tiempo jugado, muertes, crafteos, etc.",
-                "\u2022 adv (advancements/<uuid>.json): logros y recetas desbloqueadas.",
-                "Si falta alguno de los 3 en disco se marca como anomalía para que puedas subsanarlo o limpiarlo."
-            )
-        ),
-        new GuideSection(
-            "3. Migrar cuentas por nombre (Premium / No Premium)",
-            List.of(
-                new GuideBadge("MIGRAR", 0xFF1C2738, 0xFF8EC8FF)
-            ),
-            List.of(
-                "Desde el detalle de cualquier jugador puedes abrir la subpestaña Migrar sin tocar UUIDs manualmente:",
-                "\u2022 Eliges el modo destino (Premium v4 o No Premium v3) y escribes el nombre destino.",
-                "\u2022 Comprobar: resuelve la UUID (consulta Mojang si es Premium), verifica que ambos estén desconectados y te muestra qué archivos tiene A (Origen) y B (Destino).",
-                "\u2022 Sin colisión: si B está vacío, ejecutas la migración en un clic.",
-                "\u2022 Con colisión: decides por separado qué hacer con data (Conservar A o B), stats (Fusionar A+B, Conservar A o B) y adv (Fusionar A+B, Conservar A o B). Para rescatar ítems de ambos inventarios, usa antes Abrir editor inv. Todo cambio crea respaldo automático en world/migrationbackup/."
-            )
-        ),
-        new GuideSection(
-            "4. Clasificación del Registro, /viewinv y TP última pos.",
-            List.of(
-                new GuideBadge("HUMAN", 0xFF1A281E, 0xFF9DF0B4),
-                new GuideBadge("BOT", 0xFF18222C, 0xFF9CD0FF),
-                new GuideBadge("UNKNOWN", 0xFF1A1A20, Theme428.TEXT_SECONDARY)
-            ),
-            List.of(
-                "\u2022 Clasificación: HUMAN (jugador real; un bot nunca lo degrada), BOT (fake player de Carpet) y UNKNOWN (archivos previos sin clasificar).",
-                "\u2022 Abrir editor inv. (/viewinv): permite inspeccionar y editar inventario, armadura, offhand, Ender Chest y gamemode incluso si la cuenta está offline.",
-                "\u2022 TP última pos.: te teletransporta a la última dimensión y coordenada registrada del jugador o bot (pide confirmación si estás en Survival)."
-            )
-        ),
-        new GuideSection(
-            "5. Scoreboards, Reglas de seguridad y Archivos raros",
-            List.of(),
-            List.of(
-                "\u2022 Scoreboards: permite crear objetivos custom (carpet428:dig_all, carpet428:placed_blocks, áreas Rectángulo/Custom), calcular Total sin bots y administrar objetivos ae-* generados por /stats scoreboard.",
-                "\u2022 Seguridad: nunca se borran, subsanan ni migran cuentas conectadas en RAM. Borrar (Shift + 2 clics) elimina registro y archivos en disco.",
-                "\u2022 Archivos raros: lista archivos o carpetas dentro de playerdata/, stats/ o advancements/ que no siguen el formato estándar <uuid>.dat/.json."
-            )
-        )
-    );
-
-    private void renderGuideTab(DrawContext c, float delta) {
-        int lTop = listTop();
-        int lBottom = listBottom();
-        int viewH = Math.max(1, lBottom - lTop);
-        int cardX = panelX + 12;
-        int cardW = panelW - 28;
-        int wrapW = Math.max(120, cardW - 24);
-
-        int totalH = measureGuideContentHeight(wrapW);
-        int maxL = Math.max(0, totalH - viewH);
-        targetListScroll = Math.max(0, Math.min(targetListScroll, maxL));
-        listScroll += (targetListScroll - listScroll) * Math.min(1.0, delta * 0.45 + 0.25);
-        listScroll = Math.max(0, Math.min(listScroll, maxL));
-
-        c.enableScissor(panelX + 4, lTop, panelX + panelW - 8, lBottom);
-        int curY = lTop - (int) Math.round(listScroll);
-        for (GuideSection section : GUIDE_SECTIONS) {
-            int cardH = measureGuideCardHeight(section, wrapW);
-            if (curY + cardH >= lTop && curY <= lBottom) {
-                Theme428.drawCard(c, cardX, curY, cardW, cardH, Theme428.CARD_BG, Theme428.BORDER_SUBTLE);
-                c.fill(cardX + 1, curY + 1, cardX + 3, curY + cardH - 1, Theme428.ACCENT_GOLD);
-
-                int titleX = cardX + 12;
-                c.drawTextWithShadow(textRenderer, section.title, titleX, curY + 8, Theme428.TEXT_PRIMARY);
-                int badgeX = titleX + textRenderer.getWidth(section.title) + 8;
-                for (GuideBadge badge : section.badges) {
-                    int bw = textRenderer.getWidth(badge.text) + 10;
-                    if (badgeX + bw <= cardX + cardW - 8) {
-                        Theme428.drawBadge(c, textRenderer, badgeX, curY + 6, badge.text, badge.bg, badge.fg);
-                        badgeX += bw + 4;
-                    }
-                }
-
-                int lineY = curY + 24;
-                for (String para : section.lines) {
-                    for (var ordered : textRenderer.wrapLines(Text.literal(para), wrapW)) {
-                        c.drawText(textRenderer, ordered, cardX + 12, lineY, Theme428.TEXT_SECONDARY, false);
-                        lineY += 10;
-                    }
-                    lineY += 4;
-                }
-            }
-            curY += cardH + 6;
-        }
-        c.disableScissor();
-
-        if (maxL > 0) {
-            Theme428.drawScrollbar(c, panelX + panelW - 9, lTop, lBottom, totalH, viewH, listScroll, draggingScrollbar);
-        }
-    }
-
-    private int measureGuideCardHeight(GuideSection section, int wrapW) {
-        int h = 24;
-        for (String para : section.lines) {
-            h += textRenderer.wrapLines(Text.literal(para), wrapW).size() * 10 + 4;
-        }
-        return h + 6;
-    }
-
-    private int measureGuideContentHeight(int wrapW) {
-        int total = 0;
-        for (int i = 0; i < GUIDE_SECTIONS.size(); i++) {
-            total += measureGuideCardHeight(GUIDE_SECTIONS.get(i), wrapW);
-            if (i + 1 < GUIDE_SECTIONS.size()) {
-                total += 6;
-            }
-        }
-        return total;
     }
 
     private ScoreboardObjectiveSnapshot selectedObjectiveSnapshot() {
@@ -1717,248 +2105,6 @@ public final class StatsScreen extends UiScreen {
         return sum;
     }
 
-    private void renderScoreboardsTab(DrawContext c, int mx, int my, float delta) {
-        int topY = tabBarY() + TAB_BAR_H;
-        int footerY = panelY + panelH - 36;
-        int sTop = topY + 28;
-        int sBottom = footerY - 60;
-
-        // Sidebar: list of objectives
-        c.fill(panelX + 1, topY, panelX + SIDEBAR_W, footerY, Theme428.SIDEBAR_BG);
-        c.fill(panelX + SIDEBAR_W, topY, panelX + SIDEBAR_W + 1, footerY, Theme428.BORDER_SUBTLE);
-
-        List<ScoreboardObjectiveSnapshot> shownObjectives = filteredObjectives();
-        int maxSbScroll = Math.max(0, shownObjectives.size() * SB_SIDEBAR_ROW_H - (sBottom - sTop));
-        targetSbSidebarScroll = Math.max(0, Math.min(targetSbSidebarScroll, maxSbScroll));
-        sbSidebarScroll += (targetSbSidebarScroll - sbSidebarScroll) * Math.min(1.0, delta * 0.45 + 0.25);
-
-        if (shownObjectives.isEmpty()) {
-            c.drawText(textRenderer, "Sin scoreboards", panelX + 12, sTop + 8, Theme428.TEXT_MUTED, false);
-        } else {
-            c.enableScissor(panelX + 2, sTop, panelX + SIDEBAR_W - 1, sBottom);
-            for (int i = 0; i < shownObjectives.size(); i++) {
-                ScoreboardObjectiveSnapshot obj = shownObjectives.get(i);
-                int ry = sTop + i * SB_SIDEBAR_ROW_H - (int) Math.round(sbSidebarScroll);
-                if (ry + SB_SIDEBAR_ROW_H < sTop || ry > sBottom) continue;
-
-                boolean sel = obj.name.equals(selectedObjectiveName);
-                boolean inSidebar = mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= sTop && my < sBottom;
-                boolean hover = inSidebar && my >= ry && my < ry + SB_SIDEBAR_ROW_H - 2;
-                if (sel) {
-                    c.fill(panelX + 4, ry, panelX + SIDEBAR_W - 4, ry + SB_SIDEBAR_ROW_H - 2, Theme428.CARD_SELECTED);
-                    c.fill(panelX + 4, ry, panelX + 7, ry + SB_SIDEBAR_ROW_H - 2, Theme428.ACCENT_GOLD);
-                } else if (hover) {
-                    c.fill(panelX + 4, ry, panelX + SIDEBAR_W - 4, ry + SB_SIDEBAR_ROW_H - 2, Theme428.CARD_HOVER);
-                }
-
-                int delX = panelX + SIDEBAR_W - 22;
-                int editX = delX - 16;
-                int delY = ry + 5;
-                boolean overEdit = inSidebar && mx >= editX && mx < editX + 14 && my >= delY && my < delY + 14;
-                if (overEdit) {
-                    hoveredObjectiveEdit = obj.name;
-                }
-                Theme428.drawCard(c, editX, delY, 14, 14,
-                    overEdit ? 0xFF2D2D38 : 0xFF1A1A22,
-                    overEdit ? Theme428.TEXT_PRIMARY : Theme428.BORDER_SUBTLE);
-                c.drawTextWithShadow(textRenderer, "E", editX + 4, delY + 3, overEdit ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
-
-                boolean overDel = inSidebar && mx >= delX && mx < delX + 14 && my >= delY && my < delY + 14;
-                if (overDel) {
-                    hoveredObjectiveDelete = obj.name;
-                }
-                boolean shift = hasShiftDown();
-                boolean armed = obj.name.equals(armedObjectiveDelete);
-                int delBg = !shift ? 0xFF131318 : (armed ? 0xFF6B1E1E : (overDel ? 0xFF3A2024 : 0xFF221619));
-                int delBorder = !shift ? Theme428.BORDER_SUBTLE : (armed ? 0xFFFF6B6B : 0x80E56B6B);
-                int delFg = !shift ? Theme428.TEXT_MUTED : (armed ? 0xFFFFFFFF : 0xFFE58A8A);
-                Theme428.drawCard(c, delX, delY, 14, 14, delBg, delBorder);
-                c.drawTextWithShadow(textRenderer, armed ? "!" : "\u00D7", delX + (armed ? 5 : 4), delY + 3, delFg);
-
-                String lbl = Theme428.ellipsize(textRenderer, obj.name, SIDEBAR_W - 50);
-                c.drawTextWithShadow(textRenderer, lbl, panelX + 10, ry + 3, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
-                StringBuilder meta = new StringBuilder();
-                meta.append(obj.entryCount).append(" ent.");
-                if (obj.slots != null && !obj.slots.isEmpty()) meta.append(" \u00B7 ").append(String.join(", ", obj.slots));
-                if (obj.chatAlias != null && !obj.chatAlias.isEmpty()) meta.append(" \u00B7 !!").append(obj.chatAlias);
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, meta.toString(), SIDEBAR_W - 50), panelX + 10, ry + 14, Theme428.TEXT_MUTED, false);
-            }
-            c.disableScissor();
-            if (maxSbScroll > 0) {
-                Theme428.drawScrollbar(c, panelX + SIDEBAR_W - 5, sTop, sBottom,
-                    shownObjectives.size() * SB_SIDEBAR_ROW_H, Math.max(1, sBottom - sTop),
-                    sbSidebarScroll, draggingSbSidebarScrollbar);
-            }
-        }
-
-        if (sbPanelMode != SbPanelMode.VIEW) {
-            renderScoreboardForm(c, mx, my);
-            return;
-        }
-
-        // Right panel: filter chips + entries list
-        ScoreboardObjectiveSnapshot selected = selectedObjectiveSnapshot();
-        int contentX = panelX + SIDEBAR_W + 10;
-        int chipY = topY + 32;
-        int chipX = contentX;
-        for (ScoreFilter sf : ScoreFilter.values()) {
-            String chipLabel = sf.label + " (" + countScoreFilter(selected, sf) + ")";
-            int cw = textRenderer.getWidth(chipLabel) + 12;
-            boolean sel = sf == activeScoreFilter;
-            boolean over = mx >= chipX && mx < chipX + cw && my >= chipY && my < chipY + 16;
-            Theme428.drawCard(c, chipX, chipY, cw, 16,
-                sel ? Theme428.CARD_SELECTED : (over ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG),
-                sel ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE);
-            c.drawText(textRenderer, chipLabel, chipX + 6, chipY + 4, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
-            chipX += cw + 4;
-        }
-        int lTop = listTop();
-        int lBottom = listBottom();
-        int viewH = Math.max(1, lBottom - lTop);
-        int cardX = contentX;
-        int cardW = panelW - SIDEBAR_W - 26;
-
-        if (selected == null) {
-            c.drawCenteredTextWithShadow(textRenderer, "Selecciona una scoreboard.", cardX + cardW / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
-            return;
-        }
-        if (!selected.name.equals(loadedObjectiveName)) {
-            c.drawCenteredTextWithShadow(textRenderer, "Cargando entradas...", cardX + cardW / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
-            return;
-        }
-
-        List<ScoreboardEntrySnapshot> shown = filteredScoreEntries(selected);
-        boolean showTotalRow = hasTotalRow(selected);
-        int totalRows = shown.size() + (showTotalRow ? 1 : 0);
-        int maxL = maxListScrollPx(totalRows, SB_ENTRY_STRIDE);
-        targetListScroll = Math.max(0, Math.min(targetListScroll, maxL));
-        listScroll += (targetListScroll - listScroll) * Math.min(1.0, delta * 0.45 + 0.25);
-        listScroll = Math.max(0, Math.min(listScroll, maxL));
-
-        if (totalRows == 0) {
-            if (inlineScoreField != null) inlineScoreField.setVisible(false);
-            c.drawCenteredTextWithShadow(textRenderer, "Sin entradas en esta scoreboard.", cardX + cardW / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
-            return;
-        }
-
-        if (armedDeleteScoreOwner != null && System.currentTimeMillis() > armedDeleteScoreUntilMs) {
-            armedDeleteScoreOwner = null;
-        }
-        Map<String, Integer> globalRank = new HashMap<>();
-        if (selectedObjectiveEntries != null) {
-            int nextRank = 1;
-            for (ScoreboardEntrySnapshot e : selectedObjectiveEntries) {
-                if (e != null && e.owner != null && isIncludedInScoreboard(selected, e)) {
-                    if (!globalRank.containsKey(e.owner)) {
-                        globalRank.put(e.owner, nextRank++);
-                    }
-                }
-            }
-        }
-        if (inlineScoreField != null) {
-            inlineScoreField.setVisible(false);
-        }
-
-        c.enableScissor(panelX + SIDEBAR_W + 2, lTop, panelX + panelW - 8, lBottom);
-        if (showTotalRow) {
-            int cy = lTop - (int) Math.round(listScroll);
-            if (cy + SB_ENTRY_H >= lTop && cy <= lBottom) {
-                Theme428.drawCard(c, cardX, cy, cardW, SB_ENTRY_H, 0xFF1E1A12, Theme428.ACCENT_GOLD);
-                String rankZero = "0. ";
-                c.drawTextWithShadow(textRenderer, rankZero, cardX + 10, cy + 9, Theme428.ACCENT_GOLD);
-                int labelX = cardX + 10 + textRenderer.getWidth(rankZero);
-                c.drawTextWithShadow(textRenderer, "Total", labelX, cy + 9, Theme428.TEXT_PRIMARY);
-                String totStr = String.format(Locale.US, "%,d", computeObjectiveTotal(selected));
-                int scoreRight = cardX + cardW - 30;
-                c.drawTextWithShadow(textRenderer, totStr, scoreRight - textRenderer.getWidth(totStr), cy + 9, Theme428.ACCENT_GOLD);
-            }
-        }
-        for (int i = 0; i < shown.size(); i++) {
-            int rowIdx = i + (showTotalRow ? 1 : 0);
-            int cy = lTop + rowIdx * SB_ENTRY_STRIDE - (int) Math.round(listScroll);
-            if (cy + SB_ENTRY_H < lTop || cy > lBottom) continue;
-
-            ScoreboardEntrySnapshot item = shown.get(i);
-            boolean inArea = my >= lTop && my < lBottom;
-            boolean over = inArea && mx >= cardX && mx < cardX + cardW && my >= cy && my < cy + SB_ENTRY_H;
-            Theme428.drawCard(c, cardX, cy, cardW, SB_ENTRY_H, over ? Theme428.CARD_HOVER : Theme428.CARD_BG,
-                over ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-
-            int delX = cardX + cardW - 22;
-            int delY = cy + 5;
-            boolean armedDel = item.owner.equals(armedDeleteScoreOwner) && System.currentTimeMillis() <= armedDeleteScoreUntilMs;
-            boolean overDel = inArea && mx >= delX && mx < delX + 16 && my >= delY && my < delY + 16;
-            Theme428.drawCard(c, delX, delY, 16, 16,
-                armedDel ? 0xFF5A1D22 : (overDel ? 0xFF3A1A1F : Theme428.CARD_ALT_BG),
-                (armedDel || overDel) ? 0xFFFF6B6B : Theme428.BORDER_SUBTLE);
-            c.drawCenteredTextWithShadow(textRenderer, armedDel ? "!" : "x", delX + 8, delY + 4,
-                (armedDel || overDel) ? 0xFFFF6B6B : Theme428.TEXT_MUTED);
-
-            int scoreRight = delX - 8;
-            int scoreLeftBound;
-            if (item.owner.equals(editingScoreOwner) && inlineScoreField != null) {
-                int fieldW = 82;
-                int fieldX = scoreRight - fieldW;
-                inlineScoreField.setX(fieldX);
-                inlineScoreField.setY(cy + 4);
-                inlineScoreField.setWidth(fieldW);
-                inlineScoreField.setVisible(cy >= lTop - 2 && cy + SB_ENTRY_H <= lBottom + 2);
-                scoreLeftBound = fieldX;
-            } else {
-                String scoreStr = String.format(Locale.US, "%,d", item.score);
-                int scoreW = textRenderer.getWidth(scoreStr);
-                int scoreX = scoreRight - scoreW;
-                boolean overScore = inArea && mx >= scoreX - 6 && mx < scoreRight + 2 && my >= cy + 2 && my < cy + SB_ENTRY_H - 2;
-                c.drawTextWithShadow(textRenderer, scoreStr, scoreX, cy + 9,
-                    overScore ? 0xFFFFE599 : Theme428.ACCENT_GOLD);
-                if (overScore) {
-                    c.fill(scoreX, cy + 18, scoreRight, cy + 19, 0xFFFFE599);
-                }
-                scoreLeftBound = scoreX;
-            }
-
-            Integer rank = globalRank.get(item.owner);
-            String rankStr = rank != null ? (rank + ". ") : "- ";
-            int rankW = textRenderer.getWidth(rankStr);
-            int rankColor = rank == null ? Theme428.TEXT_MUTED : switch (rank) {
-                case 1 -> 0xFFFFD166;
-                case 2 -> 0xFFD8DEE9;
-                case 3 -> 0xFFE59866;
-                default -> Theme428.TEXT_MUTED;
-            };
-            c.drawTextWithShadow(textRenderer, rankStr, cardX + 10, cy + 9, rankColor);
-
-            int ownerX = cardX + 10 + rankW;
-            int badgeW = textRenderer.getWidth(item.badge) + 10;
-            int ownerMaxW = Math.max(40, scoreLeftBound - ownerX - badgeW - 14);
-            String ownerShown = Theme428.ellipsize(textRenderer, item.owner, ownerMaxW);
-            c.drawTextWithShadow(textRenderer, ownerShown, ownerX, cy + 9, Theme428.TEXT_PRIMARY);
-
-            int badgeX = ownerX + 6 + textRenderer.getWidth(ownerShown);
-            int badgeBg = switch (item.badge) {
-                case "HUMAN" -> 0xFF1A281E;
-                case "BOT" -> 0xFF18222C;
-                case "AMBOS" -> 0xFF2D2414;
-                default -> 0xFF1A1A20;
-            };
-            int badgeFg = switch (item.badge) {
-                case "HUMAN" -> 0xFF9DF0B4;
-                case "BOT" -> 0xFF9CD0FF;
-                case "AMBOS" -> 0xFFFFC57A;
-                default -> Theme428.TEXT_SECONDARY;
-            };
-            if (badgeX + badgeW < scoreLeftBound - 6) {
-                Theme428.drawBadge(c, textRenderer, badgeX, cy + 6, item.badge, badgeBg, badgeFg);
-            }
-        }
-        c.disableScissor();
-
-        if (maxL > 0) {
-            Theme428.drawScrollbar(c, panelX + panelW - 9, lTop, lBottom,
-                totalRows * SB_ENTRY_STRIDE, viewH, listScroll, draggingScrollbar);
-        }
-    }
-
     private boolean hasTotalRow(ScoreboardObjectiveSnapshot selected) {
         return selected != null && selected.totalEnabled && selected.name.equals(loadedObjectiveName);
     }
@@ -1997,7 +2143,7 @@ public final class StatsScreen extends UiScreen {
     };
 
     private void renderScoreboardForm(DrawContext c, int mx, int my) {
-        int contentTop = panelY + 44 + TAB_BAR_H;
+        int contentTop = panelY + 44;
         int contentX = panelX + SIDEBAR_W + 10;
         int contentW = panelW - SIDEBAR_W - 22;
 
@@ -2011,7 +2157,7 @@ public final class StatsScreen extends UiScreen {
         String currentIdText = sbNameField != null ? sbNameField.getText() : "";
         String idErr = validateObjectiveId(currentIdText);
         if (sbSaveButton != null) {
-            sbSaveButton.active = (idErr == null);
+            sbSaveButton.visible = (idErr == null);
         }
         int idStatusX = contentX + textRenderer.getWidth(idLabel) + 6;
         int idStatusAvail = contentX + contentW - idStatusX;
@@ -2217,7 +2363,7 @@ public final class StatsScreen extends UiScreen {
     }
 
     private boolean handleScoreboardFormClick(double mx, double my) {
-        int contentTop = panelY + 44 + TAB_BAR_H;
+        int contentTop = panelY + 44;
         int contentX = panelX + SIDEBAR_W + 10;
         int contentW = panelW - SIDEBAR_W - 22;
 
@@ -2544,591 +2690,6 @@ public final class StatsScreen extends UiScreen {
         return false;
     }
 
-    private void clearTextFieldFocusIfOutside(double mx, double my) {
-        UiTextField[] fields = {
-            searchField, scoreSearchField, objectiveSearchField,
-            sbNameField, sbCriterionField, sbDisplayField, sbAliasField,
-            areaX1Field, areaZ1Field, areaX2Field, areaZ2Field,
-            areaSeedXField, areaSeedYField, areaSeedZField
-        };
-        for (UiTextField tf : fields) {
-            if (tf == null || !tf.isFocused()) continue;
-            int bx = tf.boxX();
-            int by = tf.boxY();
-            int bw = tf.getWidth() + 12;
-            int bh = 20;
-            if (mx < bx || mx >= bx + bw || my < by || my >= by + bh) {
-                tf.setFocused(false);
-                if (getFocused() == tf) {
-                    setFocused(null);
-                }
-            }
-        }
-    }
-
-    private void renderUnexpectedTab(DrawContext c, int mx, int my, float delta) {
-        int topY = tabBarY() + TAB_BAR_H;
-        c.drawText(textRenderer,
-            "Archivos fuera de formato esperado:",
-            panelX + 14, topY + 13, Theme428.TEXT_SECONDARY, false);
-
-        int lTop = listTop();
-        int lBottom = listBottom();
-        int viewH = Math.max(1, lBottom - lTop);
-        int maxL = maxListScrollPx(unexpectedFiles.size(), UNEXPECTED_ROW_H);
-        targetListScroll = Math.max(0, Math.min(targetListScroll, maxL));
-        listScroll += (targetListScroll - listScroll) * Math.min(1.0, delta * 0.45 + 0.25);
-        listScroll = Math.max(0, Math.min(listScroll, maxL));
-
-        int cardX = panelX + 12;
-        int cardW = panelW - 28;
-
-        if (unexpectedFiles.isEmpty()) {
-            c.drawCenteredTextWithShadow(textRenderer,
-                "Sin archivos inesperados. Las 3 carpetas están limpias.",
-                cardX + cardW / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
-            return;
-        }
-
-        long nowMs = System.currentTimeMillis();
-        if (armedPromotePath != null && nowMs > armedPromoteUntilMs) {
-            armedPromotePath = null;
-        }
-
-        c.enableScissor(panelX + 4, lTop, panelX + panelW - 8, lBottom);
-        for (int i = 0; i < unexpectedFiles.size(); i++) {
-            int cy = lTop + i * UNEXPECTED_ROW_H - (int) Math.round(listScroll);
-            if (cy + UNEXPECTED_ROW_H < lTop || cy > lBottom) continue;
-
-            String path = unexpectedFiles.get(i);
-            UnexpectedFileSnapshot detail = unexpectedDetailsByPath.get(path);
-            int rowH = UNEXPECTED_ROW_H - 2;
-            boolean missingOfficial = detail != null && !detail.linkedUuid.isEmpty() && !detail.hasOfficialDat;
-            int borderColor = missingOfficial ? 0x90E55353 : 0x60E59B53;
-            Theme428.drawCard(c, cardX, cy, cardW, rowH, Theme428.CARD_BG, borderColor);
-
-            int delX = cardX + cardW - 20;
-            int delY = cy + 3;
-            String meta = formatUnexpectedMeta(detail);
-            int metaW = meta.isEmpty() ? 0 : textRenderer.getWidth(meta) + 8;
-            if (!meta.isEmpty()) {
-                boolean badDat = detail != null && detail.path != null && detail.path.startsWith("playerdata/")
-                    && detail.path.endsWith(".dat") && !detail.validNbt;
-                int metaColor = (detail != null && (detail.sizeBytes == 0L || badDat))
-                    ? Theme428.ACCENT_RED
-                    : Theme428.TEXT_SECONDARY;
-                c.drawText(textRenderer, meta, delX - metaW + 2, cy + 5, metaColor, false);
-            }
-            int pathMaxW = Math.max(60, delX - metaW - (cardX + 12));
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, path, pathMaxW), cardX + 8, cy + 5, 0xFFE59B53, false);
-
-            boolean inArea = my >= lTop && my < lBottom;
-            boolean overDel = inArea && mx >= delX && mx < delX + 16 && my >= delY && my < delY + 16;
-            if (overDel) {
-                hoveredUnexpectedDelete = path;
-                c.fill(delX, delY, delX + 16, delY + 16, 0x45E55353);
-                c.drawBorder(delX, delY, 16, 16, Theme428.withAlpha(Theme428.ACCENT_RED, 0x90));
-            }
-            c.drawTextWithShadow(textRenderer, "\u00D7", delX + 5, delY + 4, overDel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
-
-            int btnRight = cardX + cardW - 8;
-            int btnY = cy + 19;
-            int btnH = 14;
-            if (detail != null && !detail.linkedUuid.isEmpty() && !detail.hasOfficialDat && detail.validNbt) {
-                boolean armed = path.equals(armedPromotePath);
-                String promLabel = armed ? "\u00BFConfirmar?" : "Hacer oficial";
-                int promW = textRenderer.getWidth(promLabel) + 10;
-                int promX = btnRight - promW;
-                boolean overProm = inArea && mx >= promX && mx < promX + promW && my >= btnY && my < btnY + btnH;
-                int fill = armed ? 0x604ADE80 : (overProm ? 0x454ADE80 : 0x254ADE80);
-                int bdr = armed ? 0xFF4ADE80 : 0x904ADE80;
-                c.fill(promX, btnY, promX + promW, btnY + btnH, fill);
-                c.drawBorder(promX, btnY, promW, btnH, bdr);
-                c.drawText(textRenderer, promLabel, promX + 5, btnY + 3, armed ? 0xFFFFFFFF : 0xFF86EFAC, false);
-                btnRight = promX - 4;
-            }
-            if (detail != null && detail.validNbt) {
-                String invLabel = "Ver inv.";
-                int invW = textRenderer.getWidth(invLabel) + 10;
-                int invX = btnRight - invW;
-                boolean overInv = inArea && mx >= invX && mx < invX + invW && my >= btnY && my < btnY + btnH;
-                c.fill(invX, btnY, invX + invW, btnY + btnH, overInv ? 0x4538BDF8 : 0x2538BDF8);
-                c.drawBorder(invX, btnY, invW, btnH, 0x8038BDF8);
-                c.drawText(textRenderer, invLabel, invX + 5, btnY + 3, overInv ? 0xFFFFFFFF : 0xFF7DD3FC, false);
-                btnRight = invX - 6;
-            }
-
-            String crossText = buildUnexpectedCrossRef(detail);
-            int crossMaxW = Math.max(40, btnRight - (cardX + 8));
-            int crossColor = missingOfficial ? 0xFFFCA5A5 : Theme428.TEXT_SECONDARY;
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, crossText, crossMaxW), cardX + 8, cy + 22, crossColor, false);
-        }
-        c.disableScissor();
-
-        if (maxL > 0) {
-            Theme428.drawScrollbar(c, panelX + panelW - 9, lTop, lBottom,
-                unexpectedFiles.size() * UNEXPECTED_ROW_H, viewH, listScroll, draggingScrollbar);
-        }
-    }
-
-    private static String buildFileSummary(RegistryEntrySnapshot item) {
-        if (!item.anomaly) {
-            return "Archivos: OK (playerdata, stats, advancements)";
-        }
-        List<String> missing = new ArrayList<>(3);
-        if (!item.playerdata) missing.add("playerdata");
-        if (!item.stats) missing.add("stats");
-        if (!item.advancements) missing.add("advancements");
-        if (missing.size() == 3) {
-            return "Anomal\u00eda: sin archivos en disco (playerdata, stats, advancements)";
-        }
-        return "Anomal\u00eda: falta " + String.join(", ", missing);
-    }
-
-    @Override
-    public boolean mouseClicked(double mx, double my, int button) {
-        if (button == 0 && isCloseButtonHit(mx, my)) {
-            close();
-            return true;
-        }
-        if (button == 0 && activeTab == Tab.SCOREBOARDS && sbPanelMode != SbPanelMode.VIEW
-            && handleCriterionSuggestionClick(mx, my)) {
-            return true;
-        }
-        if (button == 0) {
-            clearTextFieldFocusIfOutside(mx, my);
-        }
-
-        // Tab clicks
-        if (button == 0) {
-            int ty = tabBarY();
-            int tabY = ty + 3;
-            int regX = panelX + 10;
-            int regW = textRenderer.getWidth("Registro (" + entries.size() + ")") + 18;
-            if (mx >= regX && mx < regX + regW && my >= tabY && my < tabY + 18) {
-                if (activeTab != Tab.REGISTRY) {
-                    activeTab = Tab.REGISTRY;
-                    listScroll = targetListScroll = 0;
-                    init();
-                }
-                return true;
-            }
-            int sbX = regX + regW + 6;
-            int sbW = textRenderer.getWidth("Scoreboards (" + scoreboards.size() + ")") + 18;
-            if (mx >= sbX && mx < sbX + sbW && my >= tabY && my < tabY + 18) {
-                if (activeTab != Tab.SCOREBOARDS) {
-                    activeTab = Tab.SCOREBOARDS;
-                    listScroll = targetListScroll = 0;
-                    init();
-                    if (selectedObjectiveName != null && !selectedObjectiveName.equals(loadedObjectiveName)) {
-                        requestSelectedObjectiveDetail();
-                    }
-                }
-                return true;
-            }
-            int unexpX = sbX + sbW + 6;
-            int unexpW = textRenderer.getWidth("Archivos raros (" + unexpectedFiles.size() + ")") + 18;
-            if (mx >= unexpX && mx < unexpX + unexpW && my >= tabY && my < tabY + 18) {
-                if (activeTab != Tab.UNEXPECTED) {
-                    activeTab = Tab.UNEXPECTED;
-                    listScroll = targetListScroll = 0;
-                    init();
-                }
-                return true;
-            }
-            int lookupX = unexpX + unexpW + 6;
-            int lookupW = textRenderer.getWidth("Consulta") + 18;
-            if (mx >= lookupX && mx < lookupX + lookupW && my >= tabY && my < tabY + 18) {
-                if (activeTab != Tab.LOOKUP) {
-                    activeTab = Tab.LOOKUP;
-                    listScroll = targetListScroll = 0;
-                    init();
-                }
-                return true;
-            }
-            int guideX = lookupX + lookupW + 6;
-            int guideW = textRenderer.getWidth("Guía") + 18;
-            if (mx >= guideX && mx < guideX + guideW && my >= tabY && my < tabY + 18) {
-                if (activeTab != Tab.GUIDE) {
-                    activeTab = Tab.GUIDE;
-                    listScroll = targetListScroll = 0;
-                    init();
-                }
-                return true;
-            }
-        }
-
-        if (activeTab == Tab.REGISTRY && button == 0) {
-            int topY = tabBarY() + TAB_BAR_H;
-            int fTop = topY + 8;
-            Filter[] filters = Filter.values();
-            if (mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= fTop && my < fTop + filters.length * SIDEBAR_ROW_H) {
-                int idx = (int) ((my - fTop) / SIDEBAR_ROW_H);
-                if (idx >= 0 && idx < filters.length) {
-                    activeFilter = filters[idx];
-                    recomputeDisplayOrder();
-                    listScroll = targetListScroll = 0;
-                    if (inspectingPlayerUuid != null) {
-                        closePlayerDetail();
-                    }
-                    return true;
-                }
-            }
-
-            int lTop = listTop();
-            int lBottom = listBottom();
-            if (inspectingPlayerUuid == null && my >= lTop && my < lBottom) {
-                List<RegistryEntrySnapshot> shown = filteredEntries();
-                int cardX = panelX + SIDEBAR_W + 10;
-                int cardW = panelW - SIDEBAR_W - 26;
-                int delW = 18;
-                int delX = cardX + cardW - delW - 6;
-                int rotW = 68;
-                int rotH = 18;
-                int rotX = delX - rotW - 4;
-                int healW = 54;
-                int healX = rotX - healW - 4;
-                int lookW = 66;
-
-                for (int i = 0; i < shown.size(); i++) {
-                    int cy = lTop + i * ROW_STRIDE - (int) Math.round(listScroll);
-                    if (cy + CARD_H < lTop || cy > lBottom) continue;
-                    int rotY = cy + 5;
-                    if (my < rotY || my >= rotY + rotH) continue;
-
-                    RegistryEntrySnapshot item = shown.get(i);
-                    int leftOfHeal = item.anomaly ? healX : rotX;
-                    int lookX = leftOfHeal - lookW - 4;
-                    if (mx >= delX && mx < delX + delW) {
-                        if (!hasShiftDown()) {
-                            statusMessage = "Mantén Shift para habilitar el borrado de registros.";
-                            statusError = false;
-                            return true;
-                        }
-                        if (item.uuid.equals(armedDeleteUuid)) {
-                            armedDeleteUuid = null;
-                            statusMessage = "Eliminando registro y archivos…";
-                            statusError = false;
-                            ClientPlayNetworking.send(new StatsRegistryActionPayload("delete_entry", item.uuid, ""));
-                        } else {
-                            armedDeleteUuid = item.uuid;
-                            armedDeleteUntilMs = System.currentTimeMillis() + 5000L;
-                            String targetLabel = (item.name != null && !item.name.isEmpty()) ? item.name : item.uuid;
-                            statusMessage = "Confirma Shift + Clic en ! para borrar a " + targetLabel;
-                            statusError = true;
-                        }
-                        return true;
-                    }
-                    if (mx >= rotX && mx < rotX + rotW) {
-                        String nextType = switch (item.type) {
-                            case "UNKNOWN" -> "HUMAN";
-                            case "HUMAN" -> "BOT";
-                            default -> "UNKNOWN";
-                        };
-                        ClientPlayNetworking.send(new StatsRegistryActionPayload("set_type", item.uuid, nextType));
-                        return true;
-                    }
-                    if (item.anomaly && mx >= healX && mx < healX + healW) {
-                        statusMessage = "Subsanando " + item.uuid + "…";
-                        statusError = false;
-                        ClientPlayNetworking.send(new StatsRegistryActionPayload("heal_entry", item.uuid, ""));
-                        return true;
-                    }
-                    boolean showLookup = item.uuidVersion == 4 && (item.name == null || item.name.isEmpty());
-                    if (showLookup && mx >= lookX && mx < lookX + lookW) {
-                        statusMessage = "Consultando Mojang para " + item.uuid + "…";
-                        statusError = false;
-                        ClientPlayNetworking.send(new StatsRegistryActionPayload("lookup_name", item.uuid, ""));
-                        return true;
-                    }
-                }
-                for (int i = 0; i < shown.size(); i++) {
-                    int cy = lTop + i * ROW_STRIDE - (int) Math.round(listScroll);
-                    if (cy + CARD_H < lTop || cy > lBottom) continue;
-                    if (mx >= cardX && mx < cardX + cardW && my >= cy && my < cy + CARD_H) {
-                        openPlayerDetail(shown.get(i));
-                        return true;
-                    }
-                }
-            }
-            if (inspectingPlayerUuid != null && "STATS".equals(playerDetailSubtab)) {
-                int detailTopY = tabBarY() + TAB_BAR_H;
-                int contentX = panelX + SIDEBAR_W + 10;
-                int chipY = detailTopY + 68;
-                if (my >= chipY && my < chipY + 16) {
-                    int cx = contentX;
-                    for (String[] cat : PLAYER_STAT_CATEGORIES) {
-                        int cw = textRenderer.getWidth(cat[1]) + 10;
-                        if (mx >= cx && mx < cx + cw) {
-                            playerStatCategory = cat[0];
-                            playerDetailScroll = targetPlayerDetailScroll = 0;
-                            return true;
-                        }
-                        cx += cw + 4;
-                    }
-                }
-            }
-        }
-
-        if (activeTab == Tab.SCOREBOARDS && button == 0) {
-            int topY = tabBarY() + TAB_BAR_H;
-            int footerY = panelY + panelH - 36;
-            int sTop = topY + 28;
-            int sBottom = footerY - 60;
-
-            if (mx >= panelX + SIDEBAR_W - 8 && mx <= panelX + SIDEBAR_W && my >= sTop && my < sBottom) {
-                draggingSbSidebarScrollbar = true;
-                return true;
-            }
-
-            if (mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= sTop && my < sBottom) {
-                int delX = panelX + SIDEBAR_W - 22;
-                int editX = delX - 16;
-                List<ScoreboardObjectiveSnapshot> shownObjectives = filteredObjectives();
-                for (int i = 0; i < shownObjectives.size(); i++) {
-                    int ry = sTop + i * SB_SIDEBAR_ROW_H - (int) Math.round(sbSidebarScroll);
-                    if (ry + SB_SIDEBAR_ROW_H < sTop || ry > sBottom) continue;
-                    if (my >= ry && my < ry + SB_SIDEBAR_ROW_H - 2) {
-                        ScoreboardObjectiveSnapshot obj = shownObjectives.get(i);
-                        int delY = ry + 5;
-                        if (mx >= editX && mx < editX + 14 && my >= delY && my < delY + 14) {
-                            selectedObjectiveName = obj.name;
-                            openEditObjectiveForm(obj);
-                            return true;
-                        }
-                        if (mx >= delX && mx < delX + 14 && my >= delY && my < delY + 14) {
-                            if (!hasShiftDown()) {
-                                statusMessage = "Mantén Shift para habilitar el borrado de scoreboards.";
-                                statusError = false;
-                                return true;
-                            }
-                            if (obj.name.equals(armedObjectiveDelete)) {
-                                armedObjectiveDelete = null;
-                                if (sbPanelMode == SbPanelMode.EDIT && obj.name.equals(editingObjectiveName)) {
-                                    sbPanelMode = SbPanelMode.VIEW;
-                                    init();
-                                }
-                                statusMessage = "Eliminando scoreboard " + obj.name + "…";
-                                statusError = false;
-                                ClientPlayNetworking.send(new StatsRegistryActionPayload("delete_objective", "", obj.name));
-                            } else {
-                                armedObjectiveDelete = obj.name;
-                                armedObjectiveDeleteUntilMs = System.currentTimeMillis() + 5000L;
-                                statusMessage = "Confirma Shift + Clic en ! para borrar scoreboard '" + obj.name + "'";
-                                statusError = true;
-                            }
-                            return true;
-                        }
-                        selectedObjectiveName = obj.name;
-                        listScroll = targetListScroll = 0;
-                        if (sbPanelMode != SbPanelMode.VIEW) {
-                            sbPanelMode = SbPanelMode.VIEW;
-                            init();
-                        }
-                        requestSelectedObjectiveDetail();
-                        return true;
-                    }
-                }
-            }
-
-            if (sbPanelMode != SbPanelMode.VIEW) {
-                if (sbPanelMode == SbPanelMode.CREATE && handleCriterionSuggestionClick(mx, my)) {
-                    return true;
-                }
-                if (handleScoreboardFormClick(mx, my)) {
-                    return true;
-                }
-            } else {
-                ScoreboardObjectiveSnapshot selected = selectedObjectiveSnapshot();
-                int chipY = topY + 32;
-                if (my >= chipY && my < chipY + 16) {
-                    int chipX = panelX + SIDEBAR_W + 10;
-                    for (ScoreFilter sf : ScoreFilter.values()) {
-                        String chipLabel = sf.label + " (" + countScoreFilter(selected, sf) + ")";
-                        int cw = textRenderer.getWidth(chipLabel) + 12;
-                        if (mx >= chipX && mx < chipX + cw) {
-                            clearInlineScoreEdit();
-                            activeScoreFilter = sf;
-                            listScroll = targetListScroll = 0;
-                            return true;
-                        }
-                        chipX += cw + 4;
-                    }
-                }
-                int lTop = listTop();
-                int lBottom = listBottom();
-                if (selected != null && selected.name.equals(loadedObjectiveName)
-                    && my >= lTop && my < lBottom && mx >= panelX + SIDEBAR_W + 6 && mx < panelX + panelW - 14) {
-                    if (editingScoreOwner != null && inlineScoreField != null && inlineScoreField.isVisible()
-                        && mx >= inlineScoreField.getX() && mx < inlineScoreField.getX() + inlineScoreField.getWidth()
-                        && my >= inlineScoreField.getY() && my < inlineScoreField.getY() + inlineScoreField.getHeight()) {
-                        return super.mouseClicked(mx, my, button);
-                    }
-                    int cardX = panelX + SIDEBAR_W + 10;
-                    int cardW = panelW - SIDEBAR_W - 26;
-                    int delX = cardX + cardW - 22;
-                    List<ScoreboardEntrySnapshot> shown = filteredScoreEntries(selected);
-                    boolean showTotalRow = hasTotalRow(selected);
-                    for (int i = 0; i < shown.size(); i++) {
-                        int rowIdx = i + (showTotalRow ? 1 : 0);
-                        int cy = lTop + rowIdx * SB_ENTRY_STRIDE - (int) Math.round(listScroll);
-                        if (cy + SB_ENTRY_H < lTop || cy > lBottom) continue;
-                        if (my < cy || my >= cy + SB_ENTRY_H) continue;
-                        ScoreboardEntrySnapshot item = shown.get(i);
-                        int delY = cy + 5;
-                        if (mx >= delX && mx < delX + 16 && my >= delY && my < delY + 16) {
-                            clearInlineScoreEdit();
-                            if (item.owner.equals(armedDeleteScoreOwner) && System.currentTimeMillis() <= armedDeleteScoreUntilMs) {
-                                armedDeleteScoreOwner = null;
-                                DeleteScoreEntryRequest req = new DeleteScoreEntryRequest();
-                                req.objective = selected.name;
-                                req.owner = item.owner;
-                                statusMessage = "Eliminando registro de " + item.owner + "…";
-                                statusError = false;
-                                ClientPlayNetworking.send(new StatsRegistryActionPayload("delete_score_entry", "", GSON.toJson(req)));
-                            } else {
-                                armedDeleteScoreOwner = item.owner;
-                                armedDeleteScoreUntilMs = System.currentTimeMillis() + 5000L;
-                                statusMessage = "Clic de nuevo en x para confirmar borrar a " + item.owner;
-                                statusError = true;
-                            }
-                            return true;
-                        }
-                        int scoreRight = delX - 8;
-                        String scoreStr = String.format(Locale.US, "%,d", item.score);
-                        int scoreX = scoreRight - textRenderer.getWidth(scoreStr);
-                        if (mx >= scoreX - 6 && mx < scoreRight + 2 && my >= cy + 2 && my < cy + SB_ENTRY_H - 2) {
-                            armedDeleteScoreOwner = null;
-                            startInlineScoreEdit(item.owner, item.score);
-                            return true;
-                        }
-                        break;
-                    }
-                }
-                if (editingScoreOwner != null) {
-                    clearInlineScoreEdit();
-                }
-            }
-        }
-
-        if (activeTab == Tab.UNEXPECTED && button == 0) {
-            int lTop = listTop();
-            int lBottom = listBottom();
-            if (my >= lTop && my < lBottom) {
-                int cardX = panelX + 12;
-                int cardW = panelW - 28;
-                int delX = cardX + cardW - 20;
-                long nowMs = System.currentTimeMillis();
-                for (int i = 0; i < unexpectedFiles.size(); i++) {
-                    int cy = lTop + i * UNEXPECTED_ROW_H - (int) Math.round(listScroll);
-                    if (cy + UNEXPECTED_ROW_H < lTop || cy > lBottom) continue;
-                    String path = unexpectedFiles.get(i);
-                    UnexpectedFileSnapshot detail = unexpectedDetailsByPath.get(path);
-                    int delY = cy + 3;
-                    if (mx >= delX && mx < delX + 16 && my >= delY && my < delY + 16) {
-                        statusMessage = "Borrando " + path + "…";
-                        statusError = false;
-                        ClientPlayNetworking.send(new StatsRegistryActionPayload("delete_unexpected", "", path));
-                        return true;
-                    }
-                    int btnRight = cardX + cardW - 8;
-                    int btnY = cy + 19;
-                    int btnH = 14;
-                    if (detail != null && !detail.linkedUuid.isEmpty() && !detail.hasOfficialDat && detail.validNbt) {
-                        boolean armed = path.equals(armedPromotePath) && nowMs <= armedPromoteUntilMs;
-                        String promLabel = armed ? "\u00BFConfirmar?" : "Hacer oficial";
-                        int promW = textRenderer.getWidth(promLabel) + 10;
-                        int promX = btnRight - promW;
-                        if (mx >= promX && mx < promX + promW && my >= btnY && my < btnY + btnH) {
-                            if (armed) {
-                                armedPromotePath = null;
-                                statusMessage = "Convirtiendo en .dat oficial…";
-                                statusError = false;
-                                ClientPlayNetworking.send(new StatsRegistryActionPayload("promote_unexpected", "", path));
-                            } else {
-                                armedPromotePath = path;
-                                armedPromoteUntilMs = nowMs + 4000L;
-                                statusMessage = "Haz clic de nuevo en \u00BFConfirmar? para promover este archivo a .dat oficial.";
-                                statusError = false;
-                            }
-                            return true;
-                        }
-                        btnRight = promX - 4;
-                    }
-                    if (detail != null && detail.validNbt) {
-                        String invLabel = "Ver inv.";
-                        int invW = textRenderer.getWidth(invLabel) + 10;
-                        int invX = btnRight - invW;
-                        if (mx >= invX && mx < invX + invW && my >= btnY && my < btnY + btnH) {
-                            statusMessage = "Abriendo inventario de " + path + "…";
-                            statusError = false;
-                            ClientPlayNetworking.send(new StatsRegistryActionPayload("open_unexpected_inventory", "", path));
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-
-        if (button == 0 && mx >= panelX + panelW - 14 && mx <= panelX + panelW - 4 && my >= listTop() && my < listBottom()) {
-            draggingScrollbar = true;
-            if (activeTab == Tab.REGISTRY && inspectingPlayerUuid != null) {
-                int dTop = tabBarY() + TAB_BAR_H + ("STATS".equals(playerDetailSubtab) ? 90 : 50);
-                int dBottom = listBottom();
-                double frac = Math.max(0.0, Math.min(1.0, (my - dTop) / Math.max(1.0, dBottom - dTop)));
-                targetPlayerDetailScroll = playerDetailScroll = frac * maxPlayerDetailScrollPx();
-            }
-            return true;
-        }
-
-        return super.mouseClicked(mx, my, button);
-    }
-
-    private String formatUnexpectedMeta(UnexpectedFileSnapshot detail) {
-        if (detail == null) return "";
-        String date = detail.lastModifiedMs > 0L
-            ? UNEXPECTED_TIME_FMT.format(Instant.ofEpochMilli(detail.lastModifiedMs))
-            : "";
-        String size;
-        if (detail.sizeBytes < 0L) {
-            size = "carpeta";
-        } else if (detail.sizeBytes == 0L) {
-            size = "0 B (vac\u00edo)";
-        } else if (detail.sizeBytes < 1024L) {
-            size = detail.sizeBytes + " B";
-        } else {
-            size = String.format(Locale.ROOT, "%.1f KB", detail.sizeBytes / 1024.0);
-        }
-        boolean corruptDat = detail.sizeBytes > 0L && !detail.validNbt
-            && detail.path != null && detail.path.startsWith("playerdata/") && detail.path.endsWith(".dat");
-        if (corruptDat) {
-            size += " (NBT corrupto)";
-        }
-        return date.isEmpty() ? size : (date + " \u00B7 " + size);
-    }
-
-    private String buildUnexpectedCrossRef(UnexpectedFileSnapshot detail) {
-        if (detail == null || detail.linkedUuid == null || detail.linkedUuid.isEmpty()) {
-            return "Sin UUID reconocida";
-        }
-        String owner;
-        if (detail.linkedName != null && !detail.linkedName.isEmpty()) {
-            String role = "BOT".equals(detail.linkedType) ? "Bot" : ("HUMAN".equals(detail.linkedType) ? "Jugador" : "Registro");
-            owner = role + ": " + detail.linkedName;
-        } else {
-            owner = "UUID " + detail.linkedUuid.substring(0, 8) + " (no registrada)";
-        }
-        String datState;
-        if (detail.hasOfficialDat) {
-            datState = "\u2713 Tiene .dat";
-        } else if (detail.hasOfficialDatOld) {
-            datState = "\u26A0 Sin .dat (+ .dat_old)";
-        } else {
-            datState = "\u26A0 Sin .dat oficial";
-        }
-        String countStr = detail.sameUuidCount > 1 ? (" \u00B7 x" + detail.sameUuidCount + " temps") : "";
-        return owner + " \u00B7 " + datState + countStr;
-    }
 
     private void startInlineScoreEdit(String owner, int currentScore) {
         editingScoreOwner = owner;
@@ -3173,970 +2734,5 @@ public final class StatsScreen extends UiScreen {
         statusError = false;
         clearInlineScoreEdit();
         ClientPlayNetworking.send(new StatsRegistryActionPayload("set_score", "", GSON.toJson(req)));
-    }
-
-    @Override
-    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (editingScoreOwner != null && inlineScoreField != null && inlineScoreField.isFocused()) {
-            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
-                commitInlineScoreEdit();
-                return true;
-            }
-            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
-                clearInlineScoreEdit();
-                return true;
-            }
-        }
-        if (activeTab == Tab.LOOKUP && lookupQueryField != null && lookupQueryField.isFocused()) {
-            if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
-                triggerNameLookup();
-                return true;
-            }
-        }
-        return super.keyPressed(keyCode, scanCode, modifiers);
-    }
-
-    @Override
-    public boolean mouseReleased(double mx, double my, int button) {
-        draggingScrollbar = false;
-        draggingSbSidebarScrollbar = false;
-        draggingCriterionScrollbar = false;
-        return super.mouseReleased(mx, my, button);
-    }
-
-    private int maxActiveScrollPx() {
-        int lTop = listTop();
-        int lBottom = listBottom();
-        int viewH = Math.max(1, lBottom - lTop);
-        if (activeTab == Tab.GUIDE) {
-            int wrapW = Math.max(120, (panelW - 28) - 24);
-            return Math.max(0, measureGuideContentHeight(wrapW) - viewH);
-        }
-        if (activeTab == Tab.SCOREBOARDS) {
-            ScoreboardObjectiveSnapshot sel = selectedObjectiveSnapshot();
-            int count = filteredScoreEntries(sel).size() + (hasTotalRow(sel) ? 1 : 0);
-            return maxListScrollPx(count, SB_ENTRY_STRIDE);
-        }
-        int count = activeTab == Tab.REGISTRY ? filteredEntries().size() : unexpectedFiles.size();
-        int stride = activeTab == Tab.REGISTRY ? ROW_STRIDE : UNEXPECTED_ROW_H;
-        return maxListScrollPx(count, stride);
-    }
-
-    private static final String[][] PLAYER_STAT_CATEGORIES = {
-        {"custom", "General"},
-        {"mined", "Minados"},
-        {"used", "Usados"},
-        {"crafted", "Crafteados"},
-        {"broken", "Rotos"},
-        {"picked_up", "Recogidos"},
-        {"dropped", "Soltados"},
-        {"killed", "Mobs"},
-        {"killed_by", "Muertes"}
-    };
-
-    public void acceptPlayerDetail(String uuid, String json) {
-        if ("__name_lookup__".equals(uuid)) {
-            try {
-                NameLookupResult res = GSON.fromJson(json, NameLookupResult.class);
-                this.lookupQueryResult = res;
-                this.lookupQueryInFlight = false;
-                if (res != null) {
-                    syncLookupSideWithRegistry(res.online);
-                    syncLookupSideWithRegistry(res.offline);
-                }
-                if (activeTab == Tab.LOOKUP) {
-                    init();
-                }
-            } catch (Exception ignored) {
-                this.lookupQueryInFlight = false;
-            }
-            return;
-        }
-        if (uuid != null && uuid.startsWith("__migrate_check__:")) {
-            String targetUuid = uuid.substring("__migrate_check__:".length());
-            if (!targetUuid.equals(inspectingPlayerUuid)) return;
-            try {
-                MigrationCheckResult res = GSON.fromJson(json, MigrationCheckResult.class);
-                this.migrationCheck = res;
-                this.migrationChecking = false;
-                if (res != null && res.ok && res.source != null && res.target != null) {
-                    this.migrateDataChoice = res.source.hasData ? "KEEP_A" : "KEEP_B";
-                    this.migrateStatsChoice = (res.source.hasStats && res.target.hasStats)
-                        ? "MERGE"
-                        : (res.source.hasStats ? "KEEP_A" : "KEEP_B");
-                    this.migrateAdvChoice = (res.source.hasAdv && res.target.hasAdv)
-                        ? "MERGE"
-                        : (res.source.hasAdv ? "KEEP_A" : "KEEP_B");
-                }
-                init();
-            } catch (Exception ignored) {
-                this.migrationChecking = false;
-            }
-            return;
-        }
-        if (uuid == null || !uuid.equals(inspectingPlayerUuid)) {
-            return;
-        }
-        try {
-            PlayerDetailSnapshot snap = GSON.fromJson(json, PlayerDetailSnapshot.class);
-            inspectingPlayerDetail = snap;
-            inspectingInvStacks.clear();
-            inspectingEnderStacks.clear();
-            if (snap != null) {
-                if (snap.inventory != null) {
-                    for (ItemSlotSnapshot s : snap.inventory) {
-                        inspectingInvStacks.put(s.slot, buildClientStack(s));
-                    }
-                }
-                if (snap.enderChest != null) {
-                    for (ItemSlotSnapshot s : snap.enderChest) {
-                        inspectingEnderStacks.put(s.slot, buildClientStack(s));
-                    }
-                }
-            }
-            if (tpLastPosButton != null) {
-                tpLastPosButton.active = snap != null && snap.hasLastPos;
-            }
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void handleTpLastPosClick() {
-        if (inspectingPlayerUuid == null || inspectingPlayerDetail == null || !inspectingPlayerDetail.hasLastPos) {
-            return;
-        }
-        boolean inSurvival = client != null && client.player != null
-            && !client.player.isCreative() && !client.player.isSpectator();
-        if (inSurvival && System.currentTimeMillis() > armedTpLastPosUntilMs) {
-            armedTpLastPosUntilMs = System.currentTimeMillis() + 5000L;
-            statusMessage = "Estás en Survival: clic de nuevo en 'Confirmar TP' para teletransportarte.";
-            statusError = true;
-            init();
-            return;
-        }
-        armedTpLastPosUntilMs = 0L;
-        ClientPlayNetworking.send(new StatsRegistryActionPayload("tp_player_last_pos", inspectingPlayerUuid, ""));
-        close();
-    }
-
-    private static ItemStack buildClientStack(ItemSlotSnapshot s) {
-        if (s == null || s.itemId == null) return ItemStack.EMPTY;
-        Identifier id = Identifier.tryParse(s.itemId);
-        if (id == null || !Registries.ITEM.containsId(id)) return ItemStack.EMPTY;
-        Item item = Registries.ITEM.get(id);
-        ItemStack stack = new ItemStack(item, Math.max(1, s.count));
-        if (s.maxDamage > 0 && s.damage > 0) {
-            stack.setDamage(s.damage);
-        }
-        return stack;
-    }
-
-    private void openPlayerDetail(RegistryEntrySnapshot item) {
-        if (item == null || item.uuid == null) return;
-        inspectingPlayerUuid = item.uuid;
-        inspectingPlayerDetail = null;
-        armedTpLastPosUntilMs = 0L;
-        migrationCheck = null;
-        migrationChecking = false;
-        migrateTargetNameInput = item.name != null ? item.name : "";
-        inspectingInvStacks.clear();
-        inspectingEnderStacks.clear();
-        playerDetailSubtab = "STATS";
-        playerDetailScroll = targetPlayerDetailScroll = 0;
-        ClientPlayNetworking.send(new StatsRegistryActionPayload("request_player_detail", item.uuid, ""));
-        init();
-    }
-
-    private void closePlayerDetail() {
-        inspectingPlayerUuid = null;
-        inspectingPlayerDetail = null;
-        armedTpLastPosUntilMs = 0L;
-        tpLastPosButton = null;
-        migrationCheck = null;
-        migrationChecking = false;
-        migrateNameField = null;
-        migrateTargetNameInput = "";
-        inspectingInvStacks.clear();
-        inspectingEnderStacks.clear();
-        playerDetailScroll = targetPlayerDetailScroll = 0;
-        init();
-    }
-
-    private List<PlayerStatSnapshot> filteredPlayerStats() {
-        if (inspectingPlayerDetail == null || inspectingPlayerDetail.stats == null) {
-            return List.of();
-        }
-        String q = playerStatSearchField != null ? playerStatSearchField.getText().trim().toLowerCase(Locale.ROOT) : "";
-        List<PlayerStatSnapshot> out = new ArrayList<>();
-        for (PlayerStatSnapshot s : inspectingPlayerDetail.stats) {
-            if (!playerStatCategory.equals(s.category)) continue;
-            if (!q.isEmpty()) {
-                String label = resolveStatDisplayName(s.category, s.key).toLowerCase(Locale.ROOT);
-                if (!label.contains(q) && !s.key.toLowerCase(Locale.ROOT).contains(q)) {
-                    continue;
-                }
-            }
-            out.add(s);
-        }
-        return out;
-    }
-
-    private int maxPlayerDetailScrollPx() {
-        int topY = tabBarY() + TAB_BAR_H;
-        int lBottom = listBottom();
-        if ("STATS".equals(playerDetailSubtab)) {
-            int lTop = topY + 90;
-            int viewH = Math.max(1, lBottom - lTop);
-            int totalH = filteredPlayerStats().size() * 22;
-            return Math.max(0, totalH - viewH);
-        }
-        int lTop = topY + 52;
-        int viewH = Math.max(1, lBottom - lTop);
-        int contentH = 250;
-        return Math.max(0, contentH - viewH);
-    }
-
-    private void renderPlayerDetail(DrawContext c, int mx, int my, float delta) {
-        int topY = tabBarY() + TAB_BAR_H;
-        int contentX = panelX + SIDEBAR_W + 10;
-        int contentW = panelW - SIDEBAR_W - 22;
-        int lBottom = listBottom();
-
-        if (inspectingPlayerDetail == null) {
-            c.drawCenteredTextWithShadow(textRenderer, "Cargando datos de " + inspectingPlayerUuid + "…",
-                contentX + contentW / 2, topY + 120, Theme428.TEXT_SECONDARY);
-            return;
-        }
-
-        String title = (inspectingPlayerDetail.name != null && !inspectingPlayerDetail.name.isEmpty())
-            ? inspectingPlayerDetail.name
-            : inspectingPlayerDetail.uuid;
-        String headerInfo = title + "  \u00B7  " + inspectingPlayerDetail.type
-            + (inspectingPlayerDetail.online ? "  \u00B7  ONLINE" : "  \u00B7  OFFLINE");
-        int headerY = topY + ("STATS".equals(playerDetailSubtab) ? 52 : 32);
-        c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, headerInfo, contentW),
-            contentX, headerY, Theme428.TEXT_PRIMARY);
-
-        if ("STATS".equals(playerDetailSubtab)) {
-            int chipY = topY + 68;
-            int cx = contentX;
-            for (String[] cat : PLAYER_STAT_CATEGORIES) {
-                int cw = textRenderer.getWidth(cat[1]) + 10;
-                boolean sel = cat[0].equals(playerStatCategory);
-                boolean over = mx >= cx && mx < cx + cw && my >= chipY && my < chipY + 16;
-                Theme428.drawCard(c, cx, chipY, cw, 16,
-                    sel ? Theme428.CARD_SELECTED : (over ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG),
-                    sel ? Theme428.ACCENT_GOLD : Theme428.BORDER_SUBTLE);
-                c.drawText(textRenderer, cat[1], cx + 5, chipY + 4, sel ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
-                cx += cw + 4;
-            }
-
-            int lTop = topY + 90;
-            int viewH = Math.max(1, lBottom - lTop);
-            List<PlayerStatSnapshot> shown = filteredPlayerStats();
-            int maxL = Math.max(0, shown.size() * 22 - viewH);
-            targetPlayerDetailScroll = Math.max(0, Math.min(targetPlayerDetailScroll, maxL));
-            playerDetailScroll += (targetPlayerDetailScroll - playerDetailScroll) * Math.min(1.0, delta * 0.45 + 0.25);
-            playerDetailScroll = Math.max(0, Math.min(playerDetailScroll, maxL));
-
-            if (shown.isEmpty()) {
-                c.drawCenteredTextWithShadow(textRenderer,
-                    inspectingPlayerDetail.hasStats ? "Sin registros en esta categoría." : "Sin archivo stats/*.json.",
-                    contentX + contentW / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
-                return;
-            }
-
-            c.enableScissor(panelX + SIDEBAR_W + 2, lTop, panelX + panelW - 8, lBottom);
-            for (int i = 0; i < shown.size(); i++) {
-                int ry = lTop + i * 22 - (int) Math.round(playerDetailScroll);
-                if (ry + 20 < lTop || ry > lBottom) continue;
-                PlayerStatSnapshot st = shown.get(i);
-                Theme428.drawCard(c, contentX, ry, contentW - 6, 20,
-                    (i % 2 == 0) ? Theme428.CARD_BG : Theme428.CARD_ALT_BG,
-                    Theme428.BORDER_SUBTLE);
-                String valStr = formatStatValue(st.category, st.key, st.value);
-                int vw = textRenderer.getWidth(valStr);
-                int vx = contentX + contentW - 14 - vw;
-                c.drawTextWithShadow(textRenderer, valStr, vx, ry + 6, Theme428.ACCENT_GOLD);
-
-                ItemStack icon = resolveStatIconStack(st.category, st.key);
-                int labelX = contentX + 8;
-                if (!icon.isEmpty()) {
-                    c.drawItem(icon, contentX + 5, ry + 2);
-                    labelX = contentX + 26;
-                }
-                String label = resolveStatDisplayName(st.category, st.key);
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, label, Math.max(40, vx - labelX - 8)),
-                    labelX, ry + 6, Theme428.TEXT_PRIMARY, false);
-            }
-            c.disableScissor();
-            if (maxL > 0) {
-                Theme428.drawScrollbar(c, panelX + panelW - 9, lTop, lBottom,
-                    shown.size() * 22, viewH, playerDetailScroll, false);
-            }
-        } else if ("MIGRATE".equals(playerDetailSubtab)) {
-            renderMigrateSubtab(c, contentX, topY + 76, contentW, lBottom);
-        } else {
-            renderPlayerDetailInventory(c, mx, my, delta, contentX, topY + 50, contentW, lBottom);
-        }
-    }
-
-    private void initMigrateSubtabWidgets(int contentX, int contentW, int contentTop) {
-        int rowY = contentTop + 48;
-        int premW = 92;
-        int noPremW = 104;
-        int checkW = 80;
-        addDrawableChild(
-            "PREMIUM".equals(migrateMode)
-                ? UiButton.primary(contentX, rowY, premW, 18, "Premium (v4)", b -> {})
-                : UiButton.secondary(contentX, rowY, premW, 18, "Premium (v4)", b -> {
-                    migrateMode = "PREMIUM";
-                    migrationCheck = null;
-                    init();
-                })
-        );
-        addDrawableChild(
-            "NON_PREMIUM".equals(migrateMode)
-                ? UiButton.primary(contentX + premW + 4, rowY, noPremW, 18, "No Premium (v3)", b -> {})
-                : UiButton.secondary(contentX + premW + 4, rowY, noPremW, 18, "No Premium (v3)", b -> {
-                    migrateMode = "NON_PREMIUM";
-                    migrationCheck = null;
-                    init();
-                })
-        );
-        int fieldX = contentX + premW + noPremW + 10;
-        int fieldW = Math.max(80, contentW - (premW + noPremW + 10 + checkW + 6));
-        migrateNameField = new UiTextField(textRenderer, fieldX, rowY, fieldW, 18, "Nombre destino…");
-        migrateNameField.setMaxLength(16);
-        migrateNameField.setText(migrateTargetNameInput);
-        migrateNameField.setChangedListener(s -> migrateTargetNameInput = s);
-        addDrawableChild(migrateNameField);
-
-        UiButton checkBtn = UiButton.primary(contentX + contentW - checkW, rowY, checkW, 18,
-            migrationChecking ? "…" : "Comprobar", b -> triggerMigrationCheck());
-        checkBtn.active = !migrationChecking;
-        addDrawableChild(checkBtn);
-
-        if (migrationCheck == null || !migrationCheck.ok || migrationCheck.source == null || migrationCheck.target == null) {
-            return;
-        }
-        AccountSideSnapshot src = migrationCheck.source;
-        AccountSideSnapshot dst = migrationCheck.target;
-        if (!migrationCheck.hasCollision) {
-            int execY = contentTop + 178;
-            addDrawableChild(UiButton.primary(contentX, execY, 150, 20, "Ejecutar migración", b -> executeMigration()));
-            return;
-        }
-
-        int optStartY = contentTop + 188;
-        int optX = contentX + 128;
-
-        // 1. Playerdata (data)
-        UiButton dataA = "KEEP_A".equals(migrateDataChoice)
-            ? UiButton.primary(optX, optStartY, 92, 16, "Conservar A", b -> {})
-            : UiButton.secondary(optX, optStartY, 92, 16, "Conservar A", b -> { migrateDataChoice = "KEEP_A"; init(); });
-        dataA.active = src.hasData;
-        addDrawableChild(dataA);
-
-        UiButton dataB = "KEEP_B".equals(migrateDataChoice)
-            ? UiButton.primary(optX + 96, optStartY, 92, 16, "Conservar B", b -> {})
-            : UiButton.secondary(optX + 96, optStartY, 92, 16, "Conservar B", b -> { migrateDataChoice = "KEEP_B"; init(); });
-        dataB.active = dst.hasData;
-        addDrawableChild(dataB);
-
-        // 2. Stats (stats)
-        int statsY = optStartY + 22;
-        UiButton statsM = "MERGE".equals(migrateStatsChoice)
-            ? UiButton.primary(optX, statsY, 96, 16, "Fusionar (A+B)", b -> {})
-            : UiButton.secondary(optX, statsY, 96, 16, "Fusionar (A+B)", b -> { migrateStatsChoice = "MERGE"; init(); });
-        statsM.active = src.hasStats && dst.hasStats;
-        addDrawableChild(statsM);
-
-        UiButton statsA = "KEEP_A".equals(migrateStatsChoice)
-            ? UiButton.primary(optX + 100, statsY, 92, 16, "Conservar A", b -> {})
-            : UiButton.secondary(optX + 100, statsY, 92, 16, "Conservar A", b -> { migrateStatsChoice = "KEEP_A"; init(); });
-        statsA.active = src.hasStats;
-        addDrawableChild(statsA);
-
-        UiButton statsB = "KEEP_B".equals(migrateStatsChoice)
-            ? UiButton.primary(optX + 196, statsY, 92, 16, "Conservar B", b -> {})
-            : UiButton.secondary(optX + 196, statsY, 92, 16, "Conservar B", b -> { migrateStatsChoice = "KEEP_B"; init(); });
-        statsB.active = dst.hasStats;
-        addDrawableChild(statsB);
-
-        // 3. Advancements (adv)
-        int advY = optStartY + 44;
-        UiButton advM = "MERGE".equals(migrateAdvChoice)
-            ? UiButton.primary(optX, advY, 96, 16, "Fusionar (A+B)", b -> {})
-            : UiButton.secondary(optX, advY, 96, 16, "Fusionar (A+B)", b -> { migrateAdvChoice = "MERGE"; init(); });
-        advM.active = src.hasAdv && dst.hasAdv;
-        addDrawableChild(advM);
-
-        UiButton advA = "KEEP_A".equals(migrateAdvChoice)
-            ? UiButton.primary(optX + 100, advY, 92, 16, "Conservar A", b -> {})
-            : UiButton.secondary(optX + 100, advY, 92, 16, "Conservar A", b -> { migrateAdvChoice = "KEEP_A"; init(); });
-        advA.active = src.hasAdv;
-        addDrawableChild(advA);
-
-        UiButton advB = "KEEP_B".equals(migrateAdvChoice)
-            ? UiButton.primary(optX + 196, advY, 92, 16, "Conservar B", b -> {})
-            : UiButton.secondary(optX + 196, advY, 92, 16, "Conservar B", b -> { migrateAdvChoice = "KEEP_B"; init(); });
-        advB.active = dst.hasAdv;
-        addDrawableChild(advB);
-
-        int execY = advY + 26;
-        addDrawableChild(UiButton.primary(contentX, execY, 150, 20, "Ejecutar migración", b -> executeMigration()));
-    }
-
-    private void triggerMigrationCheck() {
-        if (inspectingPlayerUuid == null || migrationChecking) return;
-        String name = migrateNameField != null ? migrateNameField.getText().trim() : migrateTargetNameInput.trim();
-        if (name.isEmpty()) {
-            statusMessage = "Escribe el nombre destino antes de comprobar.";
-            statusError = true;
-            return;
-        }
-        migrationChecking = true;
-        migrationCheck = null;
-        com.google.gson.JsonObject req = new com.google.gson.JsonObject();
-        req.addProperty("mode", migrateMode);
-        req.addProperty("targetName", name);
-        ClientPlayNetworking.send(new StatsRegistryActionPayload("check_migration", inspectingPlayerUuid, GSON.toJson(req)));
-        init();
-    }
-
-    private void executeMigration() {
-        if (inspectingPlayerUuid == null || migrationCheck == null || !migrationCheck.ok || migrationCheck.target == null) return;
-        com.google.gson.JsonObject req = new com.google.gson.JsonObject();
-        req.addProperty("mode", migrationCheck.mode);
-        req.addProperty("targetName", migrationCheck.targetName);
-        req.addProperty("targetUuid", migrationCheck.target.uuid);
-        req.addProperty("dataChoice", migrateDataChoice);
-        req.addProperty("statsChoice", migrateStatsChoice);
-        req.addProperty("advChoice", migrateAdvChoice);
-        ClientPlayNetworking.send(new StatsRegistryActionPayload("execute_migration", inspectingPlayerUuid, GSON.toJson(req)));
-        closePlayerDetail();
-    }
-
-    private void renderMigrateSubtab(DrawContext c, int contentX, int y, int contentW, int lBottom) {
-        if (migrationChecking) {
-            c.drawTextWithShadow(textRenderer, "Comprobando cuenta destino y archivos en disco…",
-                contentX, y + 8, Theme428.TEXT_SECONDARY);
-            return;
-        }
-        if (migrationCheck == null) {
-            c.drawText(textRenderer, "Elige Premium (v4) o No Premium (v3), escribe el nombre destino y pulsa Comprobar.",
-                contentX, y + 8, Theme428.TEXT_SECONDARY, false);
-            return;
-        }
-        if (!migrationCheck.ok) {
-            Theme428.drawCard(c, contentX, y, contentW, 34, 0xFF28181A, 0xFFD96B6B);
-            c.drawTextWithShadow(textRenderer, "No se puede migrar:", contentX + 10, y + 6, 0xFFF29A9A);
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, migrationCheck.error, contentW - 20),
-                contentX + 10, y + 19, Theme428.TEXT_PRIMARY, false);
-            return;
-        }
-
-        int cardGap = 8;
-        int cardW = (contentW - cardGap) / 2;
-        int cardH = 72;
-        drawMigrateSideCard(c, contentX, y, cardW, cardH, "A \u00B7 Origen", migrationCheck.source);
-        drawMigrateSideCard(c, contentX + cardW + cardGap, y, cardW, cardH, "B \u00B7 Destino", migrationCheck.target);
-
-        int infoY = y + cardH + 8;
-        if (!migrationCheck.hasCollision) {
-            c.drawTextWithShadow(textRenderer, "Sin colisiones en B. Se moverán todos los archivos existentes de A hacia B.",
-                contentX, infoY, 0xFF8BE0B2);
-            return;
-        }
-
-        c.drawTextWithShadow(textRenderer, "Colisión detectada en B. Elige qué conservar o fusionar en cada campo:",
-            contentX, infoY, 0xFFE59B53);
-        int optStartY = infoY + 18;
-        c.drawText(textRenderer, "Playerdata (data):", contentX, optStartY + 4, Theme428.TEXT_PRIMARY, false);
-        c.drawText(textRenderer, "Estadísticas (stats):", contentX, optStartY + 26, Theme428.TEXT_PRIMARY, false);
-        c.drawText(textRenderer, "Logros (adv):", contentX, optStartY + 48, Theme428.TEXT_PRIMARY, false);
-
-        AccountSideSnapshot src = migrationCheck.source;
-        AccountSideSnapshot dst = migrationCheck.target;
-        if (src != null && dst != null && (src.invSlots + src.enderSlots) > 0 && (dst.invSlots + dst.enderSlots) > 0) {
-            c.drawText(textRenderer, "Tip: ambos tienen ítems; si quieres rescatar de los dos, usa antes 'Abrir editor inv.'",
-                contentX + 160, optStartY + 76, 0xFFE5C46B, false);
-        }
-    }
-
-    private void drawLookupSideCard(DrawContext c, int x, int y, int w, int h, String heading, NameLookupSide side, boolean offlineCaseNote) {
-        boolean found = side != null && side.found && side.account != null;
-        boolean inRegistry = found && side.inRegistry;
-        int bg = inRegistry ? 0xFF16241C : Theme428.CARD_BG;
-        int border = inRegistry ? 0xFF43A06A : (found ? Theme428.BORDER_SUBTLE : 0xFF5A2A2A);
-        Theme428.drawCard(c, x, y, w, h, bg, border);
-
-        c.drawTextWithShadow(textRenderer, heading, x + 10, y + 8, Theme428.TEXT_PRIMARY);
-        if (side == null) {
-            return;
-        }
-        if (!found) {
-            String err = side.error != null && !side.error.isBlank() ? side.error : "Sin resultados.";
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, err, w - 20), x + 10, y + 26, 0xFFF29A9A, false);
-            return;
-        }
-
-        AccountSideSnapshot acc = side.account;
-        String statusText = inRegistry ? "ENCONTRADO EN EL REGISTRO" : "No existe en el registro";
-        int statusCol = inRegistry ? 0xFF8BE0B2 : Theme428.TEXT_MUTED;
-        c.drawTextWithShadow(textRenderer, statusText, x + 10, y + 22, statusCol);
-
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "UUID: " + acc.uuid, w - 20),
-            x + 10, y + 36, Theme428.TEXT_SECONDARY, false);
-
-        String targetAssign = (side.canonicalName != null && !side.canonicalName.isBlank())
-            ? side.canonicalName
-            : (lookupQueryResult != null ? lookupQueryResult.queryName : "");
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Nick: " + targetAssign, w - 20),
-            x + 10, y + 48, Theme428.TEXT_PRIMARY, false);
-
-        if (inRegistry) {
-            RegistryEntrySnapshot reg = entriesByUuid.get(acc.uuid);
-            String currentName = (reg != null && reg.name != null && !reg.name.isBlank()) ? reg.name : "(sin nick)";
-            String typeTxt = reg != null && reg.type != null ? reg.type : acc.type;
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, "Actual: " + currentName + "  [" + typeTxt + "]", w - 20),
-                x + 10, y + 60, Theme428.ACCENT_GOLD, false);
-
-            int bx = x + 10;
-            int by = y + 74;
-            bx += drawPresenceBadge(c, bx, by, "data", acc.hasData) + 4;
-            bx += drawPresenceBadge(c, bx, by, "stats", acc.hasStats) + 4;
-            drawPresenceBadge(c, bx, by, "adv", acc.hasAdv);
-
-            String extra = "Inv: " + acc.invSlots + "  ·  Ender: " + acc.enderSlots + (acc.online ? "  ·  ONLINE" : "");
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, extra, w - 20),
-                x + 10, y + 92, acc.online ? 0xFF8BE0B2 : Theme428.TEXT_MUTED, false);
-        } else {
-            String note = offlineCaseNote
-                ? "Calculada con OfflinePlayer:<nick> (sensible a mayúsculas)."
-                : "La cuenta existe en Mojang, pero no tiene entrada en el registro.";
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, note, w - 20),
-                x + 10, y + 64, Theme428.TEXT_MUTED, false);
-        }
-    }
-
-    private void initLookupTabWidgets(int contentTop) {
-        int areaX = panelX + 12;
-        int areaW = panelW - 24;
-        int btnW = 98;
-        int fieldW = Math.max(140, areaW - btnW - 8);
-        lookupQueryField = new UiTextField(textRenderer, areaX, contentTop + 8, fieldW, 20, "Escribe un nick (1-16 caracteres)…");
-        lookupQueryField.setMaxLength(16);
-        lookupQueryField.setText(lookupQueryInput);
-        lookupQueryField.setChangedListener(s -> lookupQueryInput = s);
-        addDrawableChild(lookupQueryField);
-
-        UiButton searchBtn = UiButton.primary(areaX + areaW - btnW, contentTop + 8, btnW, 20,
-            lookupQueryInFlight ? "…" : "Consultar", b -> triggerNameLookup());
-        searchBtn.active = !lookupQueryInFlight;
-        addDrawableChild(searchBtn);
-
-        if (lookupQueryInFlight || lookupQueryResult == null) {
-            return;
-        }
-
-        int cardGap = 10;
-        int cardW = (areaW - cardGap) / 2;
-        int cardY = contentTop + 42;
-        int cardH = 148;
-
-        addLookupSideButtons(areaX, cardY, cardW, cardH, lookupQueryResult.online);
-        addLookupSideButtons(areaX + cardW + cardGap, cardY, cardW, cardH, lookupQueryResult.offline);
-    }
-
-    private void addLookupSideButtons(int cardX, int cardY, int cardW, int cardH, NameLookupSide side) {
-        if (side == null || !side.found || side.account == null || !side.inRegistry) {
-            return;
-        }
-        String uuid = side.account.uuid;
-        RegistryEntrySnapshot entry = entriesByUuid.get(uuid);
-        String assignName = (side.canonicalName != null && !side.canonicalName.isBlank())
-            ? side.canonicalName
-            : (lookupQueryResult != null ? lookupQueryResult.queryName : "");
-        boolean alreadySameName = entry != null && assignName.equals(entry.name);
-
-        int btnY = cardY + cardH - 28;
-        int gap = 4;
-        int btnW = Math.max(52, (cardW - 20 - gap * 2) / 3);
-
-        UiButton assignBtn = UiButton.primary(cardX + 10, btnY, btnW, 18,
-            alreadySameName ? "Asignado" : "Asignar", b -> {
-                if (assignName.isBlank()) return;
-                statusMessage = "Asignando nombre '" + assignName + "'…";
-                statusError = false;
-                ClientPlayNetworking.send(new StatsRegistryActionPayload("assign_entry_name", uuid, assignName));
-            });
-        assignBtn.active = !alreadySameName && !assignName.isBlank();
-        addDrawableChild(assignBtn);
-
-        boolean armed = uuid.equals(armedLookupDeleteUuid);
-        UiButton deleteBtn = UiButton.danger(cardX + 10 + btnW + gap, btnY, btnW, 18,
-            armed ? "¿Borrar?" : "Borrar", b -> {
-                if (side.account.online) return;
-                if (!uuid.equals(armedLookupDeleteUuid)) {
-                    armedLookupDeleteUuid = uuid;
-                    armedLookupDeleteUntilMs = System.currentTimeMillis() + 4000L;
-                    init();
-                    return;
-                }
-                armedLookupDeleteUuid = null;
-                statusMessage = "Borrando entrada " + uuid + "…";
-                statusError = false;
-                ClientPlayNetworking.send(new StatsRegistryActionPayload("delete_entry", uuid, ""));
-            });
-        deleteBtn.active = !side.account.online;
-        addDrawableChild(deleteBtn);
-
-        UiButton detailBtn = UiButton.secondary(cardX + 10 + (btnW + gap) * 2, btnY, btnW, 18,
-            "Detalle", b -> {
-                if (entry == null) return;
-                activeTab = Tab.REGISTRY;
-                openPlayerDetail(entry);
-            });
-        detailBtn.active = entry != null;
-        addDrawableChild(detailBtn);
-    }
-
-    private void triggerNameLookup() {
-        if (lookupQueryInFlight) return;
-        String name = lookupQueryField != null ? lookupQueryField.getText().trim() : lookupQueryInput.trim();
-        if (name.isEmpty() || name.length() > 16) {
-            statusMessage = "Ingresa un nombre válido (1-16 caracteres).";
-            statusError = true;
-            return;
-        }
-        lookupQueryInput = name;
-        lookupQueryInFlight = true;
-        armedLookupDeleteUuid = null;
-        statusMessage = "Consultando UUID Online y Offline para '" + name + "'…";
-        statusError = false;
-        ClientPlayNetworking.send(new StatsRegistryActionPayload("lookup_name_uuids", "", name));
-        init();
-    }
-
-    private void syncLookupSideWithRegistry(NameLookupSide side) {
-        if (side == null || side.account == null || side.account.uuid == null) return;
-        side.inRegistry = entriesByUuid.containsKey(side.account.uuid);
-    }
-
-    private void renderLookupTab(DrawContext c, int mx, int my) {
-        int areaX = panelX + 12;
-        int areaW = panelW - 24;
-        int contentTop = tabBarY() + TAB_BAR_H;
-        int cardY = contentTop + 42;
-
-        if (lookupQueryInFlight) {
-            c.drawTextWithShadow(textRenderer, "Consultando Mojang (v4) y calculando Offline (v3)…",
-                areaX, cardY + 6, Theme428.TEXT_SECONDARY);
-            return;
-        }
-        if (lookupQueryResult == null) {
-            c.drawText(textRenderer, "Escribe un nick y pulsa Consultar para comprobar si su UUID Online (v4) u Offline (v3) está en el registro.",
-                areaX, cardY + 6, Theme428.TEXT_SECONDARY, false);
-            c.drawText(textRenderer, "Nota: Offline (v3) distingue mayúsculas y minúsculas (OfflinePlayer:<nick>).",
-                areaX, cardY + 20, Theme428.TEXT_MUTED, false);
-            return;
-        }
-
-        int cardGap = 10;
-        int cardW = (areaW - cardGap) / 2;
-        int cardH = 148;
-        drawLookupSideCard(c, areaX, cardY, cardW, cardH, "Online \u00B7 Mojang (v4)", lookupQueryResult.online, false);
-        drawLookupSideCard(c, areaX + cardW + cardGap, cardY, cardW, cardH, "Offline \u00B7 No Premium (v3)", lookupQueryResult.offline, true);
-    }
-
-    private void drawMigrateSideCard(DrawContext c, int x, int y, int w, int h, String heading, AccountSideSnapshot side) {
-        if (side == null) return;
-        Theme428.drawCard(c, x, y, w, h, Theme428.CARD_BG, Theme428.BORDER_SUBTLE);
-        String ver = side.uuidVersion == 4 ? "v4" : (side.uuidVersion == 3 ? "v3" : "v?");
-        String title = heading + " · " + (side.name != null && !side.name.isEmpty() ? side.name : "(sin nick)") + " [" + ver + "]";
-        c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, title, w - 16),
-            x + 8, y + 6, Theme428.TEXT_PRIMARY);
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, side.uuid, w - 16),
-            x + 8, y + 18, Theme428.TEXT_MUTED, false);
-
-        int bx = x + 8;
-        int by = y + 31;
-        bx += drawPresenceBadge(c, bx, by, "data", side.hasData) + 4;
-        bx += drawPresenceBadge(c, bx, by, "stats", side.hasStats) + 4;
-        drawPresenceBadge(c, bx, by, "adv", side.hasAdv);
-
-        String statsLine = String.format(Locale.US, "Inv:%d Ender:%d · Min:%d · Adv:%d",
-            side.invSlots, side.enderSlots, side.mined, side.advDoneCount);
-        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, statsLine, w - 16),
-            x + 8, y + 52, Theme428.TEXT_SECONDARY, false);
-    }
-
-    private int drawPresenceBadge(DrawContext c, int x, int y, String label, boolean present) {
-        String txt = label + (present ? ": Sí" : ": No");
-        int bg = present ? 0xFF1A2A22 : 0xFF1E1E24;
-        int fg = present ? 0xFF8BE0B2 : Theme428.TEXT_MUTED;
-        Theme428.drawBadge(c, textRenderer, x, y, txt, bg, fg);
-        return textRenderer.getWidth(txt) + 10;
-    }
-
-    private void renderPlayerDetailInventory(
-        DrawContext c, int mx, int my, float delta, int contentX, int lTop, int contentW, int lBottom
-    ) {
-        if (!inspectingPlayerDetail.hasPlayerdata) {
-            c.drawCenteredTextWithShadow(textRenderer, "Sin archivo playerdata (.dat).",
-                contentX + contentW / 2, lTop + 80, Theme428.TEXT_SECONDARY);
-            return;
-        }
-        int viewH = Math.max(1, lBottom - lTop);
-        int maxL = maxPlayerDetailScrollPx();
-        targetPlayerDetailScroll = Math.max(0, Math.min(targetPlayerDetailScroll, maxL));
-        playerDetailScroll += (targetPlayerDetailScroll - playerDetailScroll) * Math.min(1.0, delta * 0.45 + 0.25);
-        playerDetailScroll = Math.max(0, Math.min(playerDetailScroll, maxL));
-
-        ItemSlotSnapshot hoveredSnap = null;
-        int baseY = lTop - (int) Math.round(playerDetailScroll);
-        c.enableScissor(panelX + SIDEBAR_W + 2, lTop, panelX + panelW - 8, lBottom);
-
-        // Armor + Offhand row
-        c.drawText(textRenderer, "Equipo (Casco · Pechera · Pantalón · Botas · Offhand)", contentX, baseY + 2, Theme428.TEXT_SECONDARY, false);
-        int[] eqSlots = {39, 38, 37, 36, 40};
-        for (int i = 0; i < eqSlots.length; i++) {
-            int sx = contentX + i * 20;
-            int sy = baseY + 13;
-            ItemSlotSnapshot found = drawSlotBox(c, sx, sy, eqSlots[i], inspectingInvStacks, inspectingPlayerDetail.inventory, mx, my, lTop, lBottom);
-            if (found != null) hoveredSnap = found;
-        }
-
-        // Main inventory (9x3) + Hotbar (9x1)
-        int invY = baseY + 38;
-        c.drawText(textRenderer, "Inventario", contentX, invY, Theme428.TEXT_SECONDARY, false);
-        for (int row = 0; row < 3; row++) {
-            for (int col = 0; col < 9; col++) {
-                int slot = 9 + row * 9 + col;
-                ItemSlotSnapshot found = drawSlotBox(c, contentX + col * 20, invY + 11 + row * 20, slot,
-                    inspectingInvStacks, inspectingPlayerDetail.inventory, mx, my, lTop, lBottom);
-                if (found != null) hoveredSnap = found;
-            }
-        }
-        for (int col = 0; col < 9; col++) {
-            ItemSlotSnapshot found = drawSlotBox(c, contentX + col * 20, invY + 75, col,
-                inspectingInvStacks, inspectingPlayerDetail.inventory, mx, my, lTop, lBottom);
-            if (found != null) hoveredSnap = found;
-        }
-
-        // Ender Chest (9x3) - to the right if wide enough, else below
-        int enderX = (contentW >= 380) ? (contentX + 196) : contentX;
-        int enderY = (contentW >= 380) ? invY : (invY + 102);
-        c.drawText(textRenderer, "Ender Chest", enderX, enderY, Theme428.TEXT_SECONDARY, false);
-        for (int row = 0; row < 3; row++) {
-            for (int col = 0; col < 9; col++) {
-                int slot = row * 9 + col;
-                ItemSlotSnapshot found = drawSlotBox(c, enderX + col * 20, enderY + 11 + row * 20, slot,
-                    inspectingEnderStacks, inspectingPlayerDetail.enderChest, mx, my, lTop, lBottom);
-                if (found != null) hoveredSnap = found;
-            }
-        }
-
-        c.disableScissor();
-        if (hoveredSnap != null && hoveredSnap.tooltip != null && !hoveredSnap.tooltip.isEmpty()) {
-            List<Text> tipLines = new ArrayList<>(hoveredSnap.tooltip.size());
-            for (String line : hoveredSnap.tooltip) {
-                tipLines.add(Text.literal(line));
-            }
-            c.drawTooltip(textRenderer, tipLines, mx, my);
-        }
-    }
-
-    private ItemSlotSnapshot drawSlotBox(
-        DrawContext c, int sx, int sy, int slot,
-        Map<Integer, ItemStack> stacks, List<ItemSlotSnapshot> snapshots,
-        int mx, int my, int lTop, int lBottom
-    ) {
-        Theme428.drawCard(c, sx, sy, 18, 18, 0xFF121218, 0xFF2D2D38);
-        ItemStack stack = stacks.getOrDefault(slot, ItemStack.EMPTY);
-        if (!stack.isEmpty()) {
-            c.drawItem(stack, sx + 1, sy + 1);
-            c.drawStackOverlay(textRenderer, stack, sx + 1, sy + 1);
-            if (mx >= sx && mx < sx + 18 && my >= sy && my < sy + 18 && my >= lTop && my < lBottom) {
-                if (snapshots != null) {
-                    for (ItemSlotSnapshot snap : snapshots) {
-                        if (snap.slot == slot) return snap;
-                    }
-                }
-            }
-        }
-        return null;
-    }
-
-    private static ItemStack resolveStatIconStack(String category, String rawKey) {
-        Identifier id = Identifier.tryParse(rawKey);
-        if (id == null) return ItemStack.EMPTY;
-        if ("mined".equals(category) && Registries.BLOCK.containsId(id)) {
-            Item asItem = Registries.BLOCK.get(id).asItem();
-            return asItem != Items.AIR ? new ItemStack(asItem) : ItemStack.EMPTY;
-        }
-        if (("used".equals(category) || "crafted".equals(category) || "broken".equals(category)
-            || "picked_up".equals(category) || "dropped".equals(category)) && Registries.ITEM.containsId(id)) {
-            Item item = Registries.ITEM.get(id);
-            return item != Items.AIR ? new ItemStack(item) : ItemStack.EMPTY;
-        }
-        if (("killed".equals(category) || "killed_by".equals(category)) && Registries.ENTITY_TYPE.containsId(id)) {
-            EntityType<?> et = Registries.ENTITY_TYPE.get(id);
-            SpawnEggItem egg = SpawnEggItem.forEntity(et);
-            if (egg != null) return new ItemStack(egg);
-            if (et == EntityType.PLAYER) return new ItemStack(Items.PLAYER_HEAD);
-            if (et == EntityType.ENDER_DRAGON) return new ItemStack(Items.DRAGON_HEAD);
-            if (et == EntityType.WITHER) return new ItemStack(Items.WITHER_SKELETON_SKULL);
-            return new ItemStack(Items.IRON_SWORD);
-        }
-        return ItemStack.EMPTY;
-    }
-
-    private static String resolveStatDisplayName(String category, String rawKey) {
-        Identifier id = Identifier.tryParse(rawKey);
-        if (id != null) {
-            if ("mined".equals(category) && Registries.BLOCK.containsId(id)) {
-                return Registries.BLOCK.get(id).getName().getString();
-            }
-            if (("used".equals(category) || "crafted".equals(category) || "broken".equals(category)
-                || "picked_up".equals(category) || "dropped".equals(category)) && Registries.ITEM.containsId(id)) {
-                return Registries.ITEM.get(id).getName().getString();
-            }
-            if (("killed".equals(category) || "killed_by".equals(category)) && Registries.ENTITY_TYPE.containsId(id)) {
-                return Registries.ENTITY_TYPE.get(id).getName().getString();
-            }
-            if ("custom".equals(category)) {
-                String transKey = "stat." + id.getNamespace() + "." + id.getPath();
-                String translated = Text.translatable(transKey).getString();
-                if (!translated.equals(transKey)) {
-                    return translated;
-                }
-            }
-        }
-        return rawKey != null ? rawKey : "";
-    }
-
-    private static String formatStatValue(String category, String rawKey, int value) {
-        if ("custom".equals(category) && rawKey != null) {
-            String path = rawKey.contains(":") ? rawKey.substring(rawKey.indexOf(':') + 1) : rawKey;
-            if ("play_time".equals(path) || "total_world_time".equals(path) || "time_since_death".equals(path)
-                || "time_since_rest".equals(path) || "sneak_time".equals(path)) {
-                long secs = Math.max(0L, value) / 20L;
-                if (secs < 60L) return secs + "s";
-                long mins = secs / 60L;
-                if (mins < 60L) return mins + "m " + (secs % 60L) + "s";
-                long hours = mins / 60L;
-                if (hours < 24L) return hours + "h " + (mins % 60L) + "m";
-                long days = hours / 24L;
-                return days + "d " + (hours % 24L) + "h";
-            }
-            if (path.endsWith("_one_cm")) {
-                double meters = value / 100.0;
-                if (meters >= 1000.0) {
-                    return String.format(Locale.US, "%.2f km", meters / 1000.0);
-                }
-                if (meters >= 1.0) {
-                    return String.format(Locale.US, "%.1f m", meters);
-                }
-                return value + " cm";
-            }
-            if (path.startsWith("damage_")) {
-                return String.format(Locale.US, "%.1f \u2764", value / 20.0);
-            }
-        }
-        return String.format(Locale.US, "%,d", value);
-    }
-
-    @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        if (draggingCriterionScrollbar && sbCriterionField != null) {
-            List<String> suggestions = criterionSuggestions();
-            int visible = Math.min(8, suggestions.size());
-            int maxScroll = Math.max(0, suggestions.size() - visible);
-            int y = sbCriterionField.boxY() + 19;
-            int h = visible * 14 + 2;
-            double frac = Math.max(0.0, Math.min(1.0, (my - (y + 2)) / Math.max(1.0, h - 4)));
-            criterionSugScroll = (int) Math.round(frac * maxScroll);
-            return true;
-        }
-        if (draggingSbSidebarScrollbar) {
-            int sTop = tabBarY() + TAB_BAR_H + 28;
-            int sBottom = panelY + panelH - 36 - 60;
-            int maxSb = Math.max(0, filteredObjectives().size() * SB_SIDEBAR_ROW_H - (sBottom - sTop));
-            double frac = Math.max(0.0, Math.min(1.0, (my - sTop) / Math.max(1.0, sBottom - sTop)));
-            targetSbSidebarScroll = sbSidebarScroll = frac * maxSb;
-            return true;
-        }
-        if (draggingScrollbar) {
-            if (activeTab == Tab.REGISTRY && inspectingPlayerUuid != null) {
-                int lTop = tabBarY() + TAB_BAR_H + ("STATS".equals(playerDetailSubtab) ? 90 : 50);
-                int lBottom = listBottom();
-                int maxL = maxPlayerDetailScrollPx();
-                double frac = Math.max(0.0, Math.min(1.0, (my - lTop) / Math.max(1.0, lBottom - lTop)));
-                targetPlayerDetailScroll = playerDetailScroll = frac * maxL;
-                return true;
-            }
-            int lTop = listTop();
-            int lBottom = listBottom();
-            int maxL = maxActiveScrollPx();
-            double frac = Math.max(0.0, Math.min(1.0, (my - lTop) / Math.max(1.0, lBottom - lTop)));
-            targetListScroll = listScroll = frac * maxL;
-            return true;
-        }
-        return super.mouseDragged(mx, my, button, dx, dy);
-    }
-
-    @Override
-    public boolean mouseScrolled(double mx, double my, double hAmt, double vAmt) {
-        if (activeTab == Tab.SCOREBOARDS && sbPanelMode != SbPanelMode.VIEW
-            && sbCriterionField != null && sbCriterionField.isFocused()) {
-            List<String> suggestions = criterionSuggestions();
-            if (!suggestions.isEmpty()) {
-                int visible = Math.min(8, suggestions.size());
-                int x = sbCriterionField.boxX();
-                int y = sbCriterionField.boxY() + 19;
-                int w = sbCriterionField.getWidth() + 12;
-                int h = visible * 14 + 2;
-                if (mx >= x && mx < x + w && my >= y && my < y + h) {
-                    int maxScroll = Math.max(0, suggestions.size() - visible);
-                    criterionSugScroll = Math.max(0, Math.min(maxScroll, criterionSugScroll - (int) Math.signum(vAmt) * 2));
-                    return true;
-                }
-            }
-        }
-        if (activeTab == Tab.SCOREBOARDS && mx >= panelX + 4 && mx < panelX + SIDEBAR_W) {
-            int sTop = tabBarY() + TAB_BAR_H + 28;
-            int sBottom = panelY + panelH - 36 - 60;
-            if (my >= sTop && my < sBottom) {
-                int maxSb = Math.max(0, filteredObjectives().size() * SB_SIDEBAR_ROW_H - (sBottom - sTop));
-                targetSbSidebarScroll = Math.max(0, Math.min(maxSb, targetSbSidebarScroll - vAmt * 22.0));
-                return true;
-            }
-        }
-        if (activeTab == Tab.REGISTRY && inspectingPlayerUuid != null) {
-            int lTop = tabBarY() + TAB_BAR_H + ("STATS".equals(playerDetailSubtab) ? 90 : 50);
-            int lBottom = listBottom();
-            if (my >= lTop && my < lBottom && mx >= panelX + SIDEBAR_W) {
-                int maxDetail = maxPlayerDetailScrollPx();
-                targetPlayerDetailScroll = Math.max(0.0, Math.min(maxDetail, targetPlayerDetailScroll - vAmt * 24.0));
-                return true;
-            }
-        }
-        if (my >= listTop() && my < listBottom()) {
-            int maxL = maxActiveScrollPx();
-            targetListScroll = Math.max(0.0, Math.min(maxL, targetListScroll - vAmt * 26.0));
-            return true;
-        }
-        return super.mouseScrolled(mx, my, hAmt, vAmt);
-    }
-
-    @Override
-    public void removed() {
-        if (client != null && client.getNetworkHandler() != null) {
-            ClientPlayNetworking.send(new StatsRegistryActionPayload("close_screen", "", ""));
-        }
-        super.removed();
     }
 }

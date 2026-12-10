@@ -17,6 +17,15 @@ public abstract class UiScreen extends Screen {
         super(title);
     }
 
+    /** Tamaño de todas las ventanas del menú 428, para que no cambie al ir de una a otra. */
+    protected static final int PANEL_W = 780;
+    protected static final int PANEL_H = 470;
+
+    /** Panel estándar: 780×470 como mucho, y si la ventana es pequeña, el 88 % del ancho y el 85 % del alto. */
+    protected void computeStandardPanel() {
+        computePanel(Math.min(PANEL_W, (int) (width * 0.88)), Math.min(PANEL_H, (int) (height * 0.85)));
+    }
+
     protected void computePanel(int preferredW, int preferredH) {
         panelW = Math.min(Math.max(420, preferredW), Math.max(320, width - 28));
         panelH = Math.min(Math.max(280, preferredH), Math.max(220, height - 28));

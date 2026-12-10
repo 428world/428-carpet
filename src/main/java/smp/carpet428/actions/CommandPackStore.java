@@ -45,7 +45,14 @@ public final class CommandPackStore {
     public static boolean replace(String json) {
         try {
             List<CommandPack> decoded = GSON.fromJson(json, TYPE);
-            packs = normalize(decoded, false);
+            List<CommandPack> next = normalize(decoded, false);
+            // La última ejecución la decide el servidor, nunca el cliente.
+            for (CommandPack pack : next) {
+                CommandPack old = get(pack.id);
+                pack.lastRun = old != null ? old.lastRun : 0;
+                pack.lastBy = old != null && old.lastBy != null ? old.lastBy : "";
+            }
+            packs = next;
             save();
             return true;
         } catch (Exception exception) { return false; }
@@ -54,6 +61,12 @@ public final class CommandPackStore {
     public static CommandPack get(String packId) {
         for (CommandPack pack : packs) if (pack.id.equals(packId)) return pack;
         return null;
+    }
+    /** Anota la última ejecución de un paquete y la guarda. */
+    public static void markRun(CommandPack pack, String by) {
+        pack.lastRun = System.currentTimeMillis();
+        pack.lastBy = by == null ? "" : by;
+        save();
     }
     public static CommandPack getByExactName(String name) {
         String key = name == null ? "" : name.strip().toLowerCase(Locale.ROOT);
@@ -67,6 +80,7 @@ public final class CommandPackStore {
         for (CommandPack pack : input) {
             if (pack == null) throw new IllegalArgumentException("Invalid pack");
             if (pack.commands == null) pack.commands = new ArrayList<>();
+            if (pack.lastBy == null) pack.lastBy = "";
             // Migration from the short-lived package > action > step format.
             if (pack.commands.isEmpty() && pack.actions != null) for (CommandAction legacy : pack.actions)
                 if (legacy != null && legacy.steps != null) pack.commands.addAll(legacy.steps);

@@ -17,6 +17,9 @@ public final class MaterialsHudOverlay {
 	private static final Gson GSON = new Gson();
 	private static final List<MaterialEntry> claimedEntries = new ArrayList<>();
 	private static String currentPlayer;
+	private static String lastJson;
+	/** Proyectos que el jugador ha quitado del HUD (se guarda en hud.json). */
+	private static final java.util.Set<String> hiddenProjects = new java.util.HashSet<>();
 
 	public static boolean hudEnabled = true;
 	public static HudPos hudPosition = HudPos.NE;
@@ -49,13 +52,16 @@ public final class MaterialsHudOverlay {
 
 	public static void update(String player, String json) {
 		currentPlayer = player;
+		lastJson = json;
 		claimedEntries.clear();
 		MaterialList[] lists = GSON.fromJson(json, MaterialList[].class);
 		if (lists == null) return;
-		for (MaterialList list : lists)
+		for (MaterialList list : lists) {
+			if (hiddenProjects.contains(list.name)) continue;
 			for (MaterialEntry entry : list.entries)
 				if (player.equals(entry.claimedBy) && entry.missing() > 0)
 					claimedEntries.add(entry);
+		}
 		claimedEntries.sort((a, b) -> Integer.compare(b.total, a.total));
 	}
 
@@ -65,6 +71,27 @@ public final class MaterialsHudOverlay {
 		int n = 0;
 		for (MaterialEntry e : claimedEntries) n += e.missing();
 		return n;
+	}
+
+	public static boolean showsProject(String name) { return !hiddenProjects.contains(name); }
+
+	public static void toggleProject(String name) {
+		if (!hiddenProjects.remove(name)) hiddenProjects.add(name);
+		save();
+		if (currentPlayer != null && lastJson != null) update(currentPlayer, lastJson);
+	}
+
+	public static String positionLabel() {
+		return switch (hudPosition) {
+			case NW -> "Arriba izq.";
+			case N -> "Arriba";
+			case NE -> "Arriba dcha.";
+			case E -> "Derecha";
+			case SE -> "Abajo dcha.";
+			case S -> "Abajo";
+			case SW -> "Abajo izq.";
+			case W -> "Izquierda";
+		};
 	}
 
 	public static void toggle() { hudEnabled = !hudEnabled; save(); }
@@ -81,6 +108,8 @@ public final class MaterialsHudOverlay {
 					if (j.has("position")) hudPosition = HudPos.valueOf(j.get("position").getAsString());
 					if (j.has("todoCollapsed")) todoCollapsed = j.get("todoCollapsed").getAsBoolean();
 					if (j.has("todoPinned")) todoPinned = j.get("todoPinned").getAsBoolean();
+					hiddenProjects.clear();
+					if (j.has("hiddenProjects")) for (var e : j.getAsJsonArray("hiddenProjects")) hiddenProjects.add(e.getAsString());
 				}
 			}
 		} catch (Exception ignored) { }
@@ -94,6 +123,9 @@ public final class MaterialsHudOverlay {
 			j.addProperty("position", hudPosition.name());
 			j.addProperty("todoCollapsed", todoCollapsed);
 			j.addProperty("todoPinned", todoPinned);
+			com.google.gson.JsonArray hidden = new com.google.gson.JsonArray();
+			for (String n : hiddenProjects) hidden.add(n);
+			j.add("hiddenProjects", hidden);
 			Files.writeString(CFG, GSON.toJson(j));
 		} catch (Exception ignored) { }
 	}

@@ -35,7 +35,9 @@ public final class ScreenOpenNetworking {
                 case "exploration" -> { if (Carpet428Settings.explorationManager) ExplorationMapNetworking.open(player); }
                 case "actions" -> { if (Carpet428Settings.commandActions) CommandPacksNetworking.sendSnapshot(player, true); }
                 case "rules" -> { if (player.hasPermissionLevel(2)) CarpetRulesNetworking.sendSnapshot(player, true); }
-                case "stats" -> { if (Carpet428Settings.commandStats && player.hasPermissionLevel(2)) StatsNetworking.sendSnapshot(player, true); }
+                case "stats", "registry" -> { if (Carpet428Settings.commandStats && player.hasPermissionLevel(2)) StatsNetworking.sendSnapshot(player, true); }
+                // Inventarios solo necesita la lista del Registro (bots y offline): sin abrir pantalla ni suscribirse.
+                case "inventories" -> { if (Carpet428Settings.commandStats && player.hasPermissionLevel(2)) StatsNetworking.sendSnapshot(player, false); }
             }
         }));
         ServerPlayNetworking.registerGlobalReceiver(MotdTasksSavePayload.ID, (payload, context) -> context.server().execute(() -> {
@@ -105,6 +107,8 @@ public final class ScreenOpenNetworking {
                 info.y = (int) Math.floor(wp.y);
                 info.z = (int) Math.floor(wp.z);
                 info.createdBy = wp.createdBy;
+                info.color = wp.color != null ? wp.color : "";
+                info.icon = wp.icon != null ? wp.icon : "";
                 wps.add(info);
             }
             state.waypointList = wps;
@@ -157,5 +161,7 @@ public final class ScreenOpenNetworking {
         public int y;
         public int z;
         public String createdBy = "";
+        public String color = "";
+        public String icon = "";
     }
 }

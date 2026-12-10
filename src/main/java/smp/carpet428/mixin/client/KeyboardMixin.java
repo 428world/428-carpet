@@ -37,6 +37,15 @@ public abstract class KeyboardMixin {
         ci.cancel();
     }
 
+    /** Con el dock abierto, 1-9 y 0 abren el apartado con ese número en vez de cambiar de slot. */
+    @Inject(method = "onKey", at = @At("HEAD"), cancellable = true)
+    private void carpet428$dockHotkeys(long window, int key, int scancode, int action, int modifiers, CallbackInfo ci) {
+        if (key < GLFW.GLFW_KEY_0 || key > GLFW.GLFW_KEY_9 || action == GLFW.GLFW_RELEASE) return;
+        if (window != this.client.getWindow().getHandle() || this.client.currentScreen != null || !DockOverlay428.isVisible()) return;
+        if (action == GLFW.GLFW_PRESS) DockOverlay428.handleHotkey(this.client, key - GLFW.GLFW_KEY_0);
+        ci.cancel();
+    }
+
     /**
      * Si se abrió una pantalla desde el dock con Tab aún pulsado, ese Tab no llega a la pantalla
      * (si no, la autorrepetición va saltando entre botones). Vuelve a contar al soltarlo y pulsarlo otra vez.

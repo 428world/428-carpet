@@ -264,19 +264,15 @@ public final class StatsNetworking {
             ServerPlayNetworking.send(player, new ScoreboardDetailPayload(objectiveName, "[]"));
             return;
         }
-        Map<String, EnumSet<EntryType>> typesByName = new HashMap<>();
-        for (Entry entry : PlayerRegistryStore.getEntriesSnapshot().values()) {
-            if (entry.name != null && !entry.name.isBlank()) {
-                typesByName.computeIfAbsent(entry.name.toLowerCase(Locale.ROOT), k -> EnumSet.noneOf(EntryType.class))
-                    .add(entry.type != null ? entry.type : EntryType.UNKNOWN);
-            }
-        }
+        Map<String, EnumSet<EntryType>> typesByName = typesByName();
+        Map<String, String> uuids = uuidsByName(server);
         List<ScoreboardEntrySnapshot> entries = new ArrayList<>();
         for (ScoreboardEntry entry : sb.getScoreboardEntries(target)) {
             ScoreboardEntrySnapshot eSnap = new ScoreboardEntrySnapshot();
             eSnap.owner = entry.owner();
             eSnap.score = entry.value();
             eSnap.badge = resolveOwnerBadge(typesByName, entry.owner());
+            eSnap.uuid = entry.owner() != null ? uuids.getOrDefault(entry.owner().toLowerCase(Locale.ROOT), "") : "";
             entries.add(eSnap);
         }
         entries.sort(Comparator.comparingInt((ScoreboardEntrySnapshot e) -> e.score).reversed()
@@ -340,6 +336,8 @@ public final class StatsNetworking {
                     false);
             }
             case "select_objective" -> sendObjectiveDetail(player, server, payload.value());
+            case "list_score_players" -> sendScorePlayers(player, server);
+            case "select_score_player" -> sendPlayerScores(player, server, payload.value());
             case "delete_objective" -> {
                 String objName = payload.value();
                 Scoreboard sb = server.getScoreboard();
@@ -1320,6 +1318,122 @@ public final class StatsNetworking {
         public String owner = "";
         public int score;
         public String badge = "UNKNOWN";
+        /** UUID del jugador si se conoce (para la cara); vacío si no. */
+        public String uuid = "";
+        /** Solo en la vista por jugador: puesto, total de entradas y valor máximo del objetivo. */
+        public int rank;
+        public int of;
+        public int max;
+    }
+
+    /** Prefijos de ScoreboardDetailPayload para la vista por jugador de Stats. */
+    public static final String PLAYERS_KEY = "\u0001players";
+    public static final String PLAYER_KEY_PREFIX = "\u0001player:";
+    private static final java.util.regex.Pattern PLAYER_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9_]{1,16}");
+
+    private static Map<String, String> uuidsByName(MinecraftServer server) {
+        Map<String, String> out = new HashMap<>();
+        for (Entry entry : PlayerRegistryStore.getEntriesSnapshot().values()) {
+            if (entry.name == null || entry.name.isBlank() || entry.uuid == null) continue;
+            String key = entry.name.toLowerCase(Locale.ROOT);
+            if (!out.containsKey(key) || entry.type == EntryType.HUMAN) out.put(key, entry.uuid);
+        }
+        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+            out.put(p.getGameProfile().getName().toLowerCase(Locale.ROOT), p.getUuidAsString());
+        }
+        return out;
+    }
+
+    private static Map<String, EnumSet<EntryType>> typesByName() {
+        Map<String, EnumSet<EntryType>> typesByName = new HashMap<>();
+        for (Entry entry : PlayerRegistryStore.getEntriesSnapshot().values()) {
+            if (entry.name != null && !entry.name.isBlank()) {
+                typesByName.computeIfAbsent(entry.name.toLowerCase(Locale.ROOT), k -> EnumSet.noneOf(EntryType.class))
+                    .add(entry.type != null ? entry.type : EntryType.UNKNOWN);
+            }
+        }
+        return typesByName;
+    }
+
+    /** Todos los jugadores con alguna puntuación; score = en cuántos objetivos aparecen. */
+    private static void sendScorePlayers(ServerPlayerEntity player, MinecraftServer server) {
+        if (!Carpet428Settings.commandStats || !player.hasPermissionLevel(2)) return;
+        Scoreboard sb = server.getScoreboard();
+        Map<String, EnumSet<EntryType>> types = typesByName();
+        Map<String, String> uuids = uuidsByName(server);
+        Map<String, ScoreboardEntrySnapshot> byName = new HashMap<>();
+        for (ScoreboardObjective obj : sb.getObjectives()) {
+            for (ScoreboardEntry e : sb.getScoreboardEntries(obj)) {
+                String owner = e.owner();
+                if (owner == null || !PLAYER_NAME.matcher(owner).matches()) continue;
+                ScoreboardEntrySnapshot snap = byName.computeIfAbsent(owner.toLowerCase(Locale.ROOT), k -> {
+                    ScoreboardEntrySnapshot n = new ScoreboardEntrySnapshot();
+                    n.owner = owner;
+                    n.badge = resolveOwnerBadge(types, owner);
+                    n.uuid = uuids.getOrDefault(k, "");
+                    return n;
+                });
+                snap.score++;
+            }
+        }
+        // También quien tenga stats en el registro aunque no salga en ningún objetivo.
+        for (Entry entry : PlayerRegistryStore.getEntriesSnapshot().values()) {
+            if (entry.name == null || !PLAYER_NAME.matcher(entry.name).matches()) continue;
+            if (entry.files == null || !entry.files.stats) continue;
+            byName.computeIfAbsent(entry.name.toLowerCase(Locale.ROOT), k -> {
+                ScoreboardEntrySnapshot n = new ScoreboardEntrySnapshot();
+                n.owner = entry.name;
+                n.badge = resolveOwnerBadge(types, entry.name);
+                n.uuid = uuids.getOrDefault(k, entry.uuid);
+                return n;
+            });
+        }
+        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+            String pname = p.getGameProfile().getName();
+            byName.computeIfAbsent(pname.toLowerCase(Locale.ROOT), k -> {
+                ScoreboardEntrySnapshot n = new ScoreboardEntrySnapshot();
+                n.owner = pname;
+                n.badge = resolveOwnerBadge(types, pname);
+                n.uuid = p.getUuidAsString();
+                return n;
+            });
+        }
+        List<ScoreboardEntrySnapshot> out = new ArrayList<>(byName.values());
+        out.sort(Comparator.comparing((ScoreboardEntrySnapshot e) -> e.owner, String.CASE_INSENSITIVE_ORDER));
+        ServerPlayNetworking.send(player, new ScoreboardDetailPayload(PLAYERS_KEY, GSON.toJson(out)));
+    }
+
+    /** Puntuaciones de un jugador en cada objetivo, con su puesto. owner = nombre del objetivo. */
+    private static void sendPlayerScores(ServerPlayerEntity player, MinecraftServer server, String name) {
+        if (!Carpet428Settings.commandStats || !player.hasPermissionLevel(2) || name == null || name.isBlank()) return;
+        Scoreboard sb = server.getScoreboard();
+        List<ScoreboardEntrySnapshot> out = new ArrayList<>();
+        for (ScoreboardObjective obj : sb.getObjectives()) {
+            Integer mine = null;
+            List<Integer> values = new ArrayList<>();
+            for (ScoreboardEntry e : sb.getScoreboardEntries(obj)) {
+                if (e.owner() != null && e.owner().startsWith("#")) continue;
+                values.add(e.value());
+                if (mine == null && name.equalsIgnoreCase(e.owner())) mine = e.value();
+            }
+            if (mine == null) continue;
+            ScoreboardEntrySnapshot snap = new ScoreboardEntrySnapshot();
+            snap.owner = obj.getName();
+            snap.score = mine;
+            snap.of = values.size();
+            int better = 0;
+            int max = Integer.MIN_VALUE;
+            for (int v : values) {
+                if (v > mine) better++;
+                max = Math.max(max, v);
+            }
+            snap.rank = better + 1;
+            snap.max = max;
+            out.add(snap);
+        }
+        out.sort(Comparator.comparingInt((ScoreboardEntrySnapshot e) -> e.rank)
+            .thenComparing(e -> e.owner, String.CASE_INSENSITIVE_ORDER));
+        ServerPlayNetworking.send(player, new ScoreboardDetailPayload(PLAYER_KEY_PREFIX + name, GSON.toJson(out)));
     }
 
     private static void populateEntrySummary(MinecraftServer server, Entry entry, RegistryEntrySnapshot item) {

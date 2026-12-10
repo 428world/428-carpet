@@ -13,4 +13,7 @@ public final class CommandPack {
     public List<CommandStep> commands = new ArrayList<>();
     /** Kept only to import catalogs written by the first development build. */
     public List<CommandAction> actions = new ArrayList<>();
+    /** Última ejecución (epoch ms, 0 = nunca) y quién la lanzó. Solo los escribe el servidor. */
+    public long lastRun;
+    public String lastBy = "";
 }

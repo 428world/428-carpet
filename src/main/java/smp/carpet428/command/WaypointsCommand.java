@@ -10,6 +10,8 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.command.CommandSource;
 import net.minecraft.command.argument.BlockPosArgumentType;
+import net.minecraft.command.argument.IdentifierArgumentType;
+import net.minecraft.registry.Registries;
 import net.minecraft.network.packet.s2c.play.PositionFlag;
 import net.minecraft.registry.RegistryKey;
 import net.minecraft.registry.RegistryKeys;
@@ -48,8 +50,26 @@ public final class WaypointsCommand {
                 .then(argument("nombre", StringArgumentType.word())
                     .suggests(WaypointsCommand::suggestNames)
                     .executes(WaypointsCommand::del)))
+            .then(literal("rename")
+                .then(argument("nombre", StringArgumentType.word())
+                    .suggests(WaypointsCommand::suggestNames)
+                    .then(argument("nuevo", StringArgumentType.word())
+                        .executes(WaypointsCommand::rename))))
+            .then(literal("color")
+                .then(argument("nombre", StringArgumentType.word())
+                    .suggests(WaypointsCommand::suggestNames)
+                    .then(argument("color", StringArgumentType.word())
+                        .suggests((ctx, b) -> CommandSource.suggestMatching(WaypointStore.COLORS, b))
+                        .executes(WaypointsCommand::color))))
+            .then(literal("icon")
+                .then(argument("nombre", StringArgumentType.word())
+                    .suggests(WaypointsCommand::suggestNames)
+                    .then(argument("bloque", IdentifierArgumentType.identifier())
+                        .suggests((ctx, b) -> CommandSource.suggestIdentifiers(
+                            Registries.ITEM.getIds().stream(), b))
+                        .executes(WaypointsCommand::icon))))
             .then(literal("tp")
-                .requires(source -> source.getPlayer() == null || source.getPlayer().isCreative())
+                .requires(source -> source.getPlayer() == null || source.getPlayer().isCreative() || source.getPlayer().isSpectator())
                 .then(argument("nombre", StringArgumentType.word())
                     .suggests(WaypointsCommand::suggestNames)
                     .executes(WaypointsCommand::tp))));
@@ -116,7 +136,10 @@ public final class WaypointsCommand {
             wp.pitch = player.getPitch();
         }
         wp.createdBy = player.getName().getString();
-        boolean existed = WaypointStore.get(name) != null;
+        Waypoint previous = WaypointStore.get(name);
+        boolean existed = previous != null;
+        if (previous != null && previous.color != null) wp.color = previous.color;
+        if (previous != null && previous.icon != null) wp.icon = previous.icon;
         WaypointStore.put(wp);
 
         String coords = String.format("%d, %d, %d", Math.round(wp.x), Math.round(wp.y), Math.round(wp.z));
@@ -134,13 +157,80 @@ public final class WaypointsCommand {
         return 1;
     }
 
+    private static int rename(CommandContext<ServerCommandSource> ctx) {
+        String name = StringArgumentType.getString(ctx, "nombre");
+        String next = StringArgumentType.getString(ctx, "nuevo");
+        Waypoint wp = WaypointStore.get(name);
+        if (wp == null) {
+            error(ctx, "No existe el waypoint: " + name);
+            return 0;
+        }
+        if (!WaypointStore.isValidName(next)) {
+            error(ctx, "Nombre inválido: usa solo letras, números, '-' o '_' (máx 32 caracteres).");
+            return 0;
+        }
+        Waypoint clash = WaypointStore.get(next);
+        if (clash != null && clash != wp) {
+            error(ctx, "Ya existe un waypoint llamado " + next + ".");
+            return 0;
+        }
+        String old = wp.name;
+        WaypointStore.remove(old);
+        wp.name = next;
+        WaypointStore.put(wp);
+        feedback(ctx, "Waypoint renombrado: §e" + old + " §7→ §b" + next, Formatting.GRAY);
+        return 1;
+    }
+
+    private static int color(CommandContext<ServerCommandSource> ctx) {
+        String name = StringArgumentType.getString(ctx, "nombre");
+        String color = StringArgumentType.getString(ctx, "color").toLowerCase(java.util.Locale.ROOT);
+        Waypoint wp = WaypointStore.get(name);
+        if (wp == null) {
+            error(ctx, "No existe el waypoint: " + name);
+            return 0;
+        }
+        if (!WaypointStore.COLORS.contains(color)) {
+            error(ctx, "Color desconocido. Usa: " + String.join(", ", WaypointStore.COLORS) + ".");
+            return 0;
+        }
+        wp.color = color;
+        WaypointStore.put(wp);
+        feedback(ctx, "Color de §b" + wp.name + " §7→ " + color, Formatting.GRAY);
+        return 1;
+    }
+
+    private static int icon(CommandContext<ServerCommandSource> ctx) {
+        String name = StringArgumentType.getString(ctx, "nombre");
+        Identifier id = IdentifierArgumentType.getIdentifier(ctx, "bloque");
+        Waypoint wp = WaypointStore.get(name);
+        if (wp == null) {
+            error(ctx, "No existe el waypoint: " + name);
+            return 0;
+        }
+        if (id.equals(Identifier.ofVanilla("air"))) {
+            wp.icon = "";
+            WaypointStore.put(wp);
+            feedback(ctx, "Icono de §b" + wp.name + " §7quitado", Formatting.GRAY);
+            return 1;
+        }
+        if (!Registries.ITEM.containsId(id)) {
+            error(ctx, "No existe ese bloque u objeto: " + id);
+            return 0;
+        }
+        wp.icon = id.toString();
+        WaypointStore.put(wp);
+        feedback(ctx, "Icono de §b" + wp.name + " §7→ " + id, Formatting.GRAY);
+        return 1;
+    }
+
     private static int tp(CommandContext<ServerCommandSource> ctx) {
         if (!(ctx.getSource().getEntity() instanceof ServerPlayerEntity player)) {
             error(ctx, "Este comando solo pueden usarlo jugadores.");
             return 0;
         }
-        if (!player.isCreative()) {
-            error(ctx, "Solo puedes teletransportarte a waypoints en modo creativo.");
+        if (!player.isCreative() && !player.isSpectator()) {
+            error(ctx, "Solo puedes teletransportarte a waypoints en creativo o espectador.");
             return 0;
         }
         String name = StringArgumentType.getString(ctx, "nombre");

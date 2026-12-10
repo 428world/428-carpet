@@ -89,6 +89,7 @@ public class Carpet428 implements ModInitializer {
 		ScreenOpenNetworking.registerPayloads();
 		CarpetRulesNetworking.registerPayloads();
 		StatsNetworking.registerPayloads();
+		smp.carpet428.network.FinderNetworking.registerPayloads();
 		ProtocolHandshake.registerPayloads();
 		CarpetServer.manageExtension(new Carpet428Extension());
 		ServerLifecycleEvents.SERVER_STARTING.register(server -> {
@@ -120,6 +121,7 @@ public class Carpet428 implements ModInitializer {
 			FakePlayerReloadManager.onServerStopping(server);
 			SyncmaticaCompat.onServerStopping();
 			MaterialsStore.onServerStopping();
+			smp.carpet428.perimeters.PerimeterStore.save();
 			ProtocolHandshake.onServerStopping();
 		});
 		ServerTickEvents.END_SERVER_TICK.register(PlayerExplorationGuard::tick);
