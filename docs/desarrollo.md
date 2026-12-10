@@ -94,12 +94,12 @@ Si algún día se mantienen más de 3 versiones a la vez, valorar **Stonecutter*
 
 | Dato | Dónde | Ejemplo |
 | --- | --- | --- |
-| Versión del mod | `mod_version` en `gradle.properties` | `0.1.0-alpha` |
+| Versión del mod | `mod_version` en `gradle.properties` | `1.0.0` |
 | Versión de Minecraft | `minecraft_version` en `gradle.properties` | `26.3` |
 | Etiqueta de la release | Tag de Git en el commit publicado | `v0.2.0+1.21.6` |
 
 - La versión del mod sigue `MAYOR.MENOR.PARCHE`. Cuando dos ramas llevan las mismas funciones, comparten el número del mod y solo cambia lo que va tras el `+`: `v0.2.0+1.21.6` y `v0.2.0+26.3`.
-- `build.gradle` añade la versión de Minecraft a la del mod, como hace fabric-api: el jar sale como `carpet428-0.1.0-alpha+26.3.jar` y Modrinth muestra `0.1.0-alpha+26.3`. En `gradle.properties` solo se cambia `mod_version`.
+- `build.gradle` añade la versión de Minecraft a la del mod, como hace fabric-api: el jar sale como `carpet428-1.0.0+26.3.jar` y Modrinth muestra `1.0.0+26.3`. En `gradle.properties` solo se cambia `mod_version`.
 - En Modrinth es un solo proyecto con un archivo por cada versión de juego.
 
 ### Sacar una release
@@ -107,8 +107,8 @@ Si algún día se mantienen más de 3 versiones a la vez, valorar **Stonecutter*
 1. Subir `mod_version` en la rama de versión, con un PR.
 2. Etiquetar el commit fusionado:
    ```powershell
-   git tag v0.2.0+1.21.6 origin/1.21.6
-   git push origin v0.2.0+1.21.6
+   git tag v1.0.0+26.3 origin/26.3
+   git push origin v1.0.0+26.3
    ```
 3. Crear la release en GitHub desde esa etiqueta y adjuntar el jar.
 4. Subir el mismo jar a Modrinth marcando la versión de Minecraft.
