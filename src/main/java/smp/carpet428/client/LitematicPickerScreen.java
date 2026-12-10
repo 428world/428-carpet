@@ -2,264 +2,328 @@ package smp.carpet428.client;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtSizeTracker;
 import net.minecraft.text.Text;
+import org.jetbrains.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
 import smp.carpet428.client.ui.Theme428;
-import smp.carpet428.client.ui.UiButton;
-import smp.carpet428.client.ui.UiScreen;
 import smp.carpet428.client.ui.UiTextField;
 import smp.carpet428.network.ProjectUploadV2Payload;
 
-public final class LitematicPickerScreen extends UiScreen {
-    private static final int CARD_H = 40;
-    private static final int CARD_GAP = 4;
-    private static final int ROW_STRIDE = CARD_H + CARD_GAP;
+/**
+ * Elegir un placement activo de Litematica y subirlo como proyecto. Tabla con tamaño, bloques y fecha
+ * (leídos de los metadatos del .litematic), orden por fecha o nombre y aviso si el nombre ya existe.
+ */
+public final class LitematicPickerScreen extends MenuSubScreen {
     private static final int MAX_UPLOAD_BYTES = 1_000_000;
+    private static final int ROW_H = 30;
+    private static final int GREEN = 0xFF5FD38A, GREEN_BG = 0xFF1F3A2A, GREEN_TEXT = 0xFFC8F5D8;
+    private static final int AMBER = 0xFFF0B44C, RED = 0xFFE06464;
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yy").withZone(ZoneId.systemDefault());
 
-    private final Screen parent;
+    /** Metadatos del .litematic; size < 0 si no se pudieron leer. */
+    private record Meta(int sx, int sy, int sz, int blocks, long modified, long bytes) {}
+
+    private static final Map<Path, CompletableFuture<Meta>> META = new ConcurrentHashMap<>();
+
+    private enum Sort { DATE, NAME }
+
     private List<LitematicaBridge.ActivePlacement> placements = new ArrayList<>();
-    private LitematicaBridge.ActivePlacement selected;
-    private String errorMsg = "";
-
-    private double scroll, targetScroll;
-    private boolean draggingScrollbar;
-
-    private UiTextField searchField;
+    private @Nullable LitematicaBridge.ActivePlacement selected;
+    private Sort sort = Sort.DATE;
+    private UiTextField search;
     private UiTextField nameField;
-    private UiButton uploadBtn;
+    private String autoName = "";
+    private int scroll;
+    private @Nullable String tooltip;
+    private long lastClick;
 
-    public LitematicPickerScreen(Screen parent) {
-        super(Text.literal("Subir Proyecto"));
-        this.parent = parent;
-        reloadPlacements();
+    public LitematicPickerScreen(@Nullable Screen parent) {
+        super("Subir desde Litematica", parent);
+        reload();
     }
 
-    private void reloadPlacements() {
+    private void reload() {
         placements = LitematicaBridge.getActivePlacements();
         if (selected != null) {
+            LitematicaBridge.ActivePlacement old = selected;
             selected = placements.stream()
-                .filter(p -> p.name().equals(selected.name()) && p.origin().equals(selected.origin()))
+                .filter(p -> p.name().equals(old.name()) && p.origin().equals(old.origin()))
                 .findFirst().orElse(null);
         }
+        for (var p : placements) META.remove(p.schematicFile());
     }
 
     @Override
     protected void init() {
-        String prevSearch = searchField != null ? searchField.getText() : "";
-        String prevName = nameField != null ? nameField.getText() : "";
-        clearChildren();
-        computePanel(Math.min(640, (int) (width * 0.76)), Math.min(430, (int) (height * 0.80)));
-
-        addDrawableChild(UiButton.ghost(panelX + 10, panelY + 10, 24, 24, "\u2190", b -> close()));
-
-        searchField = new UiTextField(textRenderer, panelX + 12, panelY + 52, panelW - 24, 20, "Filtrar placements activos de Litematica…");
-        searchField.setMaxLength(80);
-        searchField.setText(prevSearch);
-        searchField.setChangedListener(s -> { targetScroll = 0; scroll = 0; });
-        addDrawableChild(searchField);
-
-        int nameY = panelY + panelH - 64;
-        nameField = new UiTextField(textRenderer, panelX + 12, nameY, panelW - 24, 20, "Título del proyecto (obligatorio)");
+        layout();
+        String q = search != null ? search.getText() : "";
+        String n = nameField != null ? nameField.getText() : "";
+        search = new UiTextField(textRenderer, 0, 0, 100, 18, "Buscar por nombre o archivo…");
+        search.setMaxLength(80);
+        search.setText(q);
+        search.setChangedListener(s -> scroll = 0);
+        addSelectableChild(search);
+        nameField = new UiTextField(textRenderer, 0, 0, 100, 18, "Título del proyecto");
         nameField.setMaxLength(48);
-        nameField.setText(prevName);
-        addDrawableChild(nameField);
-
-        int footerY = panelY + panelH - 28;
-        addDrawableChild(UiButton.secondary(panelX + 12, footerY, 88, 20, "Actualizar", b -> reloadPlacements()));
-        uploadBtn = UiButton.primary(panelX + panelW - 132, footerY, 120, 20, "Subir Proyecto", b -> submitUpload());
-        addDrawableChild(uploadBtn);
+        nameField.setText(n);
+        addSelectableChild(nameField);
+        setFocused(search);
     }
 
-    private void submitUpload() {
-        if (selected == null || !Files.isRegularFile(selected.schematicFile())) {
-            errorMsg = "Selecciona un placement de Litematica.";
-            return;
-        }
-        String projectName = nameField != null ? nameField.getText().trim() : "";
-        if (projectName.isEmpty()) {
-            errorMsg = "Escribe un título para el proyecto.";
-            return;
-        }
+    // ---------------------------------------------------------------- datos
+
+    private static Meta meta(Path file) {
+        CompletableFuture<Meta> f = META.computeIfAbsent(file, p -> CompletableFuture.supplyAsync(() -> readMeta(p)));
+        return f.getNow(null);
+    }
+
+    private static Meta readMeta(Path p) {
+        long bytes = -1, mtime = 0;
         try {
-            long size = Files.size(selected.schematicFile());
-            if (size > MAX_UPLOAD_BYTES) {
-                errorMsg = "Archivo demasiado grande (" + (size / 1024) + " KB, máx 976 KB).";
-                return;
-            }
-            byte[] bytes = Files.readAllBytes(selected.schematicFile());
-            ClientPlayNetworking.send(new ProjectUploadV2Payload(
-                projectName,
-                bytes,
-                true,
-                selected.dimension(),
-                selected.origin().getX(),
-                selected.origin().getY(),
-                selected.origin().getZ(),
-                selected.rotation(),
-                selected.mirror(),
-                LitematicaBridge.serializeSubregions(selected.subregions())
-            ));
-            close();
-        } catch (IOException e) {
-            errorMsg = "Error leyendo archivo: " + e.getMessage();
+            bytes = Files.size(p);
+            mtime = Files.getLastModifiedTime(p).toMillis();
+            NbtCompound root = NbtIo.readCompressed(p, NbtSizeTracker.ofUnlimitedBytes());
+            NbtCompound m = root.getCompoundOrEmpty("Metadata");
+            NbtCompound size = m.getCompoundOrEmpty("EnclosingSize");
+            long mod = m.getLong("TimeModified", 0L);
+            return new Meta(Math.abs(size.getInt("x", -1)), Math.abs(size.getInt("y", -1)), Math.abs(size.getInt("z", -1)),
+                m.getInt("TotalBlocks", -1), mod > 0 ? mod : mtime, bytes);
+        } catch (Exception e) {
+            return new Meta(-1, -1, -1, -1, mtime, bytes);
         }
     }
 
-    private List<LitematicaBridge.ActivePlacement> filtered() {
-        String q = searchField != null ? searchField.getText().trim().toLowerCase() : "";
-        if (q.isEmpty()) return placements;
+    private long modified(LitematicaBridge.ActivePlacement p) {
+        Meta m = meta(p.schematicFile());
+        if (m != null) return m.modified();
+        try {
+            return Files.getLastModifiedTime(p.schematicFile()).toMillis();
+        } catch (IOException e) {
+            return 0;
+        }
+    }
+
+    private List<LitematicaBridge.ActivePlacement> shown() {
+        String q = search != null ? search.getText().strip().toLowerCase(Locale.ROOT) : "";
         List<LitematicaBridge.ActivePlacement> out = new ArrayList<>();
         for (var p : placements) {
-            String file = p.schematicFile().getFileName().toString().toLowerCase();
-            if (p.name().toLowerCase().contains(q) || file.contains(q)) out.add(p);
+            String file = p.schematicFile().getFileName().toString().toLowerCase(Locale.ROOT);
+            if (q.isEmpty() || p.name().toLowerCase(Locale.ROOT).contains(q) || file.contains(q)) out.add(p);
         }
+        if (sort == Sort.NAME) out.sort(Comparator.comparing(p -> p.name().toLowerCase(Locale.ROOT)));
+        else out.sort(Comparator.comparingLong(this::modified).reversed());
         return out;
     }
 
-    private int listTop() { return panelY + 78; }
-    private int listBottom() { return panelY + panelH - 72; }
-
-    private int maxScrollPx(int count) {
-        int contentH = count * ROW_STRIDE - CARD_GAP;
-        int viewH = listBottom() - listTop();
-        return Math.max(0, contentH - viewH);
+    /** Igual que MaterialsStore.sanitizeName: es el nombre con el que se guardará en el servidor. */
+    private static String sanitize(String raw) {
+        String s = raw.trim().replaceAll("(?i)\\.litematic$", "");
+        return s.replaceAll("[^a-zA-Z0-9_-]", "_").replaceAll("^_+|_+$", "");
     }
 
-    @Override
-    public void render(DrawContext c, int mx, int my, float d) {
-        computePanel(Math.min(640, (int) (width * 0.76)), Math.min(430, (int) (height * 0.80)));
-        List<LitematicaBridge.ActivePlacement> shown = filtered();
-        int maxScroll = maxScrollPx(shown.size());
-        targetScroll = Math.max(0, Math.min(targetScroll, maxScroll));
-        scroll += (targetScroll - scroll) * Math.min(1.0, d * 0.45 + 0.25);
-        scroll = Math.max(0, Math.min(scroll, maxScroll));
+    private Set<String> existing() {
+        return parent instanceof MaterialsScreen m ? m.projectNames() : Set.of();
+    }
 
-        renderBackground(c, mx, my, d);
-        Theme428.drawPanel(c, panelX, panelY, panelW, panelH);
-        Theme428.drawHeader(c, panelX, panelY, panelW, 44);
-        c.fill(panelX + 1, panelY + 1, panelX + 4, panelY + 43, Theme428.ACCENT_GOLD);
-        c.drawTextWithShadow(textRenderer, "SUBIR DESDE LITEMATICA", panelX + 38, panelY + 10, Theme428.TEXT_PRIMARY);
-        c.drawText(textRenderer, shown.size() + " placements activos detectados", panelX + 38, panelY + 25, Theme428.TEXT_SECONDARY, false);
-        drawCloseButton(c, mx, my);
+    private void select(LitematicaBridge.ActivePlacement p) {
+        selected = p;
+        String current = nameField.getText().strip();
+        if (current.isEmpty() || current.equals(autoName)) {
+            autoName = sanitize(p.name());
+            nameField.setText(autoName);
+        }
+        setFooter(null, false);
+    }
 
-        int lTop = listTop(), lBottom = listBottom(), viewH = lBottom - lTop;
-        int rowX = panelX + 12, rowW = panelW - 30;
+    private @Nullable String uploadProblem() {
+        if (selected == null) return "Elige un placement de la lista";
+        if (sanitize(nameField.getText()).isEmpty()) return "Escribe un título para el proyecto";
+        Meta m = meta(selected.schematicFile());
+        if (m != null && m.bytes() > MAX_UPLOAD_BYTES) return "El archivo pesa " + (m.bytes() / 1024) + " KB; el máximo es 976 KB";
+        return null;
+    }
 
-        if (!LitematicaBridge.isLitematicaLoaded()) {
-            c.drawCenteredTextWithShadow(textRenderer, "Litematica no está instalado en este cliente.", width / 2, lTop + viewH / 2 - 4, Theme428.TEXT_SECONDARY);
-        } else if (shown.isEmpty()) {
-            c.drawCenteredTextWithShadow(textRenderer, "No hay placements activos en Litematica.", width / 2, lTop + viewH / 2 - 10, Theme428.TEXT_SECONDARY);
-            c.drawCenteredTextWithShadow(textRenderer, "Coloca y alinea tu plano en Litematica primero, luego pulsa Actualizar.", width / 2, lTop + viewH / 2 + 6, Theme428.TEXT_MUTED);
-        } else {
-            c.enableScissor(panelX + 6, lTop, panelX + panelW - 10, lBottom);
-            for (int i = 0; i < shown.size(); i++) {
-                int ry = lTop + i * ROW_STRIDE - (int) Math.round(scroll);
-                if (ry + CARD_H < lTop || ry > lBottom) continue;
-
-                LitematicaBridge.ActivePlacement p = shown.get(i);
-                boolean isSel = p == selected;
-                boolean hover = my >= lTop && my < lBottom && mx >= rowX && mx < rowX + rowW && my >= ry && my < ry + CARD_H;
-                int bg = isSel ? Theme428.CARD_SELECTED : (hover ? Theme428.CARD_HOVER : Theme428.CARD_BG);
-                int border = isSel ? Theme428.TEXT_PRIMARY : Theme428.BORDER_SUBTLE;
-                Theme428.drawCard(c, rowX, ry, rowW, CARD_H, bg, border);
-
-                String fileName = p.schematicFile().getFileName().toString();
-                c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, p.name(), rowW - 140), rowX + 10, ry + 7, Theme428.TEXT_PRIMARY);
-
-                try {
-                    String kb = Math.max(1, Files.size(p.schematicFile()) / 1024) + " KB";
-                    c.drawText(textRenderer, kb, rowX + rowW - textRenderer.getWidth(kb) - 10, ry + 8, Theme428.TEXT_MUTED, false);
-                } catch (IOException ignored) {}
-
-                String meta = p.origin().getX() + ", " + p.origin().getY() + ", " + p.origin().getZ()
-                    + "  ·  " + rotLabel(p.rotation()) + "  ·  " + fileName;
-                c.drawText(textRenderer, Theme428.ellipsize(textRenderer, meta, rowW - 20), rowX + 10, ry + 23, Theme428.TEXT_SECONDARY, false);
+    private void upload() {
+        if (uploadProblem() != null || selected == null) return;
+        String name = nameField.getText().strip();
+        try {
+            byte[] bytes = Files.readAllBytes(selected.schematicFile());
+            if (bytes.length > MAX_UPLOAD_BYTES) {
+                setFooter("El archivo pesa " + (bytes.length / 1024) + " KB; el máximo es 976 KB.", true);
+                return;
             }
-            c.disableScissor();
-
-            Theme428.drawScrollbar(c, panelX + panelW - 12, lTop, lBottom, shown.size() * ROW_STRIDE - CARD_GAP, viewH, scroll, draggingScrollbar);
-        }
-
-        if (uploadBtn != null) uploadBtn.active = selected != null && nameField != null && !nameField.getText().trim().isEmpty();
-
-        Theme428.drawFooter(c, panelX, panelY + panelH - 36, panelW, panelY + panelH);
-        if (!errorMsg.isEmpty()) {
-            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, errorMsg, panelW - 240), panelX + 108, panelY + panelH - 22, Theme428.TEXT_PRIMARY, false);
-        }
-
-        if (searchField != null) searchField.renderBox(c, panelX + 12, panelY + 52, panelW - 24, 20, mx, my, d);
-        if (nameField != null) nameField.renderBox(c, panelX + 12, panelY + panelH - 64, panelW - 24, 20, mx, my, d);
-        super.render(c, mx, my, d);
-    }
-
-    @Override
-    public boolean mouseClicked(double mx, double my, int b) {
-        if (b == 0 && isCloseButtonHit(mx, my)) {
+            ClientPlayNetworking.send(new ProjectUploadV2Payload(name, bytes, true, selected.dimension(),
+                selected.origin().getX(), selected.origin().getY(), selected.origin().getZ(),
+                selected.rotation(), selected.mirror(), LitematicaBridge.serializeSubregions(selected.subregions())));
             close();
-            return true;
+        } catch (IOException e) {
+            setFooter("No se pudo leer el archivo: " + e.getMessage(), true);
         }
-        if (super.mouseClicked(mx, my, b)) return true;
-        if (b != 0) return false;
+    }
 
-        List<LitematicaBridge.ActivePlacement> shown = filtered();
-        int lTop = listTop(), lBottom = listBottom(), viewH = lBottom - lTop;
-        int maxScroll = maxScrollPx(shown.size());
-        if (maxScroll > 0 && mx >= panelX + panelW - 16 && mx <= panelX + panelW - 4 && my >= lTop && my <= lBottom) {
-            draggingScrollbar = true;
-            updateScrollFromMouse(my, lTop, viewH, maxScroll, shown.size());
-            return true;
+    // ---------------------------------------------------------------- render
+
+    @Override
+    public void render(DrawContext c, int mx, int my, float delta) {
+        super.render(c, mx, my, delta);
+        hits.clear();
+        tooltip = null;
+        layout();
+        List<LitematicaBridge.ActivePlacement> list = shown();
+        String sub = !LitematicaBridge.isLitematicaLoaded() ? "Litematica no está instalado"
+            : placements.size() + (placements.size() == 1 ? " placement activo" : " placements activos") + " en Litematica";
+        drawFrame(c, "SUBIR DESDE LITEMATICA", sub,
+            "Clic para elegir · doble clic o Enter sube · el título es el nombre del proyecto en el servidor", mx, my);
+
+        int x = panelX + 12, w = panelW - 24;
+        int y = bodyTop() + 8;
+
+        // Buscar · orden · actualizar
+        int refreshW = textRenderer.getWidth("Actualizar") + 16;
+        int sortW = 64;
+        int searchW = w - refreshW - sortW * 2 - 18;
+        search.setBoxBounds(x, y, searchW, 18);
+        search.renderBox(c, x, y, searchW, 18, mx, my, delta);
+        int sx = x + searchW + 6;
+        button(c, sx, y, sortW, 18, "Recientes", sort == Sort.DATE, mx, my, () -> sort = Sort.DATE);
+        button(c, sx + sortW + 2, y, sortW, 18, "Nombre", sort == Sort.NAME, mx, my, () -> sort = Sort.NAME);
+        button(c, x + w - refreshW, y, refreshW, 18, "Actualizar", false, mx, my, () -> {
+            reload();
+            setFooter("Lista actualizada desde Litematica.", false);
+        });
+        y += 26;
+
+        // Pie del cuerpo: título + subir
+        int bottomY = bodyBottom() - 30;
+        int listBottom = bottomY - 6;
+
+        // Cabecera de columnas
+        int colSize = x + w - 210, colBlocks = x + w - 130, colDate = x + w - 62;
+        label(c, "NOMBRE", x + 8, y);
+        label(c, "TAMAÑO", colSize, y);
+        label(c, "BLOQUES", colBlocks, y);
+        label(c, "FECHA", colDate, y);
+        y += 12;
+        int listTop = y;
+        drawRows(c, list, x, w, listTop, listBottom, colSize, colBlocks, colDate, mx, my);
+        drawUploadRow(c, x, bottomY, w, mx, my, delta);
+        if (tooltip != null) c.drawTooltip(textRenderer, Text.literal(tooltip), mx, my);
+    }
+
+    private void drawRows(DrawContext c, List<LitematicaBridge.ActivePlacement> list, int x, int w, int top, int bottom,
+                          int colSize, int colBlocks, int colDate, int mx, int my) {
+        int view = bottom - top;
+        int contentH = list.size() * ROW_H;
+        scroll = Math.max(0, Math.min(scroll, Math.max(0, contentH - view)));
+        boolean bar = contentH > view;
+        int rw = bar ? w - 8 : w;
+        if (!LitematicaBridge.isLitematicaLoaded()) {
+            c.drawCenteredTextWithShadow(textRenderer, "Instala Litematica en este cliente para subir proyectos desde aquí.", x + w / 2, top + view / 2 - 4, Theme428.TEXT_SECONDARY);
+            return;
         }
-
-        int rowX = panelX + 12, rowW = panelW - 30;
-        if (my >= lTop && my < lBottom && mx >= rowX && mx < rowX + rowW) {
-            int relY = (int) (my - lTop + scroll);
-            int idx = relY / ROW_STRIDE;
-            if (idx >= 0 && idx < shown.size() && (relY % ROW_STRIDE) < CARD_H) {
-                selected = shown.get(idx);
-                errorMsg = "";
-                return true;
+        if (list.isEmpty()) {
+            boolean filtering = !search.getText().isBlank();
+            c.drawCenteredTextWithShadow(textRenderer, filtering ? "Ningún placement coincide con la búsqueda." : "No hay placements activos en Litematica.",
+                x + w / 2, top + view / 2 - 10, Theme428.TEXT_SECONDARY);
+            if (!filtering) c.drawCenteredTextWithShadow(textRenderer, "Carga y coloca el plano en Litematica y pulsa Actualizar.", x + w / 2, top + view / 2 + 4, Theme428.TEXT_MUTED);
+            return;
+        }
+        boolean inList = my >= top && my < bottom;
+        c.enableScissor(x, top, x + w, bottom);
+        for (int i = 0; i < list.size(); i++) {
+            int ry = top + i * ROW_H - scroll;
+            if (ry + ROW_H < top || ry > bottom) continue;
+            var p = list.get(i);
+            boolean sel = p == selected;
+            boolean hover = inList && over(x, ry, rw, ROW_H - 2, mx, my);
+            Theme428.drawCard(c, x, ry, rw, ROW_H - 2, sel ? Theme428.CARD_SELECTED : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG,
+                sel ? GREEN : hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+            Meta m = meta(p.schematicFile());
+            c.drawTextWithShadow(textRenderer, Theme428.ellipsize(textRenderer, p.name(), colSize - x - 16), x + 8, ry + 5, Theme428.TEXT_PRIMARY);
+            String fileName = p.schematicFile().getFileName().toString();
+            String sub = p.origin().getX() + " " + p.origin().getY() + " " + p.origin().getZ() + " · " + rotLabel(p.rotation()) + " · " + fileName;
+            c.drawText(textRenderer, Theme428.ellipsize(textRenderer, sub, colSize - x - 16), x + 8, ry + 16, Theme428.TEXT_MUTED, false);
+            if (m == null) {
+                c.drawText(textRenderer, "…", colSize, ry + 10, Theme428.TEXT_MUTED, false);
+            } else {
+                String size = m.sx() > 0 ? m.sx() + "×" + m.sy() + "×" + m.sz() : "—";
+                c.drawText(textRenderer, size, colSize, ry + 5, Theme428.TEXT_SECONDARY, false);
+                boolean big = m.bytes() > MAX_UPLOAD_BYTES;
+                String kb = m.bytes() >= 0 ? Math.max(1, m.bytes() / 1024) + " KB" : "";
+                c.drawText(textRenderer, kb, colSize, ry + 16, big ? RED : Theme428.TEXT_MUTED, false);
+                if (big && over(colSize, ry + 14, textRenderer.getWidth(kb), 10, mx, my)) tooltip = "Demasiado grande para subir (máx 976 KB)";
+                c.drawText(textRenderer, m.blocks() >= 0 ? String.format(Locale.ROOT, "%,d", m.blocks()).replace(',', '.') : "—", colBlocks, ry + 10, Theme428.TEXT_SECONDARY, false);
+                c.drawText(textRenderer, ago(m.modified()), colDate, ry + 10, Theme428.TEXT_SECONDARY, false);
+            }
+            if (inList) {
+                final var pick = p;
+                hits.add(new Hit(x, ry, rw, ROW_H - 2, () -> {
+                    long now = System.currentTimeMillis();
+                    boolean dbl = pick == selected && now - lastClick < 350;
+                    lastClick = now;
+                    if (dbl) upload();
+                    else select(pick);
+                }));
             }
         }
-        return false;
+        c.disableScissor();
+        if (bar) Theme428.drawScrollbar(c, x + w - 4, top, bottom, contentH, view, scroll, false);
     }
 
-    @Override
-    public boolean mouseScrolled(double mx, double my, double h, double v) {
-        if (v != 0) {
-            int maxScroll = maxScrollPx(filtered().size());
-            targetScroll = Math.max(0, Math.min(maxScroll, targetScroll - v * 28));
-            return true;
+    private void drawUploadRow(DrawContext c, int x, int y, int w, int mx, int my, float delta) {
+        String problem = uploadProblem();
+        int btnW = textRenderer.getWidth("Subir proyecto") + 20;
+        int fieldW = w - btnW - 8;
+        nameField.setBoxBounds(x, y + 10, fieldW, 18);
+        nameField.renderBox(c, x, y + 10, fieldW, 18, mx, my, delta);
+        String saved = sanitize(nameField.getText());
+        String note;
+        int noteColor = Theme428.TEXT_MUTED;
+        if (!saved.isEmpty() && existing().contains(saved.toLowerCase(Locale.ROOT))) {
+            note = "Ya existe un proyecto «" + saved + "»: se reemplazará";
+            noteColor = AMBER;
+        } else if (!saved.isEmpty() && !saved.equals(nameField.getText().strip())) {
+            note = "Se guardará como «" + saved + "»";
+        } else {
+            note = problem != null ? problem : "TÍTULO DEL PROYECTO";
+            if (problem != null && selected != null) noteColor = problem.startsWith("El archivo") ? RED : Theme428.TEXT_MUTED;
         }
-        return super.mouseScrolled(mx, my, h, v);
-    }
-
-    @Override
-    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        if (draggingScrollbar && button == 0) {
-            List<LitematicaBridge.ActivePlacement> shown = filtered();
-            updateScrollFromMouse(my, listTop(), listBottom() - listTop(), maxScrollPx(shown.size()), shown.size());
-            return true;
+        c.drawText(textRenderer, Theme428.ellipsize(textRenderer, note, fieldW), x, y, noteColor, false);
+        if (problem == null) {
+            int bx = x + w - btnW;
+            boolean h = over(bx, y + 9, btnW, 20, mx, my);
+            Theme428.drawCard(c, bx, y + 9, btnW, 20, h ? 0xFF28503A : GREEN_BG, GREEN);
+            c.drawText(textRenderer, "Subir proyecto", bx + 10, y + 15, GREEN_TEXT, false);
+            hits.add(new Hit(bx, y + 9, btnW, 20, this::upload));
         }
-        return super.mouseDragged(mx, my, button, dx, dy);
     }
 
-    @Override
-    public boolean mouseReleased(double mx, double my, int b) {
-        if (b == 0 && draggingScrollbar) { draggingScrollbar = false; return true; }
-        return super.mouseReleased(mx, my, b);
-    }
-
-    private void updateScrollFromMouse(double my, int top, int viewH, int maxScroll, int count) {
-        if (maxScroll == 0) return;
-        int totalH = count * ROW_STRIDE - CARD_GAP;
-        int barH = Math.max(22, viewH * viewH / Math.max(1, totalH));
-        double f = (my - top - barH / 2.0) / Math.max(1.0, viewH - barH);
-        targetScroll = Math.max(0, Math.min(1, f)) * maxScroll;
-        scroll = targetScroll;
+    private static String ago(long ms) {
+        if (ms <= 0) return "—";
+        long s = (System.currentTimeMillis() - ms) / 1000;
+        if (s < 60) return "ahora";
+        if (s < 3600) return "hace " + s / 60 + " min";
+        if (s < 86400) return "hace " + s / 3600 + " h";
+        if (s < 7 * 86400) return "hace " + s / 86400 + " d";
+        return DATE.format(Instant.ofEpochMilli(ms));
     }
 
     private static String rotLabel(String rot) {
@@ -271,8 +335,31 @@ public final class LitematicPickerScreen extends UiScreen {
         };
     }
 
+    // ---------------------------------------------------------------- entrada
+
     @Override
-    public void close() {
-        client.setScreen(parent);
+    public boolean mouseScrolled(double mx, double my, double h, double v) {
+        scroll = Math.max(0, scroll - (int) Math.signum(v) * ROW_H);
+        return true;
+    }
+
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) && uploadProblem() == null) {
+            upload();
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean mouseClicked(double mx, double my, int button) {
+        boolean r = super.mouseClicked(mx, my, button);
+        // Foco al campo pulsado (los campos son hijos seleccionables sin posición fija).
+        if (button == 0) {
+            if (search.isMouseOver(mx, my)) { setFocused(search); search.setFocused(true); nameField.setFocused(false); return true; }
+            if (nameField.isMouseOver(mx, my)) { setFocused(nameField); nameField.setFocused(true); search.setFocused(false); return true; }
+        }
+        return r;
     }
 }

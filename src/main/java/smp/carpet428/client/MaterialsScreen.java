@@ -81,6 +81,13 @@ public final class MaterialsScreen extends UiScreen {
 		clampScroll();
 	}
 
+	/** Nombres de los proyectos que ya hay en el servidor (para avisar antes de reemplazar uno). */
+	java.util.Set<String> projectNames() {
+		java.util.Set<String> out = new java.util.HashSet<>();
+		if (lists != null) for (MaterialList l : lists) if (l.name != null) out.add(l.name.toLowerCase(java.util.Locale.ROOT));
+		return out;
+	}
+
 	private boolean isOp() { return client != null && client.player != null && client.player.hasPermissionLevel(2); }
 
 	private String playerName() { return client != null && client.player != null ? client.player.getGameProfile().getName() : ""; }

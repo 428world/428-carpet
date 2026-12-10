@@ -131,7 +131,7 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 | Registro (OP) | P1 | Hecho, falta probar en juego |
 | Stats · Scoreboards (OP) | P2 | Hecho, falta probar en juego |
 | Rules (OP) | P1 | Hecho, falta probar en juego |
-| Pantallas menores | P3 | Pendiente |
+| Pantallas menores | P3 | Hecho, falta probar en juego |
 | Dock de Tab | — | Se deja para el final |
 
 ### Menú 428 (`Menu428Screen`)
@@ -358,6 +358,35 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 - Abajo a la derecha: nota de estado, «Traer aquí» (solo bots, OP; hace `tp <bot> <tú>`) y «Expulsar…», que pide un segundo clic en 3 s para confirmar.
 - «Dar OP» / «Quitar OP» encima (jugadores y bots conectados), solo si tienes nivel 3; ejecuta `/op` o `/deop` con tus permisos. Si el objetivo es OP sale un chip OP ámbar en la cabecera.
 - Las posiciones de los slots están en `BotInventoryScreenHandler`, que comparten cliente y servidor.
+
+### Nota rápida (`TodoQuickInputScreen`)
+
+- Cuadro flotante sin oscurecer el juego. Enter guarda y cierra; **Shift+Enter** guarda, vacía el campo y deja el cuadro abierto para otra (el título cuenta las guardadas).
+- Debajo, las 3 últimas notas (de `DockOverlay428.todos()`, lo que mandó el servidor) y «+N más» si hay más.
+- Clic fuera o Esc cierran.
+
+### Tareas del MOTD (`MotdTasksScreen`)
+
+- Base `MenuSubScreen`. Arriba, **vista previa del banner** con las 3 primeras tareas tal y como se ven al entrar.
+- Lista de filas con el texto ya formateado; las 3 primeras con el número en ámbar. Clic en una fila para editarla en línea; Enter o clic fuera terminan, y una fila vacía se borra sola.
+- Al editar sale la barra de formato: 14 colores, negrita, cursiva, subrayado, tachado y «Quitar formato». Con texto seleccionado aplica el formato solo a ese trozo (añade `eset` detrás); sin selección inserta el código en el cursor.
+- Asa ⠿ para arrastrar y reordenar; × al pasar el ratón para borrar.
+- «+ Nueva tarea», contador «N / 64» y «Guardar Ctrl S» en verde (solo con cambios). Salir con cambios pide un segundo Esc.
+- Si llegan tareas del servidor mientras editas o tienes cambios, no se pisan. Solo lectura (no OP): sin edición, asas ni botones.
+
+### Subir desde Litematica (`LitematicPickerScreen`)
+
+- Base `MenuSubScreen`. Buscador, orden **Recientes / Nombre** y «Actualizar» (vuelve a leer los placements de Litematica).
+- Tabla Nombre · Tamaño · Bloques · Fecha. Tamaño (x×y×z), bloques y fecha salen de los metadatos del `.litematic`, leídos en segundo plano y guardados en caché; debajo del nombre, origen, rotación y archivo, y debajo del tamaño los KB (en rojo si pasa de 976 KB).
+- Al elegir un placement se rellena el título con su nombre (si no lo habías cambiado). Avisa en ámbar si ya hay un proyecto con ese nombre («se reemplazará») y enseña el nombre final si el servidor lo va a limpiar.
+- «Subir proyecto» en verde solo cuando hay placement, título y el archivo cabe; si no, la razón sale encima del campo. Doble clic en la fila o Enter también suben.
+
+### Paleta de bloques (`BlockPalettePickerScreen`)
+
+- Base `MenuSubScreen`; el subtítulo dice el perímetro y cuántos bloques tiene la paleta.
+- Arriba, **En la paleta** (clic para quitar) y **Recientes** (los últimos que has tocado en la sesión y no están en la paleta).
+- Pestañas Todos · #Tags · Minerales · Madera · Piedra · Tierra · Especiales (lava, agua, portales…), más el buscador.
+- Rejilla con marca verde en los que ya están; al pasar el ratón, nombre, id y si el clic añade o quita. Cada clic se manda al servidor al momento; «Listo» vuelve a Perímetros.
 
 ### Reglas (`CarpetRulesScreen`)
 

@@ -52,6 +52,11 @@ public final class DockOverlay428 {
     };
 
     private static DockState cachedState = new DockState();
+
+    /** Notas personales tal y como las mandó el servidor la última vez (vacío si no hay). */
+    static java.util.List<String> todos() {
+        return cachedState.todos != null ? cachedState.todos : java.util.List.of();
+    }
     private static boolean visible;
     private static boolean suppressUntilRelease;
     private static float openAnim;
