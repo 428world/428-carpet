@@ -286,7 +286,7 @@ public final class Menu428Screen extends UiScreen {
         visible = filter(sections);
         if (selected >= visible.size()) selected = visible.size() - 1;
 
-        computePanel(Math.min(640, (int) (width * 0.75)), Math.min(420, (int) (height * 0.78)));
+        computeStandardPanel();
         Theme428.drawPanel(c, panelX, panelY, panelW, panelH);
         renderHeader(c, s, mx, my);
 

@@ -41,7 +41,7 @@ abstract class MenuSubScreen extends UiScreen {
     }
 
     protected void layout() {
-        computePanel(Math.min(640, (int) (width * 0.75)), Math.min(420, (int) (height * 0.78)));
+        computeStandardPanel();
     }
 
     protected int bodyTop() { return panelY + HEADER_H; }

@@ -119,7 +119,7 @@ public final class CarpetRulesScreen extends UiScreen {
     // ------------------------------------------------------------------ init / layout
 
     private void layoutPanel() {
-        computePanel(Math.min(780, (int) (width * 0.88)), Math.min(470, (int) (height * 0.86)));
+        computeStandardPanel();
     }
 
     @Override

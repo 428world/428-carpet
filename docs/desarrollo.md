@@ -145,6 +145,7 @@ Rediseño pantalla a pantalla siguiendo la propuesta de [`design/index.html`](..
 - **`UiScreen`** (`client/ui`): fondo, panel centrado que se adapta a la ventana (`computePanel`), marco con título y subtítulo (`drawWindowFrame`), botón × (`drawCloseButton`) y «← Menú» en la cabecera (`isMenuBackHit`). No pausa el juego.
 - **`MenuSubScreen`**: base de los apartados que viven solo en el cliente (Waypoints, Buscar, Inventarios, Acciones, nota rápida, tareas, Litematica, paleta). Cabecera de 44 px, pie de 20 px con mensaje, lista de `Hit` para los clics y vuelta a la pantalla anterior al cerrar.
 - **`Theme428`**: colores (fondos de tarjeta, bordes, textos, ámbar, violeta OP) y dibujo de panel, tarjeta, cabecera, pie, barra de progreso, chip, barra de desplazamiento, `ellipsize` y el engranaje en píxeles (`drawGear`). `UiButton` (primary, secondary, success, danger, ghost) y `UiTextField` completan la base.
+- **Mismo tamaño en todas:** el menú 428 y todos sus apartados usan `computeStandardPanel()`: 780×470 como mucho y, si la ventana es pequeña, el 88 % del ancho y el 85 % del alto. Así la ventana no cambia al ir de una pantalla a otra. Excepciones a propósito: el mapa de exploración (casi toda la pantalla), los ajustes del dock (se ajustan a su contenido), el inventario de bot (las ranuras tienen sitio fijo) y la nota rápida (cuadro flotante).
 - **Botones que no se pueden usar:** se ocultan, no se ponen en gris.
 
 ### Menú 428 (`Menu428Screen`)
@@ -479,6 +480,6 @@ Antes eran una sola («STATS ADMIN» con pestañas). Ahora:
 ### Al terminar el rediseño
 
 1. ~~Probar en juego todas las pantallas cambiadas.~~ Hecho.
-2. Traer lo último de `1.21.6` a `feature/rediseño` y resolver conflictos.
-3. Sacar de borrador la PR de `feature/rediseño` contra `1.21.6` ([#3](https://github.com/Ronambulo/428Carpet/pull/3), abierta como borrador).
+2. ~~Traer lo último de `1.21.6` a `feature/rediseño` y resolver conflictos.~~ Hecho.
+3. ~~Sacar de borrador la PR de `feature/rediseño` contra `1.21.6`~~ ([#3](https://github.com/Ronambulo/428Carpet/pull/3), lista para revisar).
 4. Después, pasar los cambios a las ramas de versiones nuevas si ya existen.

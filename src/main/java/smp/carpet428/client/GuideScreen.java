@@ -204,7 +204,7 @@ public final class GuideScreen extends UiScreen {
     }
 
     private void layoutPanel() {
-        computePanel(Math.min(760, (int) (width * 0.84)), Math.min(460, (int) (height * 0.84)));
+        computeStandardPanel();
     }
 
     private boolean en() { return currentLang.equals("en"); }

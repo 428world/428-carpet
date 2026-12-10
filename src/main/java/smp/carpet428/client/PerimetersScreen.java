@@ -130,7 +130,7 @@ public final class PerimetersScreen extends UiScreen {
     // ---------------------------------------------------------------- geometría
 
     private void layoutPanel() {
-        computePanel(Math.min(760, (int) (width * 0.88)), Math.min(460, (int) (height * 0.85)));
+        computeStandardPanel();
     }
 
     private int contentX() { return panelX + SIDEBAR_W + 12; }

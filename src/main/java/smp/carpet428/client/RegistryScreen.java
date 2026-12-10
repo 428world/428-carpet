@@ -382,7 +382,7 @@ public final class RegistryScreen extends UiScreen {
     protected void init() {
         String prevQuery = searchField != null ? searchField.getText() : "";
         clearChildren();
-        computePanel(Math.min(780, (int) (width * 0.88)), Math.min(470, (int) (height * 0.85)));
+        computeStandardPanel();
 
         int contentTop = panelY + 44 + TAB_BAR_H;
         searchField = null;

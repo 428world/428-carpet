@@ -119,7 +119,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 	private static boolean claimable(MaterialEntry e) { return !claimed(e) && e.missing() > 0; }
 
 	private void layoutPanel() {
-		computePanel(Math.min(720, (int) (width * 0.82)), Math.min(440, (int) (height * 0.82)));
+		computeStandardPanel();
 	}
 
 	@Override

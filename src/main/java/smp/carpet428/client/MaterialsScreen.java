@@ -93,7 +93,7 @@ public final class MaterialsScreen extends UiScreen {
 	private String playerName() { return client != null && client.player != null ? client.player.getGameProfile().getName() : ""; }
 
 	private void layoutPanel() {
-		computePanel(Math.min(700, (int) (width * 0.8)), Math.min(440, (int) (height * 0.82)));
+		computeStandardPanel();
 	}
 
 	@Override

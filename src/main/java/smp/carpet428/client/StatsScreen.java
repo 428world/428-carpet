@@ -430,7 +430,7 @@ public final class StatsScreen extends UiScreen {
         String prevSeedY = areaSeedYField != null ? areaSeedYField.getText() : "";
         String prevSeedZ = areaSeedZField != null ? areaSeedZField.getText() : "";
         clearChildren();
-        computePanel(Math.min(780, (int) (width * 0.88)), Math.min(470, (int) (height * 0.85)));
+        computeStandardPanel();
         popupItems = null;
 
         int contentTop = bodyTop();
