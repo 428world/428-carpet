@@ -36,7 +36,9 @@ public final class Carpet428Config {
     private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("carpet428.json");
 
     private static List<AllowedGenerationArea> allowedGenerationAreas = List.of();
-    private static int mapMaxRequests = 2;
+    /** Teselas del mapa pedidas a la vez. Antes era 2; un 2 guardado se toma como el valor por defecto viejo y pasa a 8. */
+    private static final int DEFAULT_MAP_MAX_REQUESTS = 8;
+    private static int mapMaxRequests = DEFAULT_MAP_MAX_REQUESTS;
 
     private Carpet428Config() {
     }
@@ -44,7 +46,7 @@ public final class Carpet428Config {
     public static void load() {
         if (Files.notExists(CONFIG_PATH)) {
             allowedGenerationAreas = List.of();
-            mapMaxRequests = 2;
+            mapMaxRequests = DEFAULT_MAP_MAX_REQUESTS;
             writeConfig(new ConfigData(allowedGenerationAreas, mapMaxRequests));
             exportSelections();
             return;
@@ -55,7 +57,7 @@ public final class Carpet428Config {
             boolean migrated = raw.contains("\"centerX\"");
             ConfigData configData = GSON.fromJson(raw, ConfigData.class);
             allowedGenerationAreas = sanitize(configData == null ? null : configData.allowedGenerationAreas);
-            mapMaxRequests = clampMapMaxRequests(configData == null ? 2 : configData.mapMaxRequests);
+            mapMaxRequests = clampMapMaxRequests(configData == null || configData.mapMaxRequests == 2 ? DEFAULT_MAP_MAX_REQUESTS : configData.mapMaxRequests);
             exportSelections();
             if (migrated && !allowedGenerationAreas.isEmpty()) { save(); Carpet428.LOGGER.info("Configuración de áreas migrada al nuevo formato (minChunk/maxChunk)."); }
         } catch (IOException | JsonParseException exception) {
@@ -180,7 +182,7 @@ public final class Carpet428Config {
         return List.copyOf(sanitizedAreas);
     }
 
-    private static int clampMapMaxRequests(int value) { return value < 1 || value > 64 ? 2 : value; }
+    private static int clampMapMaxRequests(int value) { return value < 1 || value > 64 ? DEFAULT_MAP_MAX_REQUESTS : value; }
 
     private static AllowedGenerationArea normalize(AllowedGenerationArea area) {
         return new AllowedGenerationArea(area.name(), area.normalizedDimension(), area.minChunkX(), area.minChunkZ(), area.maxChunkX(), area.maxChunkZ());

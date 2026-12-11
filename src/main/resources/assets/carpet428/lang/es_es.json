@@ -1,5 +1,17 @@
 {
   "key.category.carpet428.main": "428",
   "key.carpet428.quick_dock": "Abrir 428 Dock (MOTD y atajos)",
-  "key.carpet428.menu": "Abrir menú 428"
+  "key.carpet428.menu": "Abrir menú 428",
+  "key.category.carpet428.sections": "428 · Apartados",
+  "key.carpet428.open.exploration": "Abrir mapa",
+  "key.carpet428.open.waypoints": "Abrir waypoints",
+  "key.carpet428.open.finder": "Abrir buscar",
+  "key.carpet428.open.guide": "Abrir guías",
+  "key.carpet428.open.projects": "Abrir proyectos",
+  "key.carpet428.open.perimeters": "Abrir perímetros",
+  "key.carpet428.open.actions": "Abrir acciones",
+  "key.carpet428.open.inventories": "Abrir inventarios",
+  "key.carpet428.open.stats": "Abrir stats",
+  "key.carpet428.open.registry": "Abrir registro",
+  "key.carpet428.open.rules": "Abrir rules"
 }

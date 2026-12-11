@@ -23,6 +23,8 @@ public class Carpet428Extension implements CarpetExtension {
             Map.entry("carpet.rule.explorationManager.desc", "Shows or hides the /exploration command. While enabled, exploration restrictions are not enforced."),
             Map.entry("carpet.rule.allowPlayerExploration.name", "Allow Player Exploration"),
             Map.entry("carpet.rule.allowPlayerExploration.desc", "When disabled, players are restricted to configured generation areas."),
+            Map.entry("carpet.rule.mapShowAllPlayers.name", "Map Show All Players"),
+            Map.entry("carpet.rule.mapShowAllPlayers.desc", "The exploration map shows every player in the dimension. When disabled, it only shows the players each client can already see."),
             Map.entry("carpet.rule.instamineDeepslate.name", "Instamine Deepslate"),
             Map.entry("carpet.rule.instamineDeepslate.desc", "Allows instant mining of deepslate with a netherite pickaxe with Efficiency V and Haste II or higher."),
             Map.entry("carpet.rule.allowUnlimitedPlayerSpeed.name", "Allow Unlimited Player Speed"),

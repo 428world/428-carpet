@@ -2,7 +2,6 @@ package smp.carpet428.client;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 
-import com.mojang.blaze3d.platform.NativeImage;
 import java.util.*;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -10,7 +9,6 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -26,7 +24,6 @@ import smp.carpet428.network.*;
  * buscador, lista de zonas y acciones de la zona seleccionada.
  */
 final class ExplorationMapScreen extends UiScreen {
-    private static final int TILE = 128;
     private static final int HEADER_H = 44;
     private static final int FOOTER_H = 18;
     private static final int SIDE_W = 172;
@@ -38,13 +35,27 @@ final class ExplorationMapScreen extends UiScreen {
     private static final String[] DIM_NAMES = {"Overworld", "Nether", "End"};
 
     private List<ExplorationMapOpenPayload.Area> areas;
-    private final Map<Key, Identifier> tiles = new HashMap<>();
-    private final Set<Key> requested = new HashSet<>();
+    private final MapTileLayer layer = new MapTileLayer();
     private String dimension;
+    /** Zoom mínimo: un píxel son 32 bloques (nivel de tesela más alejado). */
+    private static final double MIN_ZOOM = 1.0 / (1 << smp.carpet428.exploration.MapTiles.MAX_LEVEL);
     private double centerX, centerZ, zoom = 1;
     private int maxRequests;
     private float mspt;
     private long lastStatusRequest;
+    private int lastStatusCell = Integer.MIN_VALUE;
+    /** Demás jugadores de la dimensión según el servidor (vacío si la regla mapShowAllPlayers está apagada). */
+    private List<ExplorationMapStatusPayload.Player> serverPlayers = List.of();
+    private String serverPlayersDimension = "";
+    /** Último bioma que dio el servidor y para qué bloque. */
+    /** Biomas que ha mandado el servidor, por cuadrado de 64×64: "dimensión x z" → id por celda de 4×4. */
+    private static final Map<String, List<String>> BIOME_AREAS = new LinkedHashMap<>(256, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, List<String>> e) { return size() > 4096; }
+    };
+    /** Conexión a la que pertenecen los biomas guardados: al cambiar de mundo o servidor se tiran. */
+    private static Object biomeConnection;
+    /** El último bioma mostrado, para no dejar el hueco vacío mientras llega el siguiente. */
+    private String lastBiome = "";
 
     private boolean dragging, selecting, formOpen;
     private boolean showChunkGrid, showRegionGrid, showLabels = true, showWaypoints = true, stateRequested;
@@ -87,9 +98,21 @@ final class ExplorationMapScreen extends UiScreen {
         if (maxReqButton != null) maxReqButton.setLabel("Peticiones: " + maxRequests);
     }
 
-    void acceptMspt(float value) {
-        mspt = value;
+    void acceptRegions(ExplorationMapRegionsPayload p) { layer.acceptRegions(p); }
+
+    void acceptStatus(String requestedDimension, ExplorationMapStatusPayload p) {
+        mspt = p.mspt();
+        if (p.hasPlayers()) {
+            serverPlayers = p.players();
+            serverPlayersDimension = requestedDimension;
+        }
+        if (p.biomes().size() == ExplorationMapStatusPayload.CELLS * ExplorationMapStatusPayload.CELLS)
+            BIOME_AREAS.put(areaKey(requestedDimension, p.x(), p.z()), p.biomes());
     }
+
+    /** Dimensión de la última petición de estado, para saber a qué se refiere la respuesta. */
+    private static String statusDimension = "";
+    static String statusDimension() { return statusDimension; }
 
     // ---------------------------------------------------------------- layout
 
@@ -387,7 +410,7 @@ final class ExplorationMapScreen extends UiScreen {
             double wBlocks = (a.maxChunkX() - a.minChunkX() + 1) * 16.0;
             double hBlocks = (a.maxChunkZ() - a.minChunkZ() + 1) * 16.0;
             double z = Math.min((mapR - mapL) * 0.7 / wBlocks, (mapB - mapT) * 0.7 / hBlocks);
-            zoom = Math.max(.0625, Math.min(16, z));
+            zoom = Math.max(MIN_ZOOM, Math.min(16, z));
         }
     }
 
@@ -398,31 +421,23 @@ final class ExplorationMapScreen extends UiScreen {
     }
 
     private void zoomBy(double steps) {
-        zoom = Math.max(.0625, Math.min(16, zoom * Math.pow(1.18, steps)));
+        zoom = Math.max(MIN_ZOOM, Math.min(16, zoom * Math.pow(1.18, steps)));
     }
 
     private void zoomTo(double z) {
         zoom = z;
     }
 
+    /** Vuelve a leer en el servidor las regiones que se ven y olvida lo que el cliente tenía guardado de esta dimensión. */
     private void reloadLoaded() {
         List<ExplorationMapClearCachePayload.TileCoord> coords = new ArrayList<>();
-        if (minecraft != null) {
-            for (var e : tiles.entrySet()) {
-                coords.add(new ExplorationMapClearCachePayload.TileCoord(e.getKey().x, e.getKey().z));
-                minecraft.getTextureManager().release(e.getValue());
-            }
-        }
-        tiles.clear();
+        for (long r : layer.visibleRegions()) coords.add(new ExplorationMapClearCachePayload.TileCoord(smp.carpet428.exploration.MapTiles.unpackX(r), smp.carpet428.exploration.MapTiles.unpackZ(r)));
+        layer.forgetDimension();
         ClientPlayNetworking.send(new ExplorationMapClearCachePayload(dimension, true, coords));
     }
 
     private void clearCache() {
-        if (minecraft != null) {
-            for (Identifier id : tiles.values()) minecraft.getTextureManager().release(id);
-        }
-        tiles.clear();
-        requested.clear();
+        layer.forgetDimension();
         ClientPlayNetworking.send(new ExplorationMapClearCachePayload(dimension, false, List.of()));
     }
 
@@ -480,6 +495,7 @@ final class ExplorationMapScreen extends UiScreen {
         if (dimension.equals(next)) return;
         clear();
         dimension = next;
+        serverPlayers = List.of();
         centerX = centerZ = 0;
         zoom = 1;
         selecting = false;
@@ -494,25 +510,10 @@ final class ExplorationMapScreen extends UiScreen {
         return dimension;
     }
 
-    void accept(ExplorationMapTilePayload p) {
-        if (!p.dimension().equals(dimension) || p.colors().length != TILE * TILE) return;
-        Key key = new Key(p.dimension(), p.regionX(), p.regionZ());
-        Identifier old = tiles.remove(key);
-        if (old != null) minecraft.getTextureManager().release(old);
-        NativeImage image = new NativeImage(TILE, TILE, false);
-        for (int z = 0; z < TILE; z++) {
-            for (int x = 0; x < TILE; x++) {
-                image.setPixel(x, z, p.colors()[z * TILE + x]);
-            }
-        }
-        DynamicTexture texture = new DynamicTexture(() -> "carpet428-map", image);
-        // El hash de un record no sirve de identificador (coordenadas desplazadas 31 pueden chocar):
-        // se usa la dirección real del trozo para que uno nunca sustituya la textura de otro.
-        Identifier id = Identifier.fromNamespaceAndPath("carpet428", "map/" + key.dimension.replace(':', '_') + "/" + key.x + "_" + key.z);
-        minecraft.getTextureManager().register(id, texture);
-        tiles.put(key, id);
-        requested.remove(key);
-    }
+    void accept(ExplorationMapTilePayload p) { layer.accept(p); }
+
+    /** El servidor confirma que la tesela que ya teníamos sigue igual. */
+    void acceptUnchanged(ExplorationMapTileUnchangedPayload p) { layer.acceptUnchanged(p); }
 
     // ---------------------------------------------------------------- render
 
@@ -520,12 +521,6 @@ final class ExplorationMapScreen extends UiScreen {
     public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float d) {
         computeLayout();
         layoutWidgets();
-        long now = System.currentTimeMillis();
-        if (now - lastStatusRequest >= 1000) {
-            lastStatusRequest = now;
-            ClientPlayNetworking.send(new ExplorationMapStatusRequestPayload());
-        }
-
         int l = mapL, t = mapT, r = mapR, b = mapB;
         int cx = (l + r) / 2;
         int cy = (t + b) / 2;
@@ -536,9 +531,11 @@ final class ExplorationMapScreen extends UiScreen {
         int pz = inMap ? my : cy;
         int wx = (int) Math.floor(centerX + (px - cx) / zoom);
         int wz = (int) Math.floor(centerZ + (pz - cy) / zoom);
+        requestStatus(wx, wz);
         int chunkX = Math.floorDiv(wx, 16);
         int chunkZ = Math.floorDiv(wz, 16);
-        String subtitle = wx + ", " + wz + "  ·  chunk " + chunkX + ", " + chunkZ
+        String biome = biomeName(wx, wz);
+        String subtitle = (biome.isEmpty() ? "" : biome + "  ·  ") + wx + ", " + wz + "  ·  chunk " + chunkX + ", " + chunkZ
             + "  ·  región " + Math.floorDiv(chunkX, 32) + ", " + Math.floorDiv(chunkZ, 32);
         int subMax = dimTabs[0].getX() - panelX - 30 - (Menu428Screen.isMenuChild(this) ? 70 : 0);
         drawWindowFrame(c, "Mapa · " + shortDim(), Theme428.ellipsize(font, subtitle, Math.max(40, subMax)));
@@ -547,24 +544,15 @@ final class ExplorationMapScreen extends UiScreen {
         // Mapa
         c.fill(l, t, r, b, 0xFF0E1015);
         c.enableScissor(l, t, r, b);
-        request(l, t, r, b, cx, cy);
-        for (var entry : tiles.entrySet()) {
-            Key key = entry.getKey();
-            if (!key.dimension.equals(dimension)) continue;
-            int x = (int) Math.floor(cx + (key.x * TILE - centerX) * zoom);
-            int y = (int) Math.floor(cy + (key.z * TILE - centerZ) * zoom);
-            int x2 = (int) Math.ceil(x + TILE * zoom);
-            int y2 = (int) Math.ceil(y + TILE * zoom);
-            if (x2 > l && x < r && y2 > t && y < b) {
-                c.blit(RenderPipelines.GUI_TEXTURED, entry.getValue(), x, y, 0, 0, x2 - x, y2 - y, TILE, TILE, TILE, TILE);
-            }
-        }
+        layer.draw(c, dimension, l, t, r, b, cx, cy, centerX, centerZ, zoom, maxRequests);
         grid(c, l, t, r, b, cx, cy);
-        var hoveredWp = inMap && !dragging ? waypointAt(mx, my) : null;
-        var hovered = inMap && !dragging && hoveredWp == null ? areaAt(mx, my) : null;
+        List<MapPlayer> players = mapPlayers();
+        var hoveredPlayer = inMap && !dragging ? playerAt(players, mx, my, cx, cy) : null;
+        var hoveredWp = inMap && !dragging && hoveredPlayer == null ? waypointAt(mx, my) : null;
+        var hovered = inMap && !dragging && hoveredPlayer == null && hoveredWp == null ? areaAt(mx, my) : null;
         drawAreas(c, l, t, r, b, cx, cy, hovered);
         drawWaypoints(c, l, t, r, b, cx, cy, hoveredWp);
-        playerCursor(c, cx, cy);
+        drawPlayers(c, players, l, t, r, b, cx, cy, hoveredPlayer);
         c.disableScissor();
         c.outline(l, t, r - l, b - t, Theme428.BORDER_SUBTLE);
 
@@ -577,8 +565,8 @@ final class ExplorationMapScreen extends UiScreen {
         String status = String.format(Locale.ROOT, "%.1f mspt", mspt);
         c.text(font, status, panelX + 12, fy + 4, msptColor, false);
         int sx = panelX + 12 + font.width(status);
-        if (!requested.isEmpty()) {
-            String loading = "  ·  cargando " + requested.size();
+        if (layer.pending() > 0) {
+            String loading = "  ·  cargando " + layer.pending();
             c.text(font, loading, sx, fy + 4, Theme428.TEXT_MUTED, false);
             sx += font.width(loading);
         }
@@ -595,6 +583,16 @@ final class ExplorationMapScreen extends UiScreen {
 
         if (!formOpen && isCloseButtonHit(mx, my)) {
             c.setTooltipForNextFrame(font, Component.literal("Cerrar"), mx, my);
+        } else if (hoveredPlayer != null) {
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.literal(hoveredPlayer.self ? hoveredPlayer.name + " §7(tú)" : hoveredPlayer.name));
+            lines.add(Component.literal("§7" + (int) Math.floor(hoveredPlayer.x) + ", " + (int) Math.floor(hoveredPlayer.z)));
+            if (!hoveredPlayer.self && playerInDimension()) {
+                double dx = hoveredPlayer.x - minecraft.player.getX();
+                double dz = hoveredPlayer.z - minecraft.player.getZ();
+                lines.add(Component.literal("§7a " + Math.round(Math.sqrt(dx * dx + dz * dz)) + " bloques"));
+            }
+            c.setComponentTooltipForNextFrame(font, lines, mx, my);
         } else if (hoveredWp != null) {
             List<Component> lines = new ArrayList<>();
             lines.add(Component.literal(hoveredWp.name));
@@ -707,29 +705,6 @@ final class ExplorationMapScreen extends UiScreen {
         c.text(font, Theme428.ellipsize(font, bounds, formW - 24), formX + 12, formY + 19, Theme428.TEXT_SECONDARY, false);
         nameField.renderBox(c, formX + 12, formY + 40, formW - 24, 19, mx, my, d);
         Theme428.drawFooter(c, formX, formY + formH - 36, formW, formY + formH);
-    }
-
-    private void request(int l, int t, int r, int b, int cx, int cy) {
-        if (requested.size() >= maxRequests) return;
-        int minX = (int) Math.floor(centerX + (l - cx) / zoom);
-        int maxX = (int) Math.ceil(centerX + (r - cx) / zoom);
-        int minZ = (int) Math.floor(centerZ + (t - cy) / zoom);
-        int maxZ = (int) Math.ceil(centerZ + (b - cy) / zoom);
-        int crx = Math.floorDiv((int) centerX, TILE);
-        int crz = Math.floorDiv((int) centerZ, TILE);
-        List<Key> todo = new ArrayList<>();
-        for (int z = Math.floorDiv(minZ, TILE); z <= Math.floorDiv(maxZ, TILE); z++) {
-            for (int x = Math.floorDiv(minX, TILE); x <= Math.floorDiv(maxX, TILE); x++) {
-                Key key = new Key(dimension, x, z);
-                if (!tiles.containsKey(key) && !requested.contains(key)) todo.add(key);
-            }
-        }
-        todo.sort(Comparator.comparingInt(key -> Math.abs(key.x - crx) + Math.abs(key.z - crz)));
-        for (Key key : todo) {
-            if (requested.size() >= maxRequests) break;
-            requested.add(key);
-            ClientPlayNetworking.send(new ExplorationMapTileRequestPayload(dimension, key.x, key.z));
-        }
     }
 
     /** Zona bajo el cursor; si hay varias, la más pequeña (la que está encima). */
@@ -894,14 +869,193 @@ final class ExplorationMapScreen extends UiScreen {
         }
     }
 
-    private void playerCursor(GuiGraphicsExtractor c, int cx, int cy) {
-        if (!playerInDimension()) return;
-        double px = cx + (minecraft.player.getX() - centerX) * zoom;
-        double py = cy + (minecraft.player.getZ() - centerZ) * zoom;
-        int ix = (int) Math.floor(px);
-        int iy = (int) Math.floor(py);
-        c.fill(ix - 4, iy - 4, ix + 4, iy + 4, 0xFFE05A5A);
-        c.fill(ix - 2, iy - 2, ix + 2, iy + 2, Theme428.TEXT_PRIMARY);
+    // ---------------------------------------------------------------- jugadores y bioma
+
+    /**
+     * Pide el estado al servidor cada 2 s, o antes (150 ms) si el ratón pasa a otro trozo de 4×4 bloques, para el bioma.
+     * La lista de jugadores el servidor la manda como mucho cada 2 s.
+     */
+    private static String areaKey(String dimension, int x, int z) {
+        int a = ExplorationMapStatusPayload.AREA;
+        return dimension + " " + Math.floorDiv(x, a) + " " + Math.floorDiv(z, a);
+    }
+
+    /**
+     * Pide estado al servidor: enseguida si el cuadrado de biomas bajo el ratón no está aún (el servidor ignora lo que
+     * llegue a menos de 100 ms) y, si no, cada 2 s para la lista de jugadores y el mspt.
+     */
+    private void requestStatus(int wx, int wz) {
+        long now = System.currentTimeMillis();
+        if (biomeConnection != minecraft.getConnection()) { biomeConnection = minecraft.getConnection(); BIOME_AREAS.clear(); }
+        String key = areaKey(dimension, wx, wz);
+        int cell = key.hashCode();
+        boolean need = !BIOME_AREAS.containsKey(key) && (cell != lastStatusCell || now - lastStatusRequest >= 600);
+        if (now - lastStatusRequest < (need ? 110 : 2000)) return;
+        lastStatusRequest = now;
+        lastStatusCell = cell;
+        statusDimension = dimension;
+        ClientPlayNetworking.send(new ExplorationMapStatusRequestPayload(dimension, wx, wz));
+    }
+
+    /** Nombre del bioma: del propio cliente si tiene el chunk cargado y si no, lo último que dijo el servidor cerca. */
+    private String biomeName(int wx, int wz) {
+        String id = "";
+        // El cliente devuelve un EmptyLevelChunk (todo Plains) para lo que no tiene, aunque hasChunk diga que sí: solo
+        // vale un chunk de verdad. Y se lee directo del chunk porque getBiome mezcla cuartos de chunks vecinos.
+        var chunk = playerInDimension() ? minecraft.level.getChunkSource().getChunk(wx >> 4, wz >> 4, net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false) : null;
+        if (chunk != null && !(chunk instanceof net.minecraft.world.level.chunk.EmptyLevelChunk)) {
+            int y = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, wx & 15, wz & 15) - 1;
+            id = chunk.getNoiseBiome(wx >> 2, y >> 2, wz >> 2).unwrapKey().map(k -> k.identifier().toString()).orElse("");
+        } else {
+            List<String> area = BIOME_AREAS.get(areaKey(dimension, wx, wz));
+            if (area == null) return lastBiome; // Aún no ha llegado: se queda el último.
+            int c = ExplorationMapStatusPayload.CELLS;
+            id = area.get(Math.floorMod(wz, ExplorationMapStatusPayload.AREA) / 4 * c + Math.floorMod(wx, ExplorationMapStatusPayload.AREA) / 4);
+        }
+        Identifier key = id.isEmpty() ? null : Identifier.tryParse(id);
+        lastBiome = key == null ? "" : Component.translatable("biome." + key.getNamespace() + "." + key.getPath()).getString();
+        return lastBiome;
+    }
+
+    private record MapPlayer(String name, String uuid, double x, double z, float yaw, boolean self) { }
+
+    /**
+     * Jugadores a pintar: los que el cliente ve (posición al momento) y los que manda el servidor si la regla
+     * mapShowAllPlayers está activa. Tú vas el último para quedar encima.
+     */
+    private List<MapPlayer> mapPlayers() {
+        Map<String, MapPlayer> out = new LinkedHashMap<>();
+        // Si deja de llegar la lista se queda la última posición conocida; quien sale del servidor (ya no está en el
+        // tabulador) se quita al momento, sin esperar a la siguiente lista.
+        var connection = minecraft.getConnection();
+        if (serverPlayersDimension.equals(dimension)) {
+            for (var p : serverPlayers) if (connection == null || connection.getPlayerInfo(p.uuid()) != null) out.put(p.uuid().toString(), new MapPlayer(p.name(), p.uuid().toString(), p.x(), p.z(), p.yaw(), false));
+        }
+        if (playerInDimension()) {
+            for (var p : minecraft.level.players()) {
+                if (p == minecraft.player || (p.isSpectator() && !minecraft.player.isSpectator())) continue;
+                out.put(p.getUUID().toString(), new MapPlayer(p.getScoreboardName(), p.getUUID().toString(), p.getX(), p.getZ(), p.getYRot(), false));
+            }
+            var me = minecraft.player;
+            out.remove(me.getUUID().toString());
+            out.put(me.getUUID().toString(), new MapPlayer(me.getScoreboardName(), me.getUUID().toString(), me.getX(), me.getZ(), me.getYRot(), true));
+        }
+        return new ArrayList<>(out.values());
+    }
+
+    private double playerScreenX(MapPlayer p, int cx) { return cx + (p.x - centerX) * zoom; }
+    private double playerScreenY(MapPlayer p, int cy) { return cy + (p.z - centerZ) * zoom; }
+
+    private MapPlayer playerAt(List<MapPlayer> players, double mx, double my, int cx, int cy) {
+        for (int i = players.size() - 1; i >= 0; i--) {
+            var p = players.get(i);
+            if (Math.abs(mx - playerScreenX(p, cx)) <= 5 && Math.abs(my - playerScreenY(p, cy)) <= 5) return p;
+        }
+        return null;
+    }
+
+    /**
+     * Color de cada jugador en la barra de localización: el que tenga su icono (equipo, /waypoint) si el cliente lo
+     * sigue, y si no el que saca el juego de su UUID, igual que la barra.
+     */
+    private Map<String, Integer> locatorColors() {
+        Map<String, Integer> out = new HashMap<>();
+        var connection = minecraft.getConnection();
+        if (connection == null || minecraft.player == null) return out;
+        connection.getWaypointManager().forEachWaypoint(minecraft.player, w -> w.id().left().ifPresent(id ->
+            w.icon().color.ifPresent(color -> out.put(id.toString(), color))));
+        return out;
+    }
+
+    private static int locatorColor(Map<String, Integer> colors, String uuid) {
+        Integer color = colors.get(uuid);
+        if (color != null) return 0xFF000000 | color;
+        return 0xFF000000 | net.minecraft.util.ARGB.setBrightness(net.minecraft.util.ARGB.color(255, java.util.UUID.fromString(uuid).hashCode()), 0.9F);
+    }
+
+    private void drawPlayers(GuiGraphicsExtractor c, List<MapPlayer> players, int l, int t, int r, int b, int cx, int cy, MapPlayer hovered) {
+        Map<String, Integer> colors = locatorColors();
+        for (var p : players) {
+            double px = playerScreenX(p, cx), py = playerScreenY(p, cy);
+            if (px < l - 70 || px > r + 70 || py < t - 20 || py > b + 20) continue;
+            boolean over = p == hovered;
+            int color = locatorColor(colors, p.uuid);
+            int edge = over ? 0xFFF4F4F4 : color;
+            int hx = (int) Math.round(px) - 4, hy = (int) Math.round(py) - 4;
+            c.fill(hx - 2, hy - 1, hx + 10, hy + 10, 0x50000000);
+            c.fill(hx - 1, hy - 1, hx + 9, hy + 9, edge);
+            drawArrow(c, hx + 4, hy + 4, p.yaw, p.self ? 0xFFF4F4F4 : 0xFFD0D0D0, color);
+            PlayerFaces.draw(c, p.name, p.uuid, hx, hy, 8);
+            if (!p.self && (showLabels || over)) {
+                String name = Theme428.ellipsize(font, p.name, 90);
+                int tw = font.width(name);
+                int tx = hx + 4 - tw / 2, ty = hy + 11;
+                c.fill(tx - 2, ty - 1, tx + tw + 2, ty + 9, 0xB0000000);
+                c.text(font, name, tx, ty, over ? Theme428.TEXT_PRIMARY : 0xFFE6E6E6, false);
+            }
+        }
+    }
+
+    /*
+     * Flecha de dirección en pixel art: siempre los mismos píxeles, sea cual sea el zoom, y gira alrededor de la cara
+     * en 8 posiciones. Hay dos dibujos (recta hacia arriba y diagonal hacia arriba-derecha) y el resto sale de girarlos
+     * 90°. Cada dibujo va en coordenadas respecto al centro de la cara (la cara ocupa -4..3 en x e y, su borde -5 y 4).
+     * '#' relleno, 'o' contorno.
+     */
+    private static final String[] ARROW_UP = {
+        "...oo...",
+        "..o##o..",
+        ".o####o.",
+        "o######o",
+        "oooooooo"};
+    private static final int ARROW_UP_X = -4, ARROW_UP_Y = -10;
+    private static final String[] ARROW_DIAGONAL = {
+        "oooooo",
+        "o####o",
+        ".o###o",
+        "..o##o",
+        "...o#o",
+        "....oo"};
+    private static final int ARROW_DIAGONAL_X = 3, ARROW_DIAGONAL_Y = -9;
+    /** [dirección 0..7, de 45° en 45° empezando arriba y en sentido horario] → {x, y, 1 si es relleno} por píxel. */
+    private static final int[][][] ARROWS = new int[8][][];
+    static {
+        int[][] up = arrowPixels(ARROW_UP, ARROW_UP_X, ARROW_UP_Y), diagonal = arrowPixels(ARROW_DIAGONAL, ARROW_DIAGONAL_X, ARROW_DIAGONAL_Y);
+        for (int i = 0; i < 4; i++) {
+            ARROWS[i * 2] = up;
+            ARROWS[i * 2 + 1] = diagonal;
+            up = rotateArrow(up);
+            diagonal = rotateArrow(diagonal);
+        }
+    }
+
+    private static int[][] arrowPixels(String[] rows, int ox, int oy) {
+        List<int[]> out = new ArrayList<>();
+        for (int y = 0; y < rows.length; y++) {
+            for (int x = 0; x < rows[y].length(); x++) {
+                char ch = rows[y].charAt(x);
+                if (ch != '.') out.add(new int[] {ox + x, oy + y, ch == '#' ? 1 : 0});
+            }
+        }
+        return out.toArray(new int[0][]);
+    }
+
+    /** Gira 90° en sentido horario alrededor del centro de la cara: el píxel (x, y) pasa a (-y-1, x). */
+    private static int[][] rotateArrow(int[][] pixels) {
+        int[][] out = new int[pixels.length][];
+        for (int i = 0; i < pixels.length; i++) out[i] = new int[] {-pixels[i][1] - 1, pixels[i][0], pixels[i][2]};
+        return out;
+    }
+
+    /** Yaw 0 = sur (+Z), que en el mapa es abajo; la dirección se redondea a la más cercana de las 8. */
+    private static void drawArrow(GuiGraphicsExtractor c, int centerX, int centerY, float yaw, int fill, int outline) {
+        double rad = Math.toRadians(yaw);
+        double angle = Math.atan2(-Math.sin(rad), -Math.cos(rad));
+        int dir = Math.floorMod((int) Math.round(angle / (Math.PI / 4)), 8);
+        for (int[] px : ARROWS[dir]) {
+            int x = centerX + px[0], y = centerY + px[1];
+            c.fill(x, y, x + 1, y + 1, px[2] == 1 ? fill : outline);
+        }
     }
 
     private void gridLines(GuiGraphicsExtractor c, int l, int t, int r, int b, int cx, int cy, int spacing, int color) {
@@ -1064,7 +1218,7 @@ final class ExplorationMapScreen extends UiScreen {
         int cx = (mapL + mapR) / 2;
         int cy = (mapT + mapB) / 2;
         double old = zoom;
-        zoom = Math.max(.0625, Math.min(16, zoom * Math.pow(1.18, v)));
+        zoom = Math.max(MIN_ZOOM, Math.min(16, zoom * Math.pow(1.18, v)));
         centerX += (x - cx) * (1 / old - 1 / zoom);
         centerZ += (y - cy) * (1 / old - 1 / zoom);
         return true;
@@ -1119,12 +1273,6 @@ final class ExplorationMapScreen extends UiScreen {
     }
 
     private void clear() {
-        if (minecraft != null) {
-            for (Identifier id : tiles.values()) minecraft.getTextureManager().release(id);
-        }
-        tiles.clear();
-        requested.clear();
+        layer.release();
     }
-
-    private record Key(String dimension, int x, int z) { }
 }
