@@ -124,7 +124,7 @@ final class FinderScreen extends MenuSubScreen {
         if (r == null) return;
         if (r.containers == null) r.containers = List.of();
         result = r;
-        if (r.marked) setFooter("Cofres marcados en verde: sigue las partículas (10 s).", false);
+        if (r.marked) setFooter("Cofres marcados en verde: sigue la ruta (30 s).", false);
         if (r.error == null || r.error.isEmpty()) {
             RECENT.remove(r.item);
             RECENT.add(0, r.item);

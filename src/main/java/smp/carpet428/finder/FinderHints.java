@@ -19,7 +19,7 @@ public final class FinderHints {
     private static final List<Hint> HINTS=new ArrayList<>();
     private FinderHints() { }
     public static void preview(ServerPlayer player,FinderPlace place){HINTS.removeIf(h->h.player.equals(player.getUUID())&&h.kind==Kind.PREVIEW);HINTS.add(new Hint(player.getUUID(),player.level(),edges(place),60,Kind.PREVIEW,ParticleTypes.END_ROD));}
-    public static final int MARK_TICKS=200;
+    public static final int MARK_TICKS=600;
     /**
      * Con el mod en el cliente: cajas verdes a través de las paredes y ruta con pathfinding (ChestGuide).
      * Sin él: la ruta recta de partículas de siempre, desde el jugador a los cofres a menos de 128 bloques.
