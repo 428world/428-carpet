@@ -218,6 +218,20 @@ public final class Menu428Screen extends UiScreen {
         }
     }
 
+    /** Abre un apartado directamente con su tecla, sin pasar por el menú (sin «← Menú»). */
+    static void openDirect(net.minecraft.client.Minecraft mc, String id) {
+        Screen local = switch (id) {
+            case "waypoints" -> new WaypointsScreen(null);
+            case "finder" -> new FinderScreen(null);
+            case "inventories" -> new InventoriesScreen(null);
+            default -> null;
+        };
+        if (local != null) { mc.gui.setScreen(local); return; }
+        if (!ClientPlayNetworking.canSend(ScreenOpenRequestPayload.ID)) return;
+        RegistryScreen.openNext = "registry".equals(id);
+        ClientPlayNetworking.send(new ScreenOpenRequestPayload(id));
+    }
+
     /** Abre el cuadro de nueva nota; si la regla está apagada y eres OP, la activa antes. */
     private void openNoteInput(DockState s) {
         if (minecraft == null || (!s.todoList && !s.isOp)) return;

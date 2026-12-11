@@ -11,22 +11,36 @@ import smp.carpet428.client.ui.UiScreen;
 
 /**
  * El dock de 428 se abre manteniendo la tecla de la lista de jugadores vanilla (Tab por defecto).
- * El menú 428 tiene su propia tecla, configurable en Controles (K por defecto).
+ * El menú 428 tiene su propia tecla, configurable en Controles (K por defecto), y cada apartado puede tener la suya
+ * (sin asignar por defecto).
  */
 public final class ScreenKeybinds {
     public static KeyMapping menuKey;
+    /** Un atajo por apartado del menú, sin tecla por defecto (se asignan en Controles). */
+    private static final String[] SECTIONS = {"exploration", "waypoints", "finder", "guide", "projects", "perimeters", "actions", "inventories", "stats", "registry", "rules"};
+    private static final KeyMapping[] SECTION_KEYS = new KeyMapping[SECTIONS.length];
 
     private ScreenKeybinds() {}
 
     public static void register() {
         menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
             "key.carpet428.menu", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, KeyMapping.Category.register(smp.carpet428.Carpet428.id("main"))));
+        KeyMapping.Category sections = KeyMapping.Category.register(smp.carpet428.Carpet428.id("sections"));
+        for (int i = 0; i < SECTIONS.length; i++) {
+            SECTION_KEYS[i] = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.carpet428.open." + SECTIONS[i], InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), sections));
+        }
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             DockOverlay428.tick(client, client.options.keyPlayerList.isDown());
             while (menuKey.consumeClick()) {
                 if (client.gui.screen() == null && client.player != null) {
                     client.gui.setScreen(new Menu428Screen(null));
+                }
+            }
+            for (int i = 0; i < SECTIONS.length; i++) {
+                while (SECTION_KEYS[i].consumeClick()) {
+                    if (client.gui.screen() == null && client.player != null) Menu428Screen.openDirect(client, SECTIONS[i]);
                 }
             }
         });
