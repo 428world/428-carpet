@@ -148,10 +148,18 @@ public final class ChestGuide {
                 Vec3 prev = player.position().add(0, TRAIL, 0);
                 for (int i = 1; i < s.size(); i++) {
                     Vec3 next = Vec3.atBottomCenterOf(s.get(i)).add(0, TRAIL, 0);
-                    line(points, prev, next);
+                    stairs(points, prev, next);
                     prev = next;
                 }
-                line(points, prev, Vec3.atCenterOf(target));
+                // Hasta la cara del cofre a ras de suelo y luego recto hacia arriba, sin diagonal al centro.
+                Vec3 c = Vec3.atCenterOf(target);
+                double hx = c.x - prev.x, hz = c.z - prev.z, hd = Math.sqrt(hx * hx + hz * hz);
+                double k = hd <= 0.5 ? 0 : 1 - 0.5 / hd;
+                Vec3 face = new Vec3(prev.x + hx * k, prev.y, prev.z + hz * k);
+                line(points, prev, face);
+                line(points, face, new Vec3(face.x, c.y, face.z));
+                line(points, new Vec3(face.x, c.y, face.z), c);
+                points.add(c);
                 out.add(points);
                 continue;
             }
@@ -181,6 +189,22 @@ public final class ChestGuide {
             if (supported.test(p) && passable.test(p.above())) return p;
         }
         return null;
+    }
+
+    /**
+     * Tramo de la ruta andando. Si cambia de altura (un escalón o una caída, siempre entre celdas vecinas), va recto
+     * hasta el borde entre las dos celdas, sube o baja en vertical y sigue recto: escalera, no rampa en diagonal.
+     */
+    private static void stairs(List<Vec3> out, Vec3 a, Vec3 b) {
+        if (Math.abs(a.y - b.y) < 0.01) {
+            line(out, a, b);
+            return;
+        }
+        Vec3 edgeA = new Vec3((a.x + b.x) / 2, a.y, (a.z + b.z) / 2);
+        Vec3 edgeB = new Vec3(edgeA.x, b.y, edgeA.z);
+        line(out, a, edgeA);
+        line(out, edgeA, edgeB);
+        line(out, edgeB, b);
     }
 
     /** Puntos cada 0,5 bloques entre a y b (sin repetir b; lo pone el siguiente tramo). */
