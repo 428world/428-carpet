@@ -56,4 +56,38 @@ class ParticlePathTest {
         List<BlockPos> path = ParticlePath.find(w, new BlockPos(0, 5, 0), new BlockPos(10, 5, 0), 5000, 32);
         assertEquals(List.of(new BlockPos(0, 5, 0), new BlockPos(9, 5, 0)), ParticlePath.smooth(w, path));
     }
+
+    /** Suelo en y=0 en todo el mundo de prueba, más lo que se añada; se anda encima de lo sólido. */
+    private static Predicate<BlockPos> supported(Set<BlockPos> solid) {
+        return p -> p.getY() == 1 || solid.contains(p.below());
+    }
+
+    @Test
+    void andandoNoVuelaHastaUnCofreAlto() {
+        // Cofre a 6 de altura encima de una columna: por el aire iría recto; andando tiene que acabar en el suelo,
+        // junto a la columna, y luego subir por una escalera de bloques.
+        Set<BlockPos> solid = new HashSet<>();
+        for (int y = 1; y <= 5; y++) solid.add(new BlockPos(6, y, 0));
+        BlockPos chest = new BlockPos(6, 6, 0);
+        solid.add(chest);
+        for (int s = 1; s <= 4; s++) for (int y = 1; y <= s; y++) solid.add(new BlockPos(1 + s, y, 1));
+        Predicate<BlockPos> w = world(solid), sup = supported(solid);
+        List<BlockPos> path = ParticlePath.findWalking(w, sup, new BlockPos(0, 1, 0), chest, 20000, 32);
+        assertFalse(path.isEmpty());
+        for (BlockPos p : path) {
+            assertTrue(w.test(p) && w.test(p.above()), "sin sitio para el jugador: " + p);
+            assertTrue(sup.test(p), "flota en el aire: " + p);
+        }
+        assertTrue(ParticlePath.reaches(path.get(path.size() - 1), chest));
+        for (BlockPos p : ParticlePath.smoothWalking(w, sup, path)) assertTrue(sup.test(p));
+    }
+
+    @Test
+    void andandoNoSaltaMasDeUnBloque() {
+        // Muro de 2 de alto a lo ancho de todo el mundo: no se puede pasar a pie.
+        Set<BlockPos> solid = new HashSet<>();
+        for (int z = -40; z <= 40; z++) for (int y = 1; y <= 2; y++) solid.add(new BlockPos(3, y, z));
+        List<BlockPos> path = ParticlePath.findWalking(world(solid), supported(solid), new BlockPos(0, 1, 0), new BlockPos(6, 1, 0), 20000, 32);
+        assertTrue(path.isEmpty());
+    }
 }

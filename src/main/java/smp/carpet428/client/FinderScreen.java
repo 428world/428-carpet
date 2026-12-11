@@ -1,4 +1,6 @@
 package smp.carpet428.client;
+import smp.carpet428.finder.FinderHints;
+import net.minecraft.core.BlockPos;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 
@@ -317,7 +319,13 @@ final class FinderScreen extends MenuSubScreen {
         for (int i = 0; i < visible && i + listScroll < r.containers.size(); i++) {
             FinderNetworking.Hit h = r.containers.get(i + listScroll);
             int ry = y + i * (ROW_H + 2);
-            Theme428.drawCard(c, x, ry, w - 8, ROW_H, Theme428.CARD_ALT_BG, Theme428.BORDER_SUBTLE);
+            // Clic en un cofre de tu dimensión: se marca solo ese y se cierra la pantalla para seguir la ruta.
+            boolean here = h.dist >= 0, rowHover = here && over(x, ry, w - 8, ROW_H, mx, my);
+            Theme428.drawCard(c, x, ry, w - 8, ROW_H, rowHover ? Theme428.CARD_HOVER : Theme428.CARD_ALT_BG, rowHover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+            if (here) {
+                BlockPos pos = new BlockPos(h.x, h.y, h.z);
+                hits.add(new Hit(x, ry, w - 8, ROW_H, () -> { ChestGuide.mark(List.of(pos), FinderHints.MARK_TICKS); onClose(); }));
+            }
             String left = blockName(h.block) + "  " + h.x + ", " + h.y + ", " + h.z + "  ·  " + fmtStacks(item, h.amount, false);
             String right = h.dist >= 0 ? h.dist + " m" : dimName(h.dimension);
             if (multi) right = h.place + "  ·  " + right;

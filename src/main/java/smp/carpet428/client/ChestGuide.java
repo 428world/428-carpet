@@ -23,7 +23,7 @@ import smp.carpet428.finder.ParticlePath;
  */
 public final class ChestGuide {
     private static final int FILL = 0x7CE05A, EDGE = 0xA6FF85;
-    private static final int PATHS = 3, PATH_RANGE = 64, MAX_NODES = 12000;
+    private static final int PATHS = 3, PATH_RANGE = 64, MAX_NODES = 12000, WALK_NODES = 20000;
     private static final DustParticleOptions DUST = new DustParticleOptions(0x8CFF6A, 1.1f);
     private static List<BlockPos> marked = List.of();
     private static List<List<Vec3>> routes = List.of();
@@ -61,7 +61,7 @@ public final class ChestGuide {
             Gizmos.cuboid(box.deflate(0.004), GizmoStyle.fill(0x33000000 | FILL)).setAlwaysOnTop();
             Gizmos.cuboid(box.inflate(0.004), GizmoStyle.stroke(0xF2000000 | EDGE, 2f)).setAlwaysOnTop();
         }
-        if (age++ % 10 == 0) routes = computeRoutes(level, client.player.getEyePosition());
+        if (age++ % 10 == 0) routes = computeRoutes(level, client.player);
         if (age % 2 != 0) return;
         int phase = age / 2;
         for (List<Vec3> route : routes) {
@@ -83,16 +83,35 @@ public final class ChestGuide {
         return box;
     }
 
-    private static List<List<Vec3>> computeRoutes(ClientLevel level, Vec3 eye) {
+    private static List<List<Vec3>> computeRoutes(ClientLevel level, net.minecraft.client.player.LocalPlayer player) {
+        Vec3 eye = player.getEyePosition();
         BlockPos start = BlockPos.containing(eye);
         List<BlockPos> near = new ArrayList<>();
         for (BlockPos p : marked) if (p.closerToCenterThan(eye, PATH_RANGE)) near.add(p);
         near.sort(Comparator.comparingDouble(p -> p.distToCenterSqr(eye)));
         List<List<Vec3>> out = new ArrayList<>();
         java.util.function.Predicate<BlockPos> passable = p -> level.isLoaded(p) && level.getBlockState(p).getCollisionShape(level, p).isEmpty();
+        // Se anda si hay suelo debajo o agua (nadando); el cofre de destino cuenta como suelo si estás encima.
+        java.util.function.Predicate<BlockPos> supported = p -> level.isLoaded(p.below())
+            && (!level.getBlockState(p.below()).getCollisionShape(level, p.below()).isEmpty() || !level.getFluidState(p).isEmpty());
+        BlockPos feet = player.getAbilities().flying ? null : ground(passable, supported, player.blockPosition());
         for (BlockPos target : near.subList(0, Math.min(PATHS, near.size()))) {
-            List<BlockPos> cells = ParticlePath.find(passable, start, target, MAX_NODES, PATH_RANGE + 8);
             List<Vec3> points = new ArrayList<>();
+            // Andando por el suelo; volando, o si a pie no hay camino, por el aire como antes.
+            List<BlockPos> walk = feet == null ? List.of() : ParticlePath.findWalking(passable, supported, feet, target, WALK_NODES, PATH_RANGE + 8);
+            if (!walk.isEmpty()) {
+                List<BlockPos> s = ParticlePath.smoothWalking(passable, supported, walk);
+                Vec3 prev = player.position().add(0, 0.4, 0);
+                for (int i = 1; i < s.size(); i++) {
+                    Vec3 next = Vec3.atBottomCenterOf(s.get(i)).add(0, 0.4, 0);
+                    line(points, prev, next);
+                    prev = next;
+                }
+                line(points, prev, Vec3.atCenterOf(target));
+                out.add(points);
+                continue;
+            }
+            List<BlockPos> cells = ParticlePath.find(passable, start, target, MAX_NODES, PATH_RANGE + 8);
             if (cells.isEmpty()) {
                 line(points, eye.add(0, -0.3, 0), Vec3.atCenterOf(target));
             } else {
@@ -108,6 +127,16 @@ public final class ChestGuide {
             out.add(points);
         }
         return out;
+    }
+
+    /** La celda de los pies en el suelo: la del jugador o, si está saltando o cayendo, hasta 4 por debajo. */
+    private static BlockPos ground(java.util.function.Predicate<BlockPos> passable, java.util.function.Predicate<BlockPos> supported, BlockPos at) {
+        for (int d = 0; d <= 4; d++) {
+            BlockPos p = at.below(d);
+            if (!passable.test(p)) return null;
+            if (supported.test(p) && passable.test(p.above())) return p;
+        }
+        return null;
     }
 
     /** Puntos cada 0,5 bloques entre a y b (sin repetir b; lo pone el siguiente tramo). */
