@@ -19,6 +19,21 @@ class PaletteNameTest {
     }
 
     @Test
+    void leePaletaMixta() {
+        // Bloques con propiedades fuera de las de por defecto (hojas, troncos tumbados…) van como {id, properties}.
+        CompoundTag leaves = new CompoundTag();
+        leaves.putString("id", "minecraft:acacia_leaves");
+        CompoundTag props = new CompoundTag();
+        props.putString("distance", "3");
+        leaves.put("properties", props);
+        ListTag palette = new ListTag();
+        palette.add(StringTag.valueOf("minecraft:grass_block"));
+        palette.add(leaves);
+        assertEquals("minecraft:grass_block", ExplorationMapService.paletteName(palette, 0));
+        assertEquals("minecraft:acacia_leaves", ExplorationMapService.paletteName(palette, 1));
+    }
+
+    @Test
     void leePaletaAntigua() {
         CompoundTag entry = new CompoundTag();
         entry.putString("Name", "minecraft:grass_block");

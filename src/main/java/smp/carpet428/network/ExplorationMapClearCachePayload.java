@@ -7,6 +7,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import smp.carpet428.Carpet428;
 
+/** Borra el resumen del mapa en el servidor: de las regiones de {@code tiles} (visibleOnly) o de toda la dimensión. */
 public record ExplorationMapClearCachePayload(String dimension, boolean visibleOnly, List<TileCoord> tiles) implements CustomPacketPayload {
 	public static final Type<ExplorationMapClearCachePayload> ID = new Type<>(Carpet428.id("exploration_map_clear_cache"));
 	public static final StreamCodec<RegistryFriendlyByteBuf, ExplorationMapClearCachePayload> CODEC = StreamCodec.ofMember(

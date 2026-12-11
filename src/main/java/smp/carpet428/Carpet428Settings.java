@@ -11,6 +11,9 @@ public class Carpet428Settings {
     public static boolean allowPlayerExploration = true;
 
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE})
+    public static boolean mapShowAllPlayers = true;
+
+    @Rule(categories = {"CARPET428", RuleCategory.FEATURE})
     public static boolean instamineDeepslate = false;
 
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE})
