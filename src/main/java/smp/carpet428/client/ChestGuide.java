@@ -144,8 +144,9 @@ public final class ChestGuide {
             // Andando por el suelo; volando, o si a pie no hay camino, por el aire como antes.
             List<BlockPos> walk = feet == null ? List.of() : ParticlePath.findWalking(passable, supported, feet, target, WALK_NODES, PATH_RANGE + 8);
             if (!walk.isEmpty()) {
-                List<BlockPos> s = ParticlePath.smoothWalking(passable, supported, walk);
-                Vec3 prev = player.position().add(0, TRAIL, 0);
+                List<BlockPos> s = ParticlePath.smoothWalking(walk);
+                // Por los centros de los bloques, en tramos rectos y giros en ángulo recto.
+                Vec3 prev = Vec3.atBottomCenterOf(s.get(0)).add(0, TRAIL, 0);
                 for (int i = 1; i < s.size(); i++) {
                     Vec3 next = Vec3.atBottomCenterOf(s.get(i)).add(0, TRAIL, 0);
                     stairs(points, prev, next);

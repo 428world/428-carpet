@@ -70,7 +70,7 @@ class ParticlePathTest {
         for (int y = 1; y <= 5; y++) solid.add(new BlockPos(6, y, 0));
         BlockPos chest = new BlockPos(6, 6, 0);
         solid.add(chest);
-        for (int s = 1; s <= 4; s++) for (int y = 1; y <= s; y++) solid.add(new BlockPos(1 + s, y, 1));
+        for (int s = 1; s <= 5; s++) for (int y = 1; y <= s; y++) solid.add(new BlockPos(1 + s, y, 1));
         Predicate<BlockPos> w = world(solid), sup = supported(solid);
         List<BlockPos> path = ParticlePath.findWalking(w, sup, new BlockPos(0, 1, 0), chest, 20000, 32);
         assertFalse(path.isEmpty());
@@ -79,7 +79,17 @@ class ParticlePathTest {
             assertTrue(sup.test(p), "flota en el aire: " + p);
         }
         assertTrue(ParticlePath.reaches(path.get(path.size() - 1), chest));
-        for (BlockPos p : ParticlePath.smoothWalking(w, sup, path)) assertTrue(sup.test(p));
+        for (int i = 1; i < path.size(); i++) {
+            BlockPos a = path.get(i - 1), b = path.get(i);
+            assertEquals(1, Math.abs(a.getX() - b.getX()) + Math.abs(a.getZ() - b.getZ()), "paso en diagonal: " + a + " -> " + b);
+        }
+        List<BlockPos> corners = ParticlePath.smoothWalking(path);
+        assertEquals(path.get(0), corners.get(0));
+        assertEquals(path.get(path.size() - 1), corners.get(corners.size() - 1));
+        for (int i = 1; i < corners.size(); i++) {
+            BlockPos a = corners.get(i - 1), b = corners.get(i);
+            assertTrue(a.getX() == b.getX() || a.getZ() == b.getZ(), "tramo en diagonal: " + a + " -> " + b);
+        }
     }
 
     @Test
