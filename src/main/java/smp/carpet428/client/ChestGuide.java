@@ -24,8 +24,10 @@ public final class ChestGuide {
     private static final int FILL = 0x7CE05A, EDGE = 0xA6FF85;
     private static final int PATHS = 3, PATH_RANGE = 64, MAX_NODES = 12000, WALK_NODES = 20000;
     private static final int ROUTE = 0x8CFF6A, ARROW = 0xE8FFD9;
-    /** Puntos de la ruta (cada medio bloque) que no se dibujan pegados al jugador, y separación entre flechas. */
-    private static final int SKIP = 2, ARROW_GAP = 6;
+    /** Puntos de la ruta (cada medio bloque) que no se dibujan pegados al jugador. */
+    private static final int SKIP = 2;
+    /** Separación entre flechas y largo de cada una, en bloques. */
+    private static final double ARROW_GAP = 3, ARROW_LEN = 0.9;
     /** Altura de la ruta andando sobre el suelo: un rastro a ras, no a la altura de la cintura. */
     private static final double TRAIL = 0.12;
     private static List<BlockPos> marked = List.of();
@@ -87,11 +89,31 @@ public final class ChestGuide {
             Gizmos.line(route.get(i), route.get(i + 1), ghost, width * 0.7f).setAlwaysOnTop();
         }
         if (!main) return;
-        // Flecha de 1 bloque cada 3, desplazándose medio bloque cada 2 ticks.
-        int phase = (age / 2) % ARROW_GAP;
-        for (int i = SKIP + phase; i + 2 < route.size(); i += ARROW_GAP) {
-            Gizmos.arrow(route.get(i), route.get(i + 2), 0xFF000000 | ARROW, 3f).setAlwaysOnTop();
+        // Flechas cada ARROW_GAP bloques medidos sobre la ruta, avanzando 0,25 bloques por tick. Cada flecha se queda
+        // en su tramo recto: si cae en una esquina, se acorta para no cortarla en diagonal.
+        double[] at = new double[route.size()];
+        for (int i = SKIP + 1; i < route.size(); i++) at[i] = at[i - 1] + route.get(i - 1).distanceTo(route.get(i));
+        for (int i = 0; i <= SKIP; i++) at[i] = 0;
+        double total = at[route.size() - 1];
+        int seg = SKIP;
+        for (double head = ARROW_LEN + (age * 0.25) % ARROW_GAP; head < total; head += ARROW_GAP) {
+            while (seg + 1 < route.size() - 1 && at[seg + 1] < head) seg++;
+            Vec3 dir = route.get(seg + 1).subtract(route.get(seg)).normalize();
+            int first = seg;
+            while (first > SKIP && route.get(first).subtract(route.get(first - 1)).normalize().dot(dir) > 0.999) first--;
+            double tail = Math.max(head - ARROW_LEN, at[first]);
+            if (head - tail < 0.35) continue;
+            Gizmos.arrow(along(route, at, seg, tail, first), along(route, at, seg, head, seg), 0xFF000000 | ARROW, 3f).setAlwaysOnTop();
         }
+    }
+
+    /** Punto a distancia d de la ruta, buscando su tramo desde el índice from hasta seg. */
+    private static Vec3 along(List<Vec3> route, double[] at, int seg, double d, int from) {
+        int i = from;
+        while (i < seg && at[i + 1] < d) i++;
+        double len = at[i + 1] - at[i];
+        double t = len <= 0 ? 0 : Math.min(1, Math.max(0, (d - at[i]) / len));
+        return route.get(i).lerp(route.get(i + 1), t);
     }
 
     /** Los dos bloques si es un cofre doble. */
