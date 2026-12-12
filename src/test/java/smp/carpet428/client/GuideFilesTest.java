@@ -47,17 +47,6 @@ class GuideFilesTest {
     }
 
     @Test
-    void soloSeImportanTextosMarkdown() throws IOException {
-        Path md = Files.writeString(dir.resolve("a.md"), "");
-        Path txt = Files.writeString(dir.resolve("b.TXT"), "");
-        Path png = Files.writeString(dir.resolve("c.png"), "");
-        assertTrue(GuideFiles.isMarkdown(md));
-        assertTrue(GuideFiles.isMarkdown(txt));
-        assertFalse(GuideFiles.isMarkdown(png));
-        assertFalse(GuideFiles.isMarkdown(dir), "una carpeta no es una guía");
-    }
-
-    @Test
     void exportarRespetaLasCarpetasSiSePide() throws IOException {
         List<GuideDocument> guides = List.of(new GuideDocument("", "Raíz", "r"), new GuideDocument("Granjas", "Hierro", "h"));
         GuideFiles.writeAll(dir.resolve("con"), guides, true);

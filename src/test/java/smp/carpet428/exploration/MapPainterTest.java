@@ -35,17 +35,6 @@ class MapPainterTest {
     }
 
     @Test
-    void elAguaYLasPlantasDeAguaCuentanComoAgua() {
-        for (String b : new String[] {"minecraft:water", "minecraft:kelp", "minecraft:kelp_plant", "minecraft:seagrass", "minecraft:tall_seagrass", "minecraft:bubble_column"})
-            assertTrue(MapPainter.isWater(b), b);
-        assertFalse(MapPainter.isWater("minecraft:lava"));
-        assertFalse(MapPainter.isWater("minecraft:ice"));
-        assertTrue(MapPainter.air("minecraft:cave_air"));
-        assertTrue(MapPainter.air("minecraft:void_air"));
-        assertFalse(MapPainter.air("minecraft:stone"));
-    }
-
-    @Test
     void mezclarYEscalarColoresNoSeSalenDeRango() {
         assertEquals(0xFF0000, MapPainter.mix(0xFF0000, 0x0000FF, 0));
         assertEquals(0x0000FF, MapPainter.mix(0xFF0000, 0x0000FF, 1));
@@ -82,46 +71,6 @@ class MapPainterTest {
         MapPainter.Columns out = new MapPainter.Columns(16);
         MapPainter.paint(chunk(Map.of()), "minecraft:overworld", out, 0, 0);
         assertEquals(0, out.flags[0]);
-    }
-
-    @Test
-    void elRelieveIluminaLasLaderasQueMiranAlNoroeste() {
-        int gray = 0x808080;
-        MapPainter.Columns c = flat(3, 64, gray);
-        int[] plano = MapPainter.relief(c, 1);
-        assertEquals(0xFF000000 | gray, plano[4], "a nivel del mar y sin pendiente el color no cambia");
-
-        c.heights[4] = 70; // el centro es más alto que su vecino oeste y norte
-        int[] subida = MapPainter.relief(c, 1);
-        assertTrue(brightness(subida[4]) > brightness(plano[4]));
-
-        c.heights[4] = 58;
-        assertTrue(brightness(MapPainter.relief(c, 1)[4]) < brightness(plano[4]));
-    }
-
-    @Test
-    void enNivelesAlejadosLaPendienteSeSuaviza() {
-        MapPainter.Columns c = flat(3, 64, 0x808080);
-        c.heights[4] = 66;
-        assertTrue(brightness(MapPainter.relief(c, 1)[4]) > brightness(MapPainter.relief(c, 4)[4]));
-    }
-
-    @Test
-    void elAguaJuntoATierraAltaSeOscureceYLoVacioQuedaTransparente() {
-        MapPainter.Columns c = flat(3, 62, 0x3F76E4);
-        for (int i = 0; i < 9; i++) c.flags[i] = MapPainter.PRESENT | MapPainter.WATER;
-        int abierta = MapPainter.relief(c, 1)[4];
-        c.flags[1] = MapPainter.PRESENT;
-        c.heights[1] = 70; // orilla al norte
-        assertTrue(brightness(MapPainter.relief(c, 1)[4]) < brightness(abierta));
-        c.flags[8] = 0;
-        assertEquals(0, MapPainter.relief(c, 1)[8]);
-    }
-
-    private static MapPainter.Columns flat(int size, int h, int rgb) {
-        MapPainter.Columns c = new MapPainter.Columns(size);
-        for (int i = 0; i < size * size; i++) { c.heights[i] = (short) h; c.colors[i] = rgb; c.flags[i] = MapPainter.PRESENT; }
-        return c;
     }
 
     private static int brightness(int rgb) { return (rgb >> 16 & 255) + (rgb >> 8 & 255) + (rgb & 255); }

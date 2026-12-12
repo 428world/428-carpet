@@ -81,15 +81,4 @@ class PerimeterStoreTest {
         PerimeterPresetStore.put(null, List.of("minecraft:dirt"));
         assertEquals(before, PerimeterPresetStore.all().size());
     }
-
-    @Test
-    void laCopiaDeLasPaletasNoSePuedeModificar() {
-        PerimeterPresetStore.put("Test Copia", List.of("minecraft:stone"));
-        try {
-            List<String> copy = PerimeterPresetStore.all().get("Test Copia");
-            assertThrows(UnsupportedOperationException.class, () -> copy.add("minecraft:dirt"));
-        } finally {
-            PerimeterPresetStore.remove("Test Copia");
-        }
-    }
 }

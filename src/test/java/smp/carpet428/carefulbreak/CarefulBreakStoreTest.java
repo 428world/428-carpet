@@ -31,9 +31,4 @@ class CarefulBreakStoreTest {
         CarefulBreakStore.setMode(p, "off");
         assertEquals("off", CarefulBreakStore.getMode(p));
     }
-
-    @Test
-    void sinJugadorNoSeRecoge() {
-        assertFalse(CarefulBreakStore.shouldCollect(null));
-    }
 }

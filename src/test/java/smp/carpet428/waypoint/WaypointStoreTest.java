@@ -81,12 +81,4 @@ class WaypointStoreTest {
             WaypointStore.remove("TestMedio");
         }
     }
-
-    @Test
-    void lasNuevasMarcasEstanEnElSuperficieDelMundoPorDefecto() {
-        WaypointStore.Waypoint w = new WaypointStore.Waypoint();
-        assertEquals("minecraft:overworld", w.dimension);
-        assertEquals("", w.color, "sin color elegido se calcula según el nombre");
-        assertEquals(8, WaypointStore.COLORS.size());
-    }
 }

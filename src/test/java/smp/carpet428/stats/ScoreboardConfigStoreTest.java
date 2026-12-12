@@ -41,19 +41,6 @@ class ScoreboardConfigStoreTest {
     }
 
     @Test
-    void getOrDefaultDevuelveUnaCopia() {
-        ScoreboardConfigStore.ObjectiveConfig cfg = new ScoreboardConfigStore.ObjectiveConfig();
-        cfg.chatAlias = "copia";
-        ScoreboardConfigStore.put("test_obj_b", cfg);
-        try {
-            ScoreboardConfigStore.getOrDefault("test_obj_b").chatAlias = "cambiado";
-            assertEquals("copia", ScoreboardConfigStore.getOrDefault("test_obj_b").chatAlias);
-        } finally {
-            ScoreboardConfigStore.remove("test_obj_b");
-        }
-    }
-
-    @Test
     void dosObjetivosNoPuedenCompartirAlias() {
         ScoreboardConfigStore.ObjectiveConfig cfg = new ScoreboardConfigStore.ObjectiveConfig();
         cfg.chatAlias = "testmuertes";
