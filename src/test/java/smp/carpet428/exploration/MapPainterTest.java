@@ -111,4 +111,16 @@ class MapPainterTest {
     }
 
     private static int brightness(int rgb) { return (rgb >> 16 & 255) + (rgb >> 8 & 255) + (rgb & 255); }
+
+    @Test
+    void laVariacionDeBrilloEsSutilYNoFormaCuadricula() {
+        int repetidos = 0, total = 0;
+        for (int x = -64; x < 64; x++) for (int z = -64; z < 64; z++) {
+            double g = MapPainter.grain(x, z);
+            assertTrue(Math.abs(g - 1) <= 0.015, "como mucho ±1,5 % de brillo");
+            total++;
+            if (g == MapPainter.grain(x + 8, z) && g == MapPainter.grain(x, z + 8)) repetidos++;
+        }
+        assertTrue(repetidos < total / 4, "el dibujo no se repite cada 8 bloques: " + repetidos + "/" + total);
+    }
 }
