@@ -25,7 +25,10 @@ public final class FinderStore {
     private FinderStore() { }
     public static boolean isValidName(String name) { return name != null && VALID_NAME.matcher(name).matches(); }
     public static void load(MinecraftServer server) {
-        PLACES.clear(); file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_finder.json");
+        loadFrom(server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_finder.json"));
+    }
+    static void loadFrom(Path path) {
+        PLACES.clear(); file = path;
         if (!Files.exists(file)) return;
         try {
             Map<String, FinderPlace> loaded = GSON.fromJson(Files.readString(file), TYPE);

@@ -1,0 +1,63 @@
+package smp.carpet428.perimeters;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import org.junit.jupiter.api.Test;
+
+class PerimeterTest {
+    private static ResourceKey<Level> dim(String path) {
+        return ResourceKey.create(Registries.DIMENSION, Identifier.fromNamespaceAndPath("minecraft", path));
+    }
+
+    @Test
+    void lasEsquinasSeOrdenanYSeCuentanLosChunks() {
+        Perimeter p = new Perimeter("id", "Base", dim("overworld"), new BlockPos(16, 70, 31), new BlockPos(-1, -10, -1));
+        assertEquals("minecraft:overworld", p.dimension);
+        assertEquals(-1, p.minX); assertEquals(16, p.maxX);
+        assertEquals(-10, p.minY); assertEquals(70, p.maxY);
+        // X: chunks -1..1, Z: chunks -1..1
+        assertEquals(9, p.totalChunks);
+    }
+
+    @Test
+    void elFondoDelWorldEaterDependeDeLaDimension() {
+        assertEquals(-55, new Perimeter("a", "a", dim("overworld"), BlockPos.ZERO, BlockPos.ZERO).weTargetLowY);
+        assertEquals(8, new Perimeter("a", "a", dim("the_nether"), BlockPos.ZERO, BlockPos.ZERO).weTargetLowY);
+        assertEquals(4, new Perimeter("a", "a", dim("the_end"), BlockPos.ZERO, BlockPos.ZERO).weTargetLowY);
+    }
+
+    @Test
+    void sinFondoGuardadoSeUsaElDeLaDimension() {
+        Perimeter p = new Perimeter();
+        p.dimension = "minecraft:the_nether";
+        assertEquals(8, p.effectiveTargetLowY());
+        p.weTargetLowY = 20;
+        assertEquals(20, p.effectiveTargetLowY());
+    }
+
+    @Test
+    void moverLasEsquinasConservaLasOriginalesYInvalidaElConteo() {
+        Perimeter p = new Perimeter("id", "Base", dim("overworld"), BlockPos.ZERO, new BlockPos(10, 10, 10));
+        p.solidBlocks = 500; p.solidCounted = true; p.composition.put("minecraft:stone", 500L);
+        p.setBounds(dim("overworld"), new BlockPos(-50, 0, -50), new BlockPos(50, 10, 50));
+        assertEquals(-50, p.minX);
+        assertEquals(0, p.origMinX);
+        assertEquals(10, p.origMaxX);
+        assertFalse(p.solidCounted);
+        assertEquals(0, p.solidBlocks);
+        assertTrue(p.composition.isEmpty());
+    }
+
+    @Test
+    void cambiarDeDimensionNoPisaUnFondoYaElegido() {
+        Perimeter p = new Perimeter("id", "Base", dim("overworld"), BlockPos.ZERO, BlockPos.ZERO);
+        p.weTargetLowY = -30;
+        p.setBounds(dim("the_nether"), BlockPos.ZERO, BlockPos.ZERO);
+        assertEquals(-30, p.weTargetLowY);
+    }
+}

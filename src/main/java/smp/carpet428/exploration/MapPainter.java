@@ -23,7 +23,7 @@ import net.minecraft.world.level.material.MapColor;
  */
 public final class MapPainter {
     /** Sube esto cuando cambie cómo se pinta una columna: invalida los resúmenes guardados en servidor y cliente. */
-    public static final int FORMAT = 7;
+    public static final int FORMAT = 8;
     public static final byte PRESENT = 1, WATER = 2;
 
     private MapPainter() { }
@@ -199,9 +199,14 @@ public final class MapPainter {
         int rgb = path.equals("mycelium") ? 0x6F6369 : BASE.computeIfAbsent(block, b -> {
             try { MapColor mc = BuiltInRegistries.BLOCK.getValue(Identifier.parse(b)).defaultMapColor(); return mc == MapColor.NONE ? 0x7E7E7E : mc.col; } catch (Exception e) { return 0x7E7E7E; }
         });
-        // Variación mínima por bloque para que las superficies grandes no sean planas.
-        int noise = (int) ((wx * 73856093L ^ wz * 19349663L) & 7) - 3;
-        return scale(rgb, 1 + noise * 0.012);
+        return scale(rgb, grain(wx, wz));
+    }
+
+    /** Variación de brillo casi imperceptible por bloque (±1,4 %) para que las superficies grandes no sean planas. */
+    static double grain(int wx, int wz) {
+        long h = wx * 0x9E3779B97F4A7C15L ^ wz * 0xC2B2AE3D27D4EB4FL;
+        h ^= h >>> 31; h *= 0xBF58476D1CE4E5B9L; h ^= h >>> 29;
+        return 1 + ((h >>> 61) - 3.5) * 0.004;
     }
 
     static int mix(int a, int b, double t) {

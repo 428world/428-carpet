@@ -70,9 +70,14 @@ public final class ScoreboardConfigStore {
     }
 
     public static synchronized void load(MinecraftServer server) {
-        filePath = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(Carpet428.MOD_ID).resolve("scoreboard-config.json");
+        loadFrom(server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(Carpet428.MOD_ID).resolve("scoreboard-config.json"));
+    }
+
+    static synchronized void loadFrom(Path file) {
+        filePath = file;
         objectives = new LinkedHashMap<>();
         if (Files.notExists(filePath)) {
+            recomputeTrackerFlag();
             return;
         }
         try (Reader reader = Files.newBufferedReader(filePath)) {
@@ -89,8 +94,9 @@ public final class ScoreboardConfigStore {
                     }
                 }
             }
-        } catch (IOException exception) {
+        } catch (IOException | RuntimeException exception) {
             Carpet428.LOGGER.error("Failed to load scoreboard config from {}", filePath, exception);
+            objectives = new LinkedHashMap<>();
         }
         recomputeTrackerFlag();
     }

@@ -25,7 +25,11 @@ public final class CameraModeStore {
     private CameraModeStore() {}
 
     public static synchronized void load(MinecraftServer server) {
-        file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_camera.json");
+        loadFrom(server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_camera.json"));
+    }
+
+    static synchronized void loadFrom(Path path) {
+        file = path;
         saved = new LinkedHashMap<>();
         if (Files.isRegularFile(file)) {
             try {

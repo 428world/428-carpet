@@ -38,7 +38,12 @@ public final class GuideStore {
 	private GuideStore() {}
 
 	public static void load(MinecraftServer server) {
-		baseDir = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_guides");
+		loadFrom(server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_guides"));
+	}
+
+	/** Carga las guías de {@code base} (una carpeta por idioma). */
+	static void loadFrom(Path base) {
+		baseDir = base;
 		stores.clear();
 		for (String lang : LANGS) stores.put(lang, new LangStore(baseDir.resolve(lang)));
 		reload();
