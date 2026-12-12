@@ -48,85 +48,28 @@ final class MapPrefetcher {
     /** Versión que ya hay en disco de cada tesela (para no volver a mirar el disco). */
     private static final Map<Key, Long> known = new HashMap<>();
 
-    // ---- para el HUD de depuración
-    private static int viewTotal, downloaded, unchanged;
-    private static long downloadedBytes;
-    private static String state = "";
-    /** Lo último que contó el servidor de su parte del mapa, y cuándo llegó. */
-    private static List<String> serverLines = List.of();
-    private static long serverAt;
-    /** Ritmo de descarga: muestras de (hora, bajadas + sin cambios) del último par de segundos. */
-    private static long rateAt, rateCount;
-    private static double rate;
-    private static String openMapLine;
-
-    static void acceptStats(smp.carpet428.network.ExplorationMapServerStatsPayload p) { serverLines = List.copyOf(p.lines()); serverAt = System.currentTimeMillis(); }
-
-    /** El mapa abierto deja aquí su línea de estado, que el HUD no se ve bajo la pantalla del mapa. */
-    static void openMap(String line) { openMapLine = line; }
-
     private MapPrefetcher() { }
-
-    /** Líneas para el HUD de depuración: vista actual, % hecho y contadores. Vacío fuera de un mundo. */
-    static List<String> debugLines() {
-        if (current == null) return List.of();
-        List<String> out = new ArrayList<>();
-        long now = System.currentTimeMillis(), count = downloaded + unchanged;
-        if (rateAt == 0) { rateAt = now; rateCount = count; }
-        else if (now - rateAt >= 1000) { rate = (count - rateCount) * 1000.0 / (now - rateAt); rateAt = now; rateCount = count; }
-        int pendingView = queue.size() + toAsk.size() + diskChecks + inFlight.size();
-        int done = Math.max(0, viewTotal - pendingView);
-        String view = active < order.size() ? order.get(active) : null;
-        if (view != null) out.add(String.format("§eMapa 428§r · %s · %s %d/%d · §a%d%%§r (%d/%d)", state, view.replace("minecraft:", ""), active + 1, order.size(), viewTotal == 0 ? 0 : done * 100 / viewTotal, done, viewTotal));
-        else out.add(String.format("§eMapa 428§r · %s · otra vuelta en %ds", state, Math.max(0, (REFRESH_MS - (now - passDone)) / 1000)));
-        out.add(String.format("Bajando %.0f/s · pidiendo %d/%d · por pedir %d · por mirar %d · bajadas %d (%.1f MB) · iguales %d", rate, inFlight.size(), MAX_REQUESTS, toAsk.size(), queue.size(), downloaded, downloadedBytes / 1048576.0, unchanged));
-        if (Minecraft.getInstance().gui.screen() instanceof ExplorationMapScreen && openMapLine != null) out.add(openMapLine);
-        out.add(MapTileCache.debugLine());
-        if (now - serverAt < 5_000) out.addAll(serverLines);
-        else out.add(serverAt == 0 ? "§7Servidor: sin datos§r" : String.format("§7Servidor: sin noticias hace %ds (solo avisa mientras se piden teselas)§r", (now - serverAt) / 1000));
-        return out;
-    }
-
-    /** Pinta las líneas de depuración en (x, y) con letra más pequeña si la interfaz está muy ampliada, sin pasar de maxW. */
-    static void drawDebug(net.minecraft.client.gui.GuiGraphicsExtractor c, int x, int y, int maxW) {
-        Minecraft mc = Minecraft.getInstance();
-        List<String> lines = debugLines();
-        if (lines.isEmpty()) return;
-        int widest = 0; for (String l : lines) widest = Math.max(widest, mc.font.width(l));
-        // Unos 16 píxeles reales de letra, y que quepa a lo ancho (sin bajar de la mitad).
-        float scale = Math.min(1f, 2f / (float) mc.getWindow().getGuiScale());
-        if (widest * scale > maxW) scale = Math.max(0.5f, maxW / (float) widest);
-        c.pose().pushMatrix();
-        c.pose().translate(x, y);
-        c.pose().scale(scale, scale);
-        int ly = 0;
-        c.fill(0, -2, widest + 4, lines.size() * 10 + 1, 0xA0000000);
-        for (String l : lines) { c.text(mc.font, l, 2, ly, 0xFFFFFFFF, false); ly += 10; }
-        c.pose().popMatrix();
-    }
 
     static void tick(Minecraft mc) {
         String dim = mc.player == null || mc.level == null ? null : mc.level.dimension().identifier().toString();
         if (dim == null || !ClientPlayNetworking.canSend(ExplorationMapRegionsRequestPayload.ID)) { if (current != null) reset(); return; }
         if (!dim.equals(current)) { current = dim; order = order(dim); active = 0; filled = false; queue.clear(); toAsk.clear(); }
-        if (mc.gui.screen() instanceof ExplorationMapScreen) { state = "en pausa (mapa abierto)"; return; } // el mapa abierto pide lo suyo
+        if (mc.gui.screen() instanceof ExplorationMapScreen) return; // el mapa abierto pide lo suyo
 
         long now = System.currentTimeMillis();
         inFlight.values().removeIf(at -> now - at > ASK_TIMEOUT_MS);
         if (active >= order.size()) {
-            if (now - passDone < REFRESH_MS) { state = "al día"; return; }
+            if (now - passDone < REFRESH_MS) return;
             active = 0; filled = false;
         }
         String view = order.get(active), real = MapPainter.realDimension(view);
         Map<Long, Long> st = stamps.get(real);
         // Las regiones se refrescan al empezar cada vista; a mitad de vuelta llegan solo los avisos de cambios.
         if (st == null || !filled && now - received.getOrDefault(real, 0L) >= REFRESH_MS) {
-            state = "esperando regiones de " + real.replace("minecraft:", "");
             if (now - asked.getOrDefault(real, 0L) >= REGIONS_RETRY_MS) { asked.put(real, now); ClientPlayNetworking.send(new ExplorationMapRegionsRequestPayload(real)); }
             return;
         }
-        if (!filled) { filled = true; fill(mc, view, st); viewTotal = queue.size(); }
-        state = "cargando";
+        if (!filled) { filled = true; fill(mc, view, st); }
 
         // Primero se piden las que ya se sabe que faltan; las comprobaciones siguen aunque no haya hueco para pedir,
         // así una tesela lenta del servidor no frena el repaso de todo lo que ya está al día en disco.
@@ -204,7 +147,6 @@ final class MapPrefetcher {
 
     private static void reset() {
         current = null; order = List.of(); active = 0; filled = false; passDone = 0;
-        viewTotal = 0; downloaded = 0; unchanged = 0; downloadedBytes = 0; state = "";
         generation++; diskChecks = 0;
         stamps.clear(); asked.clear(); received.clear();
         queue.clear(); toAsk.clear(); inFlight.clear(); known.clear();
@@ -226,7 +168,6 @@ final class MapPrefetcher {
         for (long r : p.regions()) for (int level = 0; level <= MapTiles.MAX_LEVEL; level++) addKeys(keys, view, level, r);
         keys.removeAll(queue);
         for (Key k : keys) queue.addFirst(k);
-        viewTotal += keys.size();
     }
 
     static void accept(ExplorationMapTilePayload p) {
@@ -234,7 +175,6 @@ final class MapPrefetcher {
         Key k = new Key(p.dimension(), p.level(), p.x(), p.z());
         inFlight.remove(k);
         if (MapTiles.decode(p.data()) == null) return;
-        downloaded++; downloadedBytes += p.data().length;
         MapTileCache.put(p.dimension(), k.level, k.x, k.z, p.version(), p.data(), false);
     }
 
@@ -242,7 +182,6 @@ final class MapPrefetcher {
         if (current == null) return;
         Key k = new Key(p.dimension(), p.level(), p.x(), p.z());
         inFlight.remove(k);
-        unchanged++;
         known.put(k, p.version());
     }
 

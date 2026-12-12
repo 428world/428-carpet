@@ -45,16 +45,6 @@ final class MapTileCache {
     private static final Map<String, Integer> WIPING = new java.util.HashMap<>();
     /** Sube en cada borrado: las lecturas que empezaron antes no se usan. */
     private static int epoch;
-    /** Para el HUD de depuración: trabajos esperando en cada hilo y lecturas hechas. */
-    private static final java.util.concurrent.atomic.AtomicInteger readsPending = new java.util.concurrent.atomic.AtomicInteger(), writesPending = new java.util.concurrent.atomic.AtomicInteger();
-    private static long diskReads, diskHits, memoryHits;
-
-    static String debugLine() {
-        long bytes = 0; for (Entry e : TILES.values()) bytes += e.data().length;
-        return String.format("Caché: memoria %d/%d (%.1f MB) · leídas de memoria %d, de disco %d/%d · E/S en cola %d/%d%s",
-            TILES.size(), MAX_TILES, bytes / 1048576.0, memoryHits, diskHits, diskReads, readsPending.get(), writesPending.get(), WIPING.isEmpty() ? "" : " · §cborrando§r");
-    }
-
     private MapTileCache() { }
 
     /** Servidor (dirección) o mundo de un jugador (carpeta) en el que se está jugando. */
@@ -84,11 +74,8 @@ final class MapTileCache {
         Key key = new Key(world(), dimension, level, x, z);
         Entry memory = TILES.get(key);
         if (memory == null && (MISSING.contains(key) || wiping(key))) { done.accept(null, null); return; }
-        if (memory != null) memoryHits++; else diskReads++;
         Path f = file(key); int ep = epoch;
-        readsPending.incrementAndGet();
         READ.execute(() -> {
-            readsPending.decrementAndGet();
             Entry e = memory;
             if (e == null && Files.isRegularFile(f)) {
                 try (DataInputStream in = new DataInputStream(Files.newInputStream(f))) {
@@ -101,7 +88,6 @@ final class MapTileCache {
             Minecraft.getInstance().execute(() -> {
                 if (ep != epoch && memory == null) { done.accept(null, null); return; } // se borró mientras se leía
                 if (entry == null) { if (!TILES.containsKey(key)) MISSING.add(key); done.accept(null, null); return; }
-                if (memory == null) diskHits++;
                 if (memory == null && !TILES.containsKey(key)) TILES.put(key, entry);
                 done.accept(entry, prepared);
             });
@@ -134,9 +120,7 @@ final class MapTileCache {
         MISSING.remove(key);
         MapPrefetcher.stored(dimension, level, x, z, version);
         Path f = file(key);
-        writesPending.incrementAndGet();
         IO.execute(() -> {
-            writesPending.decrementAndGet();
             try {
                 Files.createDirectories(f.getParent());
                 Path tmp = f.resolveSibling(f.getFileName() + ".tmp");

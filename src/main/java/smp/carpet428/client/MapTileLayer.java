@@ -65,15 +65,6 @@ final class MapTileLayer {
 
     int pending() { return inFlight.size(); }
 
-    // Para el HUD de depuración.
-    private int lastLevel, lastWanted, received, unchangedCount;
-    private long receivedBytes;
-
-    String debugLine(int maxRequests) {
-        return String.format("Mapa abierto: nivel %d · visibles %d · pidiendo %d/%d · disco %d · bajadas %d (%.1f MB) · iguales %d",
-            lastLevel, lastWanted, inFlight.size(), maxRequests, diskLoading.size(), received, receivedBytes / 1048576.0, unchangedCount);
-    }
-
     /** Regiones que se ven ahora mismo (para «recargar lo visible»). */
     java.util.Set<Long> visibleRegions() { return visibleRegions; }
 
@@ -90,7 +81,6 @@ final class MapTileLayer {
         Key key = new Key(p.level(), p.x(), p.z());
         Ask ask = inFlight.remove(key);
         if (ask != null) settled.put(key, ask.expected);
-        received++; receivedBytes += p.data().length;
         MapPainter.Columns cols = MapTiles.decode(p.data());
         if (cols == null) return;
         MapTileCache.put(dimension, key.level, key.x, key.z, p.version(), p.data());
@@ -104,7 +94,6 @@ final class MapTileLayer {
         Key key = new Key(p.level(), p.x(), p.z());
         Ask ask = inFlight.remove(key);
         if (ask != null) settled.put(key, ask.expected);
-        unchangedCount++;
     }
 
     /** Pinta el mapa en el rectángulo dado y pide lo que falte (como mucho {@code maxRequests} a la vez). */
@@ -127,7 +116,6 @@ final class MapTileLayer {
         if (coarse != level) wanted.addAll(visible(coarse, minX, maxX, minZ, maxZ));
         List<Key> fine = visible(level, minX, maxX, minZ, maxZ);
         wanted.addAll(fine);
-        lastLevel = level; lastWanted = wanted.size();
         visibleRegions.clear();
         for (Key k : fine) for (int rz = MapTiles.minRegion(k.level, k.z); rz <= MapTiles.maxRegion(k.level, k.z); rz++) for (int rx = MapTiles.minRegion(k.level, k.x); rx <= MapTiles.maxRegion(k.level, k.x); rx++) visibleRegions.add(MapTiles.pack(rx, rz));
 

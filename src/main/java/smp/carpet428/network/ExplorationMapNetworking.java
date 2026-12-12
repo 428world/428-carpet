@@ -17,7 +17,6 @@ public final class ExplorationMapNetworking {
         PayloadTypeRegistry.clientboundPlay().register(ExplorationMapRegionsPayload.ID,ExplorationMapRegionsPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ExplorationMapRegionsRequestPayload.ID,ExplorationMapRegionsRequestPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ExplorationMapStatusPayload.ID,ExplorationMapStatusPayload.CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(ExplorationMapServerStatsPayload.ID,ExplorationMapServerStatsPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ExplorationMapTileRequestPayload.ID,ExplorationMapTileRequestPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ExplorationMapStatusRequestPayload.ID,ExplorationMapStatusRequestPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(ExplorationMapCreateRegionPayload.ID,ExplorationMapCreateRegionPayload.CODEC);

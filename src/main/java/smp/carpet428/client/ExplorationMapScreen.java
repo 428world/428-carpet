@@ -561,9 +561,6 @@ final class ExplorationMapScreen extends UiScreen {
         drawAreas(c, l, t, r, b, cx, cy, hovered);
         drawWaypoints(c, l, t, r, b, cx, cy, hoveredWp);
         drawPlayers(c, players, l, t, r, b, cx, cy, hoveredPlayer);
-        // Depuración: el HUD no se ve bajo esta pantalla, así que se pinta aquí encima del mapa.
-        MapPrefetcher.openMap(layer.debugLine(maxRequests));
-        MapPrefetcher.drawDebug(c, l + 3, t + 4, r - l - 6);
         c.disableScissor();
         c.outline(l, t, r - l, b - t, Theme428.BORDER_SUBTLE);
 
