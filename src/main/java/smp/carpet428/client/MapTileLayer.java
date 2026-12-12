@@ -52,6 +52,10 @@ final class MapTileLayer {
     /** Versión esperada con la que el servidor ya contestó: no se vuelve a pedir hasta que cambie. */
     private final Map<Key, Long> settled = new HashMap<>();
     private final Map<Key, Boolean> diskLoading = new HashMap<>();
+    /** Teselas ya buscadas en la caché del cliente (estuvieran o no). */
+    private final java.util.Set<Key> checked = new java.util.HashSet<>();
+    /** Sube al cambiar de dimensión o cerrar: las lecturas de antes ya no valen. */
+    private int generation;
     private Map<Long, Long> stamps;
     private long regionsAsked;
     private String dimension;
@@ -61,11 +65,20 @@ final class MapTileLayer {
 
     int pending() { return inFlight.size(); }
 
+    // Para el HUD de depuración.
+    private int lastLevel, lastWanted, received, unchangedCount;
+    private long receivedBytes;
+
+    String debugLine(int maxRequests) {
+        return String.format("Mapa abierto: nivel %d · visibles %d · pidiendo %d/%d · disco %d · bajadas %d (%.1f MB) · iguales %d",
+            lastLevel, lastWanted, inFlight.size(), maxRequests, diskLoading.size(), received, receivedBytes / 1048576.0, unchangedCount);
+    }
+
     /** Regiones que se ven ahora mismo (para «recargar lo visible»). */
     java.util.Set<Long> visibleRegions() { return visibleRegions; }
 
     void acceptRegions(ExplorationMapRegionsPayload p) {
-        if (!p.dimension().equals(dimension)) return;
+        if (dimension == null || !p.dimension().equals(MapPainter.realDimension(dimension))) return;
         if (p.full() || stamps == null) stamps = new HashMap<>(p.regions().length * 2);
         for (int i = 0; i < p.regions().length; i++) {
             if (p.stamps()[i] == 0) stamps.remove(p.regions()[i]); else stamps.put(p.regions()[i], p.stamps()[i]);
@@ -77,6 +90,7 @@ final class MapTileLayer {
         Key key = new Key(p.level(), p.x(), p.z());
         Ask ask = inFlight.remove(key);
         if (ask != null) settled.put(key, ask.expected);
+        received++; receivedBytes += p.data().length;
         MapPainter.Columns cols = MapTiles.decode(p.data());
         if (cols == null) return;
         MapTileCache.put(dimension, key.level, key.x, key.z, p.version(), p.data());
@@ -90,13 +104,14 @@ final class MapTileLayer {
         Key key = new Key(p.level(), p.x(), p.z());
         Ask ask = inFlight.remove(key);
         if (ask != null) settled.put(key, ask.expected);
+        unchangedCount++;
     }
 
     /** Pinta el mapa en el rectángulo dado y pide lo que falte (como mucho {@code maxRequests} a la vez). */
     void draw(GuiGraphicsExtractor c, String dim, int l, int t, int r, int b, int cx, int cy, double centerX, double centerZ, double zoom, int maxRequests) {
         if (!dim.equals(dimension)) { release(); dimension = dim; }
         long now = System.currentTimeMillis();
-        if (stamps == null && now - regionsAsked >= REGIONS_RETRY_MS) { regionsAsked = now; ClientPlayNetworking.send(new ExplorationMapRegionsRequestPayload(dimension)); }
+        if (stamps == null && now - regionsAsked >= REGIONS_RETRY_MS) { regionsAsked = now; ClientPlayNetworking.send(new ExplorationMapRegionsRequestPayload(MapPainter.realDimension(dimension))); }
         inFlight.values().removeIf(a -> now - a.at > ASK_TIMEOUT_MS);
 
         boolean local = dimension.equals(LocalMapChunks.dimension());
@@ -112,6 +127,7 @@ final class MapTileLayer {
         if (coarse != level) wanted.addAll(visible(coarse, minX, maxX, minZ, maxZ));
         List<Key> fine = visible(level, minX, maxX, minZ, maxZ);
         wanted.addAll(fine);
+        lastLevel = level; lastWanted = wanted.size();
         visibleRegions.clear();
         for (Key k : fine) for (int rz = MapTiles.minRegion(k.level, k.z); rz <= MapTiles.maxRegion(k.level, k.z); rz++) for (int rx = MapTiles.minRegion(k.level, k.x); rx <= MapTiles.maxRegion(k.level, k.x); rx++) visibleRegions.add(MapTiles.pack(rx, rz));
 
@@ -146,11 +162,15 @@ final class MapTileLayer {
     /** Asegura que la tesela esté en pantalla (caché o vacía) y la pide al servidor si su versión cambió. */
     private void prepare(Key k, long now, int maxRequests) {
         View v = views.get(k);
-        if (v == null) {
-            MapTileCache.Entry e = MapTileCache.get(dimension, k.level, k.x, k.z);
-            if (e != null) { MapPainter.Columns cols = MapTiles.decode(e.data()); if (cols != null) views.put(k, v = new View(k, cols, e.version())); }
-            else if (MapTileCache.load(dimension, k.level, k.x, k.z, loaded -> onDisk(k, loaded))) { diskLoading.put(k, true); return; }
-            else if (diskLoading.containsKey(k)) return;
+        if (v == null && !checked.contains(k)) {
+            // Primero lo guardado en el cliente (aunque esté viejo): se lee y descomprime en otros hilos y se enseña ya.
+            // Mientras tanto no se pide al servidor; al llegar, si su versión no vale, se pide y se cambia al recibirla.
+            if (diskLoading.putIfAbsent(k, true) == null) {
+                int gen = generation;
+                MapTileCache.read(dimension, k.level, k.x, k.z, e -> MapTiles.decode(e.data()), (e, cols) -> onDisk(gen, k, e, cols));
+            }
+            if (!checked.contains(k)) return;
+            v = views.get(k);
         }
         if (stamps == null) return;
         Map<Long, Long> st = stamps;
@@ -171,11 +191,10 @@ final class MapTileLayer {
         ClientPlayNetworking.send(new ExplorationMapTileRequestPayload(dimension, k.level, k.x, k.z, v != null ? v.version : 0));
     }
 
-    private void onDisk(Key k, MapTileCache.Entry e) {
-        diskLoading.remove(k);
-        if (closed || e == null || views.containsKey(k)) return;
-        MapPainter.Columns cols = MapTiles.decode(e.data());
-        if (cols != null) views.put(k, new View(k, cols, e.version()));
+    private void onDisk(int gen, Key k, MapTileCache.Entry e, MapPainter.Columns cols) {
+        if (closed || gen != generation) return;
+        diskLoading.remove(k); checked.add(k);
+        if (e != null && cols != null && !views.containsKey(k)) views.put(k, new View(k, cols, e.version()));
     }
 
     /** Une lo del servidor con los chunks locales, aplica el relieve y lo sube a la textura. */
@@ -203,7 +222,7 @@ final class MapTileLayer {
         int[] argb = MapPainter.relief(cols, step);
         if (v.texture == null) {
             v.texture = new DynamicTexture(() -> "carpet428-map", new NativeImage(S, S, false));
-            v.id = Identifier.fromNamespaceAndPath("carpet428", "map/" + dimension.replace(':', '_') + "/" + v.key.level + "/" + v.key.x + "_" + v.key.z);
+            v.id = Identifier.fromNamespaceAndPath("carpet428", "map/" + dimension.replace(':', '_').replace('#', '_') + "/" + v.key.level + "/" + v.key.x + "_" + v.key.z);
             mc.getTextureManager().register(v.id, v.texture);
         }
         NativeImage img = v.texture.getPixels();
@@ -237,7 +256,7 @@ final class MapTileLayer {
         old.sort(Comparator.comparingLong(v -> v.used));
         for (int i = 0; i < old.size() - MAX_VIEWS; i++) {
             View v = old.get(i); if (now - v.used < 2_000) break;
-            views.remove(v.key);
+            views.remove(v.key); checked.remove(v.key);
             if (v.id != null) mc.getTextureManager().release(v.id);
         }
     }
@@ -251,7 +270,8 @@ final class MapTileLayer {
     /** Libera las texturas y empieza de cero (cambio de dimensión o mapa cerrado). */
     void release() {
         for (View v : views.values()) if (v.id != null) mc.getTextureManager().release(v.id);
-        views.clear(); inFlight.clear(); settled.clear(); diskLoading.clear(); visibleRegions.clear();
+        views.clear(); inFlight.clear(); settled.clear(); diskLoading.clear(); checked.clear(); visibleRegions.clear();
+        generation++;
         stamps = null; regionsAsked = 0; dimension = null;
     }
 

@@ -71,7 +71,9 @@ final class ExplorationMapScreen extends UiScreen {
     private int formX, formY, formW, formH;
 
     private final UiButton[] dimTabs = new UiButton[3];
-    private UiButton chunkGridButton, regionGridButton, labelsButton, waypointsButton, sideToggle;
+    private UiButton chunkGridButton, regionGridButton, labelsButton, waypointsButton, roofButton, sideToggle;
+    /** En el Nether, pintar el techo de bedrock (si no, se ve el suelo de debajo). Activado de inicio; se recuerda entre aperturas. */
+    private static boolean netherRoof = true;
     private UiButton zoomOutButton, zoomLabelButton, zoomInButton, meButton, settingsButton;
     private UiButton maxReqButton, reloadButton, clearAllButton;
     private UiButton goButton, editButton, deleteButton;
@@ -163,6 +165,9 @@ final class ExplorationMapScreen extends UiScreen {
         addRenderableWidget(regionGridButton);
         addRenderableWidget(labelsButton);
         addRenderableWidget(waypointsButton);
+        roofButton = UiButton.secondary(0, 0, 44, 16, "Techo", b -> netherRoof = !netherRoof);
+        roofButton.setTooltip(Tooltip.create(Component.literal("Ver el techo de bedrock del Nether, o el suelo de debajo")));
+        addRenderableWidget(roofButton);
         if (!stateRequested) {
             stateRequested = true;
             Menu428Screen.requestState();
@@ -271,17 +276,20 @@ final class ExplorationMapScreen extends UiScreen {
 
         int x = mapL + 6;
         int y = mapT + 6;
-        for (UiButton b : new UiButton[]{chunkGridButton, regionGridButton, labelsButton, waypointsButton}) {
+        chunkGridButton.visible = regionGridButton.visible = labelsButton.visible = bar;
+        waypointsButton.visible = bar && !mapWaypoints().isEmpty();
+        roofButton.visible = bar && "minecraft:the_nether".equals(dimension);
+        for (UiButton b : new UiButton[]{chunkGridButton, regionGridButton, labelsButton, waypointsButton, roofButton}) {
+            if (!b.visible) continue;
             b.setX(x);
             b.setY(y);
-            b.visible = bar;
             x += b.getWidth() + 3;
         }
         chunkGridButton.setVariant(showChunkGrid ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
         regionGridButton.setVariant(showRegionGrid ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
         labelsButton.setVariant(showLabels ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-        waypointsButton.visible = bar && !mapWaypoints().isEmpty();
         waypointsButton.setVariant(showWaypoints ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+        roofButton.setVariant(netherRoof ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
 
         sideToggle.setLabel(sideOpen ? "Zonas ▸" : "◂ Zonas");
         sideToggle.setX(mapR - 6 - sideToggle.getWidth());
@@ -544,7 +552,7 @@ final class ExplorationMapScreen extends UiScreen {
         // Mapa
         c.fill(l, t, r, b, 0xFF0E1015);
         c.enableScissor(l, t, r, b);
-        layer.draw(c, dimension, l, t, r, b, cx, cy, centerX, centerZ, zoom, maxRequests);
+        layer.draw(c, "minecraft:the_nether".equals(dimension) && netherRoof ? dimension + smp.carpet428.exploration.MapPainter.ROOF : dimension, l, t, r, b, cx, cy, centerX, centerZ, zoom, maxRequests);
         grid(c, l, t, r, b, cx, cy);
         List<MapPlayer> players = mapPlayers();
         var hoveredPlayer = inMap && !dragging ? playerAt(players, mx, my, cx, cy) : null;
@@ -553,6 +561,9 @@ final class ExplorationMapScreen extends UiScreen {
         drawAreas(c, l, t, r, b, cx, cy, hovered);
         drawWaypoints(c, l, t, r, b, cx, cy, hoveredWp);
         drawPlayers(c, players, l, t, r, b, cx, cy, hoveredPlayer);
+        // Depuración: el HUD no se ve bajo esta pantalla, así que se pinta aquí encima del mapa.
+        MapPrefetcher.openMap(layer.debugLine(maxRequests));
+        MapPrefetcher.drawDebug(c, l + 3, t + 4, r - l - 6);
         c.disableScissor();
         c.outline(l, t, r - l, b - t, Theme428.BORDER_SUBTLE);
 
