@@ -44,7 +44,7 @@ El jar queda en `build/libs/`.
 
 ## Desarrollo
 
-Ramas, versiones, releases y el estado del rediseño: [`docs/desarrollo.md`](docs/desarrollo.md).
+Ramas, versiones y releases: [`docs/desarrollo.md`](docs/desarrollo.md).
 
 ## Licencia
 

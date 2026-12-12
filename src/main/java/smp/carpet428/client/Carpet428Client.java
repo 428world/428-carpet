@@ -68,6 +68,7 @@ public final class Carpet428Client implements ClientModInitializer {
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register(LocalMapChunks::onLoad);
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register(LocalMapChunks::onUnload);
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(LocalMapChunks::tick);
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(MapPrefetcher::tick);
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(LocalMapChunks::reset));
         ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, world) -> clearClientSession(client, true));
         final Gson perimeterGson = new Gson();
@@ -101,9 +102,9 @@ public final class Carpet428Client implements ClientModInitializer {
             if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.replaceData(payload);
             else context.client().gui.setScreen(new ExplorationMapScreen(payload));
         }));
-        ClientPlayNetworking.registerGlobalReceiver(ExplorationMapTilePayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.accept(payload); }));
-        ClientPlayNetworking.registerGlobalReceiver(smp.carpet428.network.ExplorationMapRegionsPayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.acceptRegions(payload); }));
-        ClientPlayNetworking.registerGlobalReceiver(ExplorationMapTileUnchangedPayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.acceptUnchanged(payload); }));
+        ClientPlayNetworking.registerGlobalReceiver(ExplorationMapTilePayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.accept(payload); else MapPrefetcher.accept(payload); }));
+        ClientPlayNetworking.registerGlobalReceiver(smp.carpet428.network.ExplorationMapRegionsPayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.acceptRegions(payload); else MapPrefetcher.acceptRegions(payload); }));
+        ClientPlayNetworking.registerGlobalReceiver(ExplorationMapTileUnchangedPayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.acceptUnchanged(payload); else MapPrefetcher.acceptUnchanged(payload); }));
         ClientPlayNetworking.registerGlobalReceiver(ExplorationMapStatusPayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.acceptStatus(ExplorationMapScreen.statusDimension(), payload); }));
         ClientPlayNetworking.registerGlobalReceiver(MaterialsDataPayload.ID, (payload, context) -> context.client().execute(() -> {
             if (context.client().gui.screen() instanceof MaterialsDetailScreen screen) screen.replaceFromJson(payload.json());

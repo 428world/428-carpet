@@ -23,10 +23,22 @@ import net.minecraft.world.level.material.MapColor;
  */
 public final class MapPainter {
     /** Sube esto cuando cambie cómo se pinta una columna: invalida los resúmenes guardados en servidor y cliente. */
-    public static final int FORMAT = 4;
+    public static final int FORMAT = 7;
     public static final byte PRESENT = 1, WATER = 2;
 
     private MapPainter() { }
+
+    /**
+     * Sufijo de la vista del Nether con su techo de bedrock («minecraft:the_nether#techo»). Sin él, el Nether se pinta
+     * por debajo del techo. La vista tiene sus propias teselas; zonas, regiones y jugadores son los de la dimensión.
+     */
+    public static final String ROOF = "#techo";
+
+    /** Dimensión de una vista del mapa (quita {@link #ROOF}). */
+    public static String realDimension(String view) { int i = view.indexOf('#'); return i < 0 ? view : view.substring(0, i); }
+
+    /** Vista válida: una dimensión tal cual, o el Nether con {@link #ROOF}. */
+    public static boolean roofView(String view) { return ("minecraft:the_nether" + ROOF).equals(view); }
 
     /** Columnas de un trozo cuadrado: color RGB sin relieve, altura y banderas ({@link #PRESENT}, {@link #WATER}). */
     public static final class Columns {
@@ -55,17 +67,24 @@ public final class MapPainter {
         Biome biome(int x, int y, int z);
         /** Bloque no aire más alto recorriendo las secciones (Nether y End, donde el techo tapa el heightmap). */
         Surface highest(int x, int z);
+        /** La sección de 16 bloques que contiene {@code y} es toda aire (para saltarla al bajar). */
+        default boolean emptySection(int y) { return false; }
     }
 
-    public record Surface(String block, int y) { }
+    /** Bloque visible de la columna; {@code tint} es el color del primer cristal de color encima (-1 si no hay). */
+    public record Surface(String block, int y, int tint) {
+        public Surface(String block, int y) { this(block, y, -1); }
+    }
 
     /** Pinta un chunk en {@code out} a partir de la columna (offsetX, offsetZ). */
     public static void paint(ChunkView chunk, String dimension, Columns out, int offsetX, int offsetZ) {
         try {
-            boolean scanSections = "minecraft:the_nether".equals(dimension) || "minecraft:the_end".equals(dimension);
+            boolean nether = "minecraft:the_nether".equals(dimension), scanSections = nether || roofView(dimension) || "minecraft:the_end".equals(dimension);
             int baseX = chunk.baseX(), baseZ = chunk.baseZ();
             for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
-                Surface surface = scanSections ? chunk.highest(x, z) : topSurface(chunk, chunk.top(x, z), x, z);
+                Surface surface;
+                if (scanSections) { Surface high = chunk.highest(x, z); if (air(high.block)) continue; surface = topSurface(chunk, nether ? belowRoof(chunk, high, x, z) : high.y, x, z); }
+                else surface = topSurface(chunk, chunk.top(x, z), x, z);
                 if (air(surface.block)) continue;
                 int index = (offsetZ + z) * out.size + offsetX + x;
                 out.heights[index] = (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, surface.y));
@@ -82,6 +101,7 @@ public final class MapPainter {
                     out.colors[index] = blockColor(surface.block, biome, baseX + x, baseZ + z);
                     out.flags[index] = PRESENT;
                 }
+                if (surface.tint >= 0) out.colors[index] = mix(out.colors[index], surface.tint, GLASS_ALPHA);
             }
         } catch (Exception ignored) { }
     }
@@ -118,13 +138,48 @@ public final class MapPainter {
         int i = mz * n + mx; return (c.flags[i] & PRESENT) == 0 ? fallback : 2 * fallback - c.heights[i];
     }
 
-    private static Surface topSurface(ChunkView chunk, int y, int x, int z) {
-        for (int current = y; current >= y - 24; current--) { String block = chunk.block(current, x, z); if (!air(block) && !invisible(block)) return new Surface(block, current); }
-        return new Surface("minecraft:stone", y);
+    /**
+     * En el Nether el bloque más alto es el techo de bedrock: se baja hasta el primer hueco para pintar el suelo de
+     * debajo. Si encima del techo hay algo construido, lo más alto ya no es bedrock y se pinta eso.
+     */
+    static int belowRoof(ChunkView chunk, Surface high, int x, int z) {
+        if (!high.block.equals("minecraft:bedrock")) return high.y;
+        for (int y = high.y; y > high.y - 64; y--) if (air(chunk.block(y, x, z))) return y;
+        return high.y;
+    }
+
+    /** Cuánto tiñe un cristal de color lo que hay debajo. */
+    static final double GLASS_ALPHA = 0.3;
+
+    /**
+     * Primer bloque que se ve desde arriba bajando desde {@code y}: el aire, las barreras y los cristales no tapan.
+     * El cristal de color y el tintado no tapan pero tiñen; cuenta el más alto.
+     */
+    static Surface topSurface(ChunkView chunk, int y, int x, int z) {
+        int tint = -1; Surface glass = null;
+        for (int current = y; current >= y - 512; current--) {
+            String block = chunk.block(current, x, z);
+            if (air(block)) { if (chunk.emptySection(current)) current = Math.floorDiv(current, 16) * 16; continue; }
+            if (invisible(block)) continue;
+            if (isGlass(block)) { if (tint < 0) { tint = glassTint(block); glass = new Surface(block, current); } continue; }
+            return new Surface(block, current, tint);
+        }
+        // Debajo no hay nada (puente sobre el vacío del End): se ve el cristal de color, o nada si era cristal normal.
+        return glass != null ? glass : new Surface("minecraft:air", y);
+    }
+
+    /** Cristal de color o tintado (bloque o panel). El cristal normal es {@link #invisible}. */
+    static boolean isGlass(String b) { return b.endsWith("stained_glass") || b.endsWith("stained_glass_pane") || b.equals("minecraft:tinted_glass"); }
+
+    private static int glassTint(String b) {
+        if (b.equals("minecraft:tinted_glass")) return 0x2A2230;
+        return BASE.computeIfAbsent(b, k -> {
+            try { MapColor mc = BuiltInRegistries.BLOCK.getValue(Identifier.parse(k)).defaultMapColor(); return mc == MapColor.NONE ? 0x7E7E7E : mc.col; } catch (Exception e) { return 0x7E7E7E; }
+        });
     }
 
     static boolean isWater(String b) { return b.equals("minecraft:water") || b.equals("minecraft:bubble_column") || b.equals("minecraft:kelp") || b.equals("minecraft:kelp_plant") || b.equals("minecraft:seagrass") || b.equals("minecraft:tall_seagrass"); }
-    private static boolean invisible(String b) { return b.equals("minecraft:barrier") || b.equals("minecraft:light") || b.equals("minecraft:structure_void") || b.endsWith("glass_pane") || b.equals("minecraft:glass"); }
+    private static boolean invisible(String b) { return b.equals("minecraft:barrier") || b.equals("minecraft:light") || b.equals("minecraft:structure_void") || b.equals("minecraft:glass_pane") || b.equals("minecraft:glass"); }
     static boolean air(String block) { return block.endsWith(":air") || block.endsWith(":cave_air") || block.endsWith(":void_air"); }
 
     /** Color base de cada bloque (MapColor), calculado una vez: buscarlo en el registro por cada columna sale caro. */
@@ -140,7 +195,8 @@ public final class MapPainter {
         }
         if (path.equals("spruce_leaves")) return 0x4F7A4F;
         if (path.equals("birch_leaves")) return 0x6D8F48;
-        int rgb = BASE.computeIfAbsent(block, b -> {
+        // El color de mapa del micelio es morado puro; la textura real es gris violáceo.
+        int rgb = path.equals("mycelium") ? 0x6F6369 : BASE.computeIfAbsent(block, b -> {
             try { MapColor mc = BuiltInRegistries.BLOCK.getValue(Identifier.parse(b)).defaultMapColor(); return mc == MapColor.NONE ? 0x7E7E7E : mc.col; } catch (Exception e) { return 0x7E7E7E; }
         });
         // Variación mínima por bloque para que las superficies grandes no sean planas.
@@ -179,6 +235,7 @@ public final class MapPainter {
                 return minY;
             }
             public String block(int y, int x, int z) { LevelChunkSection s = section(y); return s == null ? "minecraft:air" : name(s.getBlockState(x, y & 15, z)); }
+            public boolean emptySection(int y) { LevelChunkSection s = section(y); return s == null || s.hasOnlyAir(); }
             public Biome biome(int x, int y, int z) { LevelChunkSection s = section(y); return s == null ? null : s.getNoiseBiome(x >> 2, (y & 15) >> 2, z >> 2).value(); }
             public Surface highest(int x, int z) {
                 for (int i = sections.length - 1; i >= 0; i--) {
@@ -198,20 +255,26 @@ public final class MapPainter {
         ListTag sections = chunk.getList("sections").orElse(null);
         if (heights == null || sections == null) return null;
         int baseX = chunk.getInt("xPos").orElse(0) * 16, baseZ = chunk.getInt("zPos").orElse(0) * 16;
+        Map<Integer, CompoundTag> byY = sectionsByY(sections);
+        List<Section> ordered = new ArrayList<>();
+        byY.forEach((sy, data) -> ordered.add(new Section(data, sy)));
+        ordered.sort(Comparator.comparingInt(Section::y).reversed());
         return new ChunkView() {
             public int baseX() { return baseX; }
             public int baseZ() { return baseZ; }
             public int top(int x, int z) { return height(heights, x + z * 16) - 64; }
-            public String block(int y, int x, int z) { return topBlock(sections, y, x, z); }
-            public Biome biome(int x, int y, int z) { return biomeAt(registry, sections, x, y, z); }
-            public Surface highest(int x, int z) { return highestSurface(sections, x, z); }
+            public String block(int y, int x, int z) { CompoundTag sec = byY.get(Math.floorDiv(y, 16)); return sec == null ? "minecraft:air" : blockAt(sec, Math.floorMod(y, 16), x, z); }
+            public boolean emptySection(int y) { CompoundTag sec = byY.get(Math.floorDiv(y, 16)); return sec == null || emptyNbtSection(sec); }
+            public Biome biome(int x, int y, int z) { if (registry == null) return null; String name = biomeName(byY, x, y, z); return name == null ? null : registry.getValue(Identifier.parse(name)); }
+            public Surface highest(int x, int z) { return highestSurface(ordered, x, z); }
         };
     }
 
-    private static Biome biomeAt(Registry<Biome> registry, ListTag sections, int x, int y, int z) {
-        if (registry == null) return null;
-        String name = biomeName(sections, x, y, z);
-        return name == null ? null : registry.getValue(Identifier.parse(name));
+    /** Secciones del chunk por su Y (en secciones de 16). */
+    private static Map<Integer, CompoundTag> sectionsByY(ListTag sections) {
+        Map<Integer, CompoundTag> byY = new java.util.HashMap<>();
+        for (int i = 0; i < sections.size(); i++) { CompoundTag section = sections.getCompound(i).orElse(null); if (section != null) byY.put((int) section.getByte("Y").orElse((byte) 0), section); }
+        return byY;
     }
 
     /**
@@ -222,22 +285,20 @@ public final class MapPainter {
         ChunkView view = nbt(chunk, null);
         ListTag sections = chunk.getList("sections").orElse(null);
         if (view == null || sections == null) return null;
+        Map<Integer, CompoundTag> byY = sectionsByY(sections);
         String[] out = new String[256];
         for (int z = 0; z < 16; z++) {
             for (int x = 0; x < 16; x++) {
-                Surface surface = view.highest(x, z);
-                int y = surface != null ? surface.y() : view.top(x, z);
-                out[x + z * 16] = biomeName(sections, x, y, z);
+                out[x + z * 16] = biomeName(byY, x, view.highest(x, z).y(), z);
             }
         }
         return out;
     }
 
-    private static String biomeName(ListTag sections, int x, int y, int z) {
+    private static String biomeName(Map<Integer, CompoundTag> byY, int x, int y, int z) {
         try {
-            for (int i = 0; i < sections.size(); i++) {
-                CompoundTag section = sections.getCompound(i).orElse(null);
-                if (section == null || section.getByte("Y").orElse((byte) 0) != (byte) Math.floorDiv(y, 16)) continue;
+            CompoundTag section = byY.get(Math.floorDiv(y, 16));
+            if (section != null) {
                 CompoundTag b = section.getCompound("biomes").orElse(null); if (b == null) return null;
                 ListTag palette = b.getList("palette").orElse(null); if (palette == null || palette.isEmpty()) return null;
                 int pi = 0;
@@ -250,19 +311,16 @@ public final class MapPainter {
 
     private record Section(CompoundTag data, int y) { }
 
-    private static Surface highestSurface(ListTag sections, int x, int z) {
-        List<Section> ordered = new ArrayList<>();
-        for (int i = 0; i < sections.size(); i++) { CompoundTag section = sections.getCompound(i).orElse(null); if (section != null) ordered.add(new Section(section, section.getByte("Y").orElse((byte) 0))); }
-        ordered.sort(Comparator.comparingInt(Section::y).reversed());
+    private static Surface highestSurface(List<Section> ordered, int x, int z) {
         for (Section section : ordered) for (int localY = 15; localY >= 0; localY--) { String block = blockAt(section.data, localY, x, z); if (!air(block)) return new Surface(block, section.y * 16 + localY); }
         return new Surface("minecraft:air", 0);
     }
 
     private static int height(long[] values, int index) { int bits = Math.max(1, (values.length * 64) / 256), per = 64 / bits, slot = index / per; return slot >= values.length ? 63 : (int) ((values[slot] >>> ((index % per) * bits)) & ((1L << bits) - 1)) - 1; }
 
-    private static String topBlock(ListTag sections, int y, int x, int z) {
-        for (int i = 0; i < sections.size(); i++) { CompoundTag section = sections.getCompound(i).orElse(null); if (section == null || section.getByte("Y").orElse((byte) 0) != (byte) Math.floorDiv(y, 16)) continue; return blockAt(section, Math.floorMod(y, 16), x, z); }
-        return "minecraft:air";
+    private static boolean emptyNbtSection(CompoundTag section) {
+        ListTag palette = section.getCompound("block_states").flatMap(st -> st.getList("palette")).orElse(null);
+        return palette == null || palette.isEmpty() || (palette.size() == 1 && air(paletteName(palette, 0)));
     }
 
     private static String blockAt(CompoundTag section, int localY, int x, int z) {
