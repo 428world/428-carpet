@@ -77,6 +77,7 @@ class GuideStoreTest {
         assertTrue(GuideStore.move("es", "", "B", -1));
         assertEquals(List.of("C", "B", "A"), titles(""));
         assertFalse(GuideStore.move("es", "", "C", -1), "la primera no puede subir más");
+        assertFalse(GuideStore.move("es", "", "A", 1), "la última no puede bajar más");
         assertTrue(GuideStore.moveTo("es", "", "A", 0));
         assertEquals(List.of("A", "C", "B"), titles(""));
         assertFalse(GuideStore.moveTo("es", "", "A", 5));
@@ -90,6 +91,16 @@ class GuideStoreTest {
         Files.writeString(base.resolve("es").resolve("no es guía.txt"), "x");
         GuideStore.reload();
         assertEquals(List.of("Zeta", "Alfa", "beta"), titles(""));
+    }
+
+    @Test
+    void unaGuiaBorradaAManoDesapareceDelOrden() throws IOException {
+        GuideStore.create("es", "", "A", "");
+        GuideStore.create("es", "", "B", "");
+        GuideStore.create("es", "", "C", "");
+        Files.delete(base.resolve("es").resolve("B.md"));
+        GuideStore.reload();
+        assertEquals(List.of("A", "C"), titles(""));
     }
 
     @Test

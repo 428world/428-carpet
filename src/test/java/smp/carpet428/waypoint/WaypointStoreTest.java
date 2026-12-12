@@ -36,7 +36,7 @@ class WaypointStoreTest {
             assertNotNull(WaypointStore.get("  TESTBASENORTE "));
             assertEquals("TestBaseNorte", WaypointStore.get("testbasenorte").name, "se conserva cómo lo escribió el jugador");
         } finally {
-            WaypointStore.remove("TestBaseNorte");
+            assertTrue(WaypointStore.remove("testbasenorte"), "borrar uno que existe confirma el borrado");
         }
         assertNull(WaypointStore.get("TestBaseNorte"));
     }

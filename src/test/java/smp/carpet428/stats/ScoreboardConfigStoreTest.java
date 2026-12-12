@@ -38,6 +38,22 @@ class ScoreboardConfigStoreTest {
         } finally {
             ScoreboardConfigStore.remove("test_obj_a");
         }
+        assertFalse(ScoreboardConfigStore.hasAnyTracker(), "al quitar el último objetivo con tracker se deja de seguir");
+    }
+
+    @Test
+    void laZonaDelObjetivoSeConserva() {
+        ScoreboardConfigStore.ObjectiveConfig cfg = new ScoreboardConfigStore.ObjectiveConfig();
+        cfg.area.mode = AreaRegion.Mode.RECTANGLE;
+        cfg.area.x1 = -10; cfg.area.z1 = -10; cfg.area.x2 = 10; cfg.area.z2 = 10;
+        ScoreboardConfigStore.put("test_obj_zona", cfg);
+        try {
+            AreaRegion back = ScoreboardConfigStore.getOrDefault("test_obj_zona").area;
+            assertEquals(AreaRegion.Mode.RECTANGLE, back.mode);
+            assertEquals(10, back.x2);
+        } finally {
+            ScoreboardConfigStore.remove("test_obj_zona");
+        }
     }
 
     @Test
@@ -64,8 +80,11 @@ class ScoreboardConfigStoreTest {
     void sinTrackersNoSeActivaElSeguimiento() {
         ScoreboardConfigStore.ObjectiveConfig cfg = new ScoreboardConfigStore.ObjectiveConfig();
         ScoreboardConfigStore.put("test_obj_d", cfg);
-        ScoreboardConfigStore.remove("test_obj_d");
-        assertFalse(ScoreboardConfigStore.hasAnyTracker());
+        try {
+            assertFalse(ScoreboardConfigStore.hasAnyTracker(), "un objetivo sin tracker no activa el seguimiento");
+        } finally {
+            ScoreboardConfigStore.remove("test_obj_d");
+        }
     }
 
     @Test

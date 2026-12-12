@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.Map;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.material.MapColor;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import smp.carpet428.TestMinecraft;
@@ -64,6 +65,42 @@ class MapPainterTest {
         assertEquals(MapPainter.PRESENT | MapPainter.WATER, shallow.flags[0]);
         assertEquals(63, shallow.heights[0], "la altura es la de la superficie del agua");
         assertTrue(brightness(deep.colors[0]) < brightness(shallow.colors[0]), "el agua profunda se ve más oscura");
+    }
+
+    @Test
+    void enElNetherSePintaElSueloYNoElTechoDeBedrock() {
+        java.util.Map<Integer, String> column = new java.util.HashMap<>();
+        for (int y = 123; y <= 127; y++) column.put(y, "minecraft:bedrock");
+        column.put(40, "minecraft:netherrack");
+        MapPainter.Columns floor = new MapPainter.Columns(16), roof = new MapPainter.Columns(16);
+        MapPainter.paint(chunk(column), "minecraft:the_nether", floor, 0, 0);
+        MapPainter.paint(chunk(column), "minecraft:the_nether" + MapPainter.ROOF, roof, 0, 0);
+        assertEquals(40, floor.heights[0]);
+        assertEquals(127, roof.heights[0], "la vista de techo sí enseña el techo");
+    }
+
+    @Test
+    void cadaBloqueSePintaConSuColor() {
+        assertNear(MapColor.STONE.col, paintOne("minecraft:stone"));
+        assertNear(MapColor.SAND.col, paintOne("minecraft:sand"));
+        assertNear(0x6F6369, paintOne("minecraft:mycelium"), "el micelio se pinta gris violáceo, no morado");
+        assertNear(0x4F7A4F, paintOne("minecraft:spruce_leaves"));
+    }
+
+    private static int paintOne(String block) {
+        MapPainter.Columns out = new MapPainter.Columns(16);
+        MapPainter.paint(chunk(Map.of(64, block)), "minecraft:overworld", out, 0, 0);
+        return out.colors[0];
+    }
+
+    private static void assertNear(int expected, int actual) { assertNear(expected, actual, null); }
+
+    /** Con un 5 % de margen: cada bloque lleva una pequeña variación para que las superficies no sean planas. */
+    private static void assertNear(int expected, int actual, String message) {
+        for (int shift = 0; shift <= 16; shift += 8) {
+            int e = expected >> shift & 255, a = actual >> shift & 255;
+            assertTrue(Math.abs(e - a) <= Math.max(3, e * 0.05), (message != null ? message + ": " : "") + String.format("esperado %06X, pintado %06X", expected, actual));
+        }
     }
 
     @Test

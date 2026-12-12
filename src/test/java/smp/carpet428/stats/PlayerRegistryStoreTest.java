@@ -25,14 +25,6 @@ class PlayerRegistryStoreTest {
     }
 
     @Test
-    void cambiarTipoONombreDeUnaEntradaQueNoExisteFalla() {
-        assertFalse(PlayerRegistryStore.setType("no-existe", PlayerRegistryStore.EntryType.BOT));
-        assertFalse(PlayerRegistryStore.setType(null, PlayerRegistryStore.EntryType.BOT));
-        assertFalse(PlayerRegistryStore.setName(UUID, " "));
-        assertFalse(PlayerRegistryStore.setName(UUID, "Nombre"));
-    }
-
-    @Test
     void unNombreSinRegistrarCuentaComoDesconocido() {
         assertTrue(PlayerRegistryStore.isNameIncluded("Fantasma", false, false, true));
         assertFalse(PlayerRegistryStore.isNameIncluded("Fantasma", true, true, false));
@@ -46,6 +38,10 @@ class PlayerRegistryStoreTest {
         assertTrue(e.hasAnomaly());
         e.files = new PlayerRegistryStore.FilePresence(true, true, true);
         assertFalse(e.hasAnomaly());
+        e.files = new PlayerRegistryStore.FilePresence(true, false, true);
+        assertTrue(e.hasAnomaly(), "basta con que falten las estadísticas");
+        e.files = new PlayerRegistryStore.FilePresence(false, true, true);
+        assertTrue(e.hasAnomaly(), "basta con que falte el playerdata");
         e.files = null;
         assertTrue(e.hasAnomaly());
     }

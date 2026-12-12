@@ -43,6 +43,8 @@ class GuideFilesTest {
         Path f = dir.resolve("grande.md");
         Files.writeString(f, "x".repeat(GuideFiles.MAX_CHARS + 1));
         assertNull(GuideFiles.read(f));
+        Files.writeString(f, "x".repeat(GuideFiles.MAX_CHARS));
+        assertNotNull(GuideFiles.read(f), "justo en el límite sí se importa");
         assertNull(GuideFiles.read(dir.resolve("no-existe.md")));
     }
 

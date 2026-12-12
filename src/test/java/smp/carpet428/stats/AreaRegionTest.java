@@ -65,7 +65,9 @@ class AreaRegionTest {
         r.mode = AreaRegion.Mode.CUSTOM;
         r.spans.add(new int[] {0, 0, 3});
         r.spans.add(new int[] {1, 2});  // corrupto: se descarta
+        r.previewGrid = "#..#";
         AreaRegion c = r.copy();
+        assertEquals("#..#", c.previewGrid, "la vista previa se copia");
         assertEquals(1, c.spans.size());
         c.spans.get(0)[2] = 100;
         assertEquals(3, r.spans.get(0)[2]);

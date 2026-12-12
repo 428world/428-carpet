@@ -17,5 +17,7 @@ class TodoListStoreTest {
         assertFalse(TodoListStore.removeNote(p, 3));
         assertTrue(TodoListStore.removeNote(p, 1));
         assertEquals(List.of("a", "c"), TodoListStore.getNotes(p));
+        assertTrue(TodoListStore.removeNote(p, 0), "la primera nota también se puede borrar");
+        assertEquals(List.of("c"), TodoListStore.getNotes(p));
     }
 }

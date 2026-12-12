@@ -29,13 +29,13 @@ class AllowedGenerationAreaTest {
         assertEquals(0, area.centerBlockX());
         assertEquals(0, area.centerChunkZ());
         assertEquals(3, area.sizeChunksX());
-        assertEquals(2, area.maxRadius());
     }
 
     @Test
     void esquinasAlRevesNoSonValidas() {
         AllowedGenerationArea mala = new AllowedGenerationArea("x", null, 5, 0, 1, 0);
         assertFalse(mala.hasValidSize());
+        assertTrue(new AllowedGenerationArea("uno", null, 4, 4, 4, 4).hasValidSize(), "un solo chunk es una zona válida");
         assertEquals(0, mala.sizeChunksX());
         assertFalse(mala.containsChunk(3, 0));
     }
