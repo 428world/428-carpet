@@ -28,7 +28,11 @@ public final class CarefulBreakStore {
     private CarefulBreakStore() {}
 
     public static synchronized void load(MinecraftServer server) {
-        file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_careful_break.json");
+        loadFrom(server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_careful_break.json"));
+    }
+
+    static synchronized void loadFrom(Path path) {
+        file = path;
         modes = new LinkedHashMap<>();
         if (Files.isRegularFile(file)) {
             try {

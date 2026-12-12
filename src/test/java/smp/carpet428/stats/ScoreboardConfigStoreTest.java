@@ -3,6 +3,14 @@ package smp.carpet428.stats;
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
+import java.nio.file.Path;
+import java.util.List;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import org.junit.jupiter.api.AfterEach;
+import smp.carpet428.TestDirs;
 
 class ScoreboardConfigStoreTest {
     @Test
@@ -93,5 +101,68 @@ class ScoreboardConfigStoreTest {
         assertFalse(ScoreboardConfigStore.isOwnerIncluded(cfg, "NadieConocido"));
         cfg.totalUnknown = true;
         assertTrue(ScoreboardConfigStore.isOwnerIncluded(cfg, "NadieConocido"));
+    }
+
+    @AfterEach
+    void sinDatosDeOtrosTests() {
+        ScoreboardConfigStore.loadFrom(TestDirs.fresh("scoreboard-vacio").resolve("scoreboard-config.json"));
+    }
+
+    @Test
+    void laConfiguracionSobreviveAUnReinicio() {
+        Path file = TestDirs.fresh("scoreboard").resolve("data").resolve("carpet428").resolve("scoreboard-config.json");
+        ScoreboardConfigStore.loadFrom(file);
+        ScoreboardConfigStore.ObjectiveConfig cfg = new ScoreboardConfigStore.ObjectiveConfig();
+        cfg.totalEnabled = true;
+        cfg.totalBots = true;
+        cfg.chatAlias = "Pico";
+        cfg.tracker = ScoreboardConfigStore.TRACKER_DIG_ALL;
+        cfg.area.mode = AreaRegion.Mode.CUSTOM;
+        cfg.area.spans.add(new int[] {0, -2, 2});
+        ScoreboardConfigStore.put("test_obj_reinicio", cfg);
+
+        ScoreboardConfigStore.loadFrom(file);
+        ScoreboardConfigStore.ObjectiveConfig back = ScoreboardConfigStore.getOrDefault("test_obj_reinicio");
+        assertTrue(back.totalEnabled);
+        assertTrue(back.totalBots);
+        assertEquals("pico", back.chatAlias);
+        assertTrue(ScoreboardConfigStore.hasAnyTracker(), "tras reiniciar se sigue contando lo que había que contar");
+        ResourceKey<net.minecraft.world.level.Level> overworld = ResourceKey.create(Registries.DIMENSION, Identifier.fromNamespaceAndPath("minecraft", "overworld"));
+        assertTrue(back.area.contains(overworld, 1, 0), "la zona dibujada sigue funcionando");
+        assertFalse(back.area.contains(overworld, 5, 0));
+
+        ScoreboardConfigStore.remove("test_obj_reinicio");
+        ScoreboardConfigStore.loadFrom(file);
+        assertFalse(ScoreboardConfigStore.hasAnyTracker(), "lo quitado no vuelve");
+    }
+
+    @Test
+    void unArchivoRotoNoImpideArrancarElServidor() {
+        Path file = TestDirs.write(TestDirs.fresh("scoreboard-roto").resolve("scoreboard-config.json"), "{\"objectives\": {\"a\": [1, 2");
+        assertDoesNotThrow(() -> ScoreboardConfigStore.loadFrom(file));
+        assertFalse(ScoreboardConfigStore.hasAnyTracker());
+    }
+
+    @Test
+    void unaConfiguracionEditadaAManoSeCargaNormalizada() {
+        Path file = TestDirs.write(TestDirs.fresh("scoreboard-mano").resolve("scoreboard-config.json"),
+            "{\"objectives\": {\"picos\": {\"chatAlias\": \"  !Pi Co \", \"tracker\": \" carpet428:dig_all \"}}}");
+        ScoreboardConfigStore.loadFrom(file);
+        ScoreboardConfigStore.ObjectiveConfig cfg = ScoreboardConfigStore.getOrDefault("picos");
+        assertEquals("pico", cfg.chatAlias);
+        assertEquals(ScoreboardConfigStore.TRACKER_DIG_ALL, cfg.tracker);
+        assertTrue(ScoreboardConfigStore.hasAnyTracker(), "lo cargado del archivo empieza a contarse");
+    }
+
+    @Test
+    void unMundoSinConfiguracionNoHeredaLosContadoresDelAnterior() {
+        ScoreboardConfigStore.loadFrom(TestDirs.fresh("scoreboard-mundo1").resolve("scoreboard-config.json"));
+        ScoreboardConfigStore.ObjectiveConfig cfg = new ScoreboardConfigStore.ObjectiveConfig();
+        cfg.tracker = ScoreboardConfigStore.TRACKER_DIG_ALL;
+        ScoreboardConfigStore.put("test_obj_mundo1", cfg);
+        assertTrue(ScoreboardConfigStore.hasAnyTracker());
+
+        ScoreboardConfigStore.loadFrom(TestDirs.fresh("scoreboard-mundo2").resolve("scoreboard-config.json"));
+        assertFalse(ScoreboardConfigStore.hasAnyTracker());
     }
 }

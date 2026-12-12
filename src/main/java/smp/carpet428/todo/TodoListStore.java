@@ -27,7 +27,11 @@ public final class TodoListStore {
     }
 
     public static void load(MinecraftServer server) {
-        filePath = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(Carpet428.MOD_ID).resolve("todo-list.json");
+        loadFrom(server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(Carpet428.MOD_ID).resolve("todo-list.json"));
+    }
+
+    static void loadFrom(Path file) {
+        filePath = file;
         players = new LinkedHashMap<>();
 
         if (Files.notExists(filePath)) {
@@ -38,7 +42,7 @@ public final class TodoListStore {
         try (Reader reader = Files.newBufferedReader(filePath)) {
             Data data = GSON.fromJson(reader, Data.class);
             players = sanitize(data == null ? null : data.players);
-        } catch (IOException exception) {
+        } catch (IOException | RuntimeException exception) {
             Carpet428.LOGGER.error("Failed to load todo list data from {}", filePath, exception);
             players = new LinkedHashMap<>();
         }

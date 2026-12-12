@@ -7,6 +7,8 @@ import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import java.nio.file.Path;
+import smp.carpet428.TestDirs;
 
 class MotdTaskStoreTest {
     @BeforeEach
@@ -58,5 +60,26 @@ class MotdTaskStoreTest {
         assertEquals("dos", all.get(1));
         MotdTaskStore.replaceAll(null);
         assertTrue(MotdTaskStore.all().isEmpty());
+    }
+
+    @Test
+    void lasTareasSobrevivenAUnReinicio() {
+        Path file = TestDirs.fresh("motd").resolve("carpet428_motd_tasks.json");
+        MotdTaskStore.loadFrom(file);
+        MotdTaskStore.add("Granja de hierro");
+        MotdTaskStore.add("Portal al End");
+        MotdTaskStore.add("Muro");
+        MotdTaskStore.remove(1);
+
+        MotdTaskStore.loadFrom(file);
+        assertEquals(List.of("Granja de hierro", "Muro"), MotdTaskStore.all());
+    }
+
+    @Test
+    void alCargarSeDescartanLasTareasInvalidas() {
+        Path file = TestDirs.write(TestDirs.fresh("motd-sucio").resolve("carpet428_motd_tasks.json"),
+            "[\"  Muro  \", \"\", null, \"" + "x".repeat(181) + "\"]");
+        MotdTaskStore.loadFrom(file);
+        assertEquals(List.of("Muro"), MotdTaskStore.all());
     }
 }

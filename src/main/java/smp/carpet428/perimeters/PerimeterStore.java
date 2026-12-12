@@ -30,9 +30,13 @@ public final class PerimeterStore {
     private PerimeterStore() {}
 
     public static void load(MinecraftServer server) {
+        loadFrom(server.getWorldPath(LevelResource.ROOT).resolve("data"));
+    }
+
+    /** Carga desde la carpeta {@code data} del mundo, donde también busca el formato antiguo. */
+    static void loadFrom(Path dataDir) {
         PERIMETERS.clear();
         PINNED_HUD.clear();
-        Path dataDir = server.getWorldPath(LevelResource.ROOT).resolve("data");
         file = dataDir.resolve("carpet428_perimeters.json");
         if (Files.exists(file)) {
             try {

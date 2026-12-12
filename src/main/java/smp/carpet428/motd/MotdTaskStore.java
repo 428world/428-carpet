@@ -18,7 +18,8 @@ public final class MotdTaskStore {
     private static final Type TYPE=new TypeToken<List<String>>(){}.getType();
     private static List<String> tasks=new ArrayList<>(); private static Path file;
     private MotdTaskStore(){}
-    public static synchronized void load(MinecraftServer server){file=server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_motd_tasks.json");tasks=new ArrayList<>();try{if(Files.exists(file)){List<String> loaded=GSON.fromJson(Files.readString(file),TYPE);if(loaded!=null)for(String task:loaded)if(valid(task))tasks.add(task.strip());}}catch(Exception e){Carpet428.LOGGER.error("Could not load MOTD tasks",e);}}
+    public static synchronized void load(MinecraftServer server){loadFrom(server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_motd_tasks.json"));}
+    static synchronized void loadFrom(Path path){file=path;tasks=new ArrayList<>();try{if(Files.exists(file)){List<String> loaded=GSON.fromJson(Files.readString(file),TYPE);if(loaded!=null)for(String task:loaded)if(valid(task))tasks.add(task.strip());}}catch(Exception e){Carpet428.LOGGER.error("Could not load MOTD tasks",e);}}
     public static synchronized List<String> all(){return List.copyOf(tasks);}
     public static synchronized boolean add(String task){if(!valid(task)||tasks.size()>=64)return false;tasks.add(task.strip());save();return true;}
     public static synchronized boolean remove(int index){if(index<0||index>=tasks.size())return false;tasks.remove(index);save();return true;}

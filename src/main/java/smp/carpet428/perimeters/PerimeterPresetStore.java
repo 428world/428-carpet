@@ -26,8 +26,12 @@ public final class PerimeterPresetStore {
     private PerimeterPresetStore() {}
 
     public static void load(MinecraftServer server) {
+        loadFrom(server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_perimeter_presets.json"));
+    }
+
+    static void loadFrom(Path path) {
         PRESETS.clear();
-        file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_perimeter_presets.json");
+        file = path;
         if (!Files.exists(file)) {
             seedDefaults();
             save();

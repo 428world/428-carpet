@@ -28,7 +28,11 @@ public final class CommandPackStore {
     private CommandPackStore() { }
 
     public static void load(MinecraftServer server) {
-        file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_command_packs.json");
+        loadFrom(server.getWorldPath(LevelResource.ROOT).resolve("data").resolve("carpet428_command_packs.json"));
+    }
+
+    static void loadFrom(Path path) {
+        file = path;
         packs = new ArrayList<>();
         try {
             if (Files.exists(file)) {

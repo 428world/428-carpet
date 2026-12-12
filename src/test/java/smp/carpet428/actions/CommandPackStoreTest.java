@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import java.nio.file.Path;
+import smp.carpet428.TestDirs;
 
 /**
  * El editor de paquetes de comandos manda el catálogo entero desde el cliente: el servidor solo debe aceptarlo
@@ -126,5 +128,38 @@ class CommandPackStoreTest {
         CommandPack nuevo = CommandPackStore.getByExactName("Nuevo");
         assertEquals(0, nuevo.lastRun);
         assertEquals("", nuevo.lastBy);
+    }
+
+    @Test
+    void losPaquetesSobrevivenAUnReinicio() {
+        Path file = TestDirs.fresh("packs").resolve("carpet428_command_packs.json");
+        CommandPackStore.loadFrom(file);
+        assertTrue(CommandPackStore.replace("[" + pack("Granja", cmd("/say a") + "," + wait("3")) + "]"));
+        String id = CommandPackStore.all().get(0).id;
+
+        CommandPackStore.loadFrom(file);
+        assertEquals(1, CommandPackStore.all().size());
+        CommandPack back = CommandPackStore.all().get(0);
+        assertEquals("Granja", back.name);
+        assertEquals(id, back.id, "el id no cambia al reiniciar");
+        assertEquals("/say a", back.commands.get(0).value);
+        assertEquals("3", back.commands.get(1).value);
+    }
+
+    @Test
+    void unArchivoRotoNoImpideArrancarElServidor() {
+        Path file = TestDirs.write(TestDirs.fresh("packs-roto").resolve("carpet428_command_packs.json"), "[{\"name\": ");
+        assertDoesNotThrow(() -> CommandPackStore.loadFrom(file));
+        assertTrue(CommandPackStore.all().isEmpty());
+    }
+
+    @Test
+    void unArchivoAntiguoConNombresRepetidosNoPierdeLosPaquetes() {
+        Path file = TestDirs.write(TestDirs.fresh("packs-repetidos").resolve("carpet428_command_packs.json"),
+            "[" + pack("Granja", cmd("/say a")) + "," + pack("granja", cmd("/say b")) + "]");
+        CommandPackStore.loadFrom(file);
+        assertEquals(2, CommandPackStore.all().size());
+        assertEquals("/say a", CommandPackStore.getByExactName("Granja").commands.get(0).value);
+        assertEquals("/say b", CommandPackStore.getByExactName("granja (2)").commands.get(0).value);
     }
 }

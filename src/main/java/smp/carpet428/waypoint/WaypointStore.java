@@ -48,10 +48,14 @@ public final class WaypointStore {
     }
 
     public static synchronized void load(MinecraftServer server) {
-        filePath = server.getWorldPath(LevelResource.ROOT)
+        loadFrom(server.getWorldPath(LevelResource.ROOT)
             .resolve("data")
             .resolve(Carpet428.MOD_ID)
-            .resolve("waypoints.json");
+            .resolve("waypoints.json"));
+    }
+
+    static synchronized void loadFrom(Path file) {
+        filePath = file;
         waypoints = new LinkedHashMap<>();
         if (Files.isRegularFile(filePath)) {
             try (Reader reader = Files.newBufferedReader(filePath)) {
