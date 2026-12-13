@@ -53,5 +53,6 @@ logs/
 
 # ai agents
 
-.agents/
+.agents/*
+!.agents/skills/
 .codex/
