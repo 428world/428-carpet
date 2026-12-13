@@ -106,6 +106,13 @@ public final class Carpet428Client implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(smp.carpet428.network.ExplorationMapRegionsPayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.acceptRegions(payload); else MapPrefetcher.acceptRegions(payload); }));
         ClientPlayNetworking.registerGlobalReceiver(ExplorationMapTileUnchangedPayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.acceptUnchanged(payload); else MapPrefetcher.acceptUnchanged(payload); }));
         ClientPlayNetworking.registerGlobalReceiver(ExplorationMapStatusPayload.ID, (payload, context) -> context.client().execute(() -> { if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.acceptStatus(ExplorationMapScreen.statusDimension(), payload); }));
+        ClientPlayNetworking.registerGlobalReceiver(smp.carpet428.network.MapSelectionResultPayload.ID, (payload, context) -> context.client().execute(() -> {
+            if (context.client().gui.screen() instanceof ExplorationMapScreen screen) screen.acceptSelectionResult(payload);
+            else if (context.client().player != null) context.client().player.sendSystemMessage(net.minecraft.network.chat.Component.literal(payload.message()));
+        }));
+        ClientPlayNetworking.registerGlobalReceiver(smp.carpet428.network.MapOverlaysPayload.ID, (payload, context) -> context.client().execute(() ->
+            ExplorationMapScreen.setOverlays(payload.overlays())
+        ));
         ClientPlayNetworking.registerGlobalReceiver(MaterialsDataPayload.ID, (payload, context) -> context.client().execute(() -> {
             if (context.client().gui.screen() instanceof MaterialsDetailScreen screen) screen.replaceFromJson(payload.json());
             else if (context.client().gui.screen() instanceof MaterialsScreen screen) screen.replaceData(payload.json());

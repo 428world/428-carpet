@@ -53,7 +53,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 	private long flashUntil;
 
 	private UiTextField searchField;
-	private UiButton tabMatBtn, tabSubBtn, litematicaBtn, backBtn;
+	private UiButton tabMatBtn, tabSubBtn, litematicaBtn, backBtn, storageBtn;
 	private UiButton f1Btn, f2Btn, f3Btn, f4Btn, unitBtn, copyBtn, claimSelBtn;
 	private UiButton viewBtn, actClaimBtn, actUnclaimBtn, actDoneBtn, actReopenBtn, nextFreeBtn;
 
@@ -147,6 +147,14 @@ public final class MaterialsDetailScreen extends UiScreen {
 			tabSubBtn = null;
 			tabMatBtn = null;
 			litematicaBtn = null;
+		}
+		if (isOp() && DockOverlay428.state().projects && DockOverlay428.state().exploration) {
+			int sx = (litematicaBtn != null ? litematicaBtn.getX() : right) - 4 - 104;
+			storageBtn = UiButton.ghost(sx, panelY + 11, 104, 22, "Almacén en mapa",
+				b -> ExplorationMapScreen.openPicker(ExplorationMapScreen.Kind.STORAGE, list.name, this, null));
+			addRenderableWidget(storageBtn);
+		} else {
+			storageBtn = null;
 		}
 
 		int barY = panelY + 52;
@@ -532,7 +540,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 		Theme428.drawHeader(c, panelX, panelY, panelW, 44);
 
 		int titleX = backBtn.getX() + backBtn.getWidth() + 10;
-		int titleRight = litematicaBtn != null ? litematicaBtn.getX() - 8 : panelX + panelW - 40;
+		int titleRight = storageBtn != null ? storageBtn.getX() - 8 : litematicaBtn != null ? litematicaBtn.getX() - 8 : panelX + panelW - 40;
 		c.text(font, Theme428.ellipsize(font, list.name, titleRight - titleX), titleX, panelY + 10, Theme428.TEXT_PRIMARY);
 		c.text(font, Theme428.ellipsize(font, subtitle(), titleRight - titleX), titleX, panelY + 25, Theme428.TEXT_SECONDARY, false);
 		drawCloseButton(c, mx, my);
@@ -550,6 +558,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 		String tip = null;
 		if (isCloseButtonHit(mx, my)) tip = "Cerrar";
 		else if (backBtn.isMouseOver(mx, my)) tip = "Volver a la lista de proyectos";
+		else if (storageBtn != null && storageBtn.isMouseOver(mx, my)) tip = "Marcar en el mapa los cofres de este proyecto (sustituye el almacén actual)";
 		else if (litematicaBtn != null && litematicaBtn.isMouseOver(mx, my)) tip = "Cargar el plano en Litematica, ya colocado en su sitio";
 		else if (unitBtn != null && unitBtn.isMouseOver(mx, my)) tip = "Cambiar entre shulkers (SB) y stacks";
 		else if (copyBtn != null && copyBtn.visible && copyBtn.isMouseOver(mx, my)) tip = "Copia al portapapeles la lista de lo que falta";

@@ -1498,6 +1498,23 @@ public final class MaterialsStore {
 		}
 	}
 
+	/** Deja la región como único almacén de la lista: sustituye el que hubiera en una sola pasada. */
+	public static void replaceStorageRegion(String listName, String dimension, BlockPos pos1, BlockPos pos2) {
+		regions.put(listName, new ArrayList<>(List.of(new StorageRegion(dimension, pos1, pos2))));
+		saveRegionsAsync();
+		// Lo contado en el almacén anterior ya no vale: se vuelve a contar con la región nueva.
+		storageCache.remove(listName);
+		rebuildStorageIndexFor(listName);
+		runImmediateStoragePassFor(listName);
+		recomputeAvailable(listName, true);
+		dirtyStorageCache = true;
+		saveStorageCacheAsync();
+		if (server != null) {
+			MaterialsNetworking.broadcastData(server);
+			syncAllPlayerOverlays(server, false);
+		}
+	}
+
 	public static void removeStorageRegion(String listName, int index) {
 		List<StorageRegion> listRegions = regions.get(listName);
 		if (listRegions != null && index >= 0 && index < listRegions.size()) {
