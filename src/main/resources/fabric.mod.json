@@ -1,0 +1,41 @@
+{
+	"schemaVersion": 1,
+	"id": "carpet428",
+	"version": "${version}",
+	"name": "428 Carpet",
+	"description": "Extensión de Fabric Carpet para el servidor 428: utilidades técnicas, perímetros, proyectos con .litematic y materiales, finder y herramientas de bots. Fork de AeternumCarpet (mjpr-3435).",
+	"authors": [
+		"Ronambulo"
+	],
+	"contributors": [
+		"mjpr-3435 (AeternumCarpet original)"
+	],
+	"contact": {
+		"homepage": "https://github.com/Ronambulo/428Carpet",
+		"sources": "https://github.com/Ronambulo/428Carpet"
+	},
+	"license": "MIT",
+	"icon": "assets/carpet428/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"smp.carpet428.Carpet428"
+		],
+		"client": [
+			"smp.carpet428.client.Carpet428Client"
+		],
+		"carpet": [
+			"smp.carpet428.Carpet428Extension"
+		]
+	},
+	"mixins": [
+		"carpet428.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*",
+		"carpet": "*"
+	}
+}
