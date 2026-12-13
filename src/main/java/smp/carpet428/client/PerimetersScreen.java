@@ -428,6 +428,8 @@ public final class PerimetersScreen extends UiScreen {
     }
 
     private void openNewZoneChat() {
+        // Con el mapa disponible se marca ahí; si no, queda el comando.
+        if (ExplorationMapScreen.openPicker(ExplorationMapScreen.Kind.PERIMETER, null, this, "perimeters")) return;
         if (this.minecraft != null) {
             this.minecraft.gui.setScreen(new ChatScreen("/perimeter ", false));
         }

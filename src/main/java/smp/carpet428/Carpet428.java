@@ -84,6 +84,7 @@ public class Carpet428 implements ModInitializer {
 		GuideNetworking.registerPayloads();
 		ExplorationMapNetworking.registerPayloads();
 		MaterialsNetworking.registerPayloads();
+		smp.carpet428.network.MapSelectionNetworking.registerPayloads();
 		ScreenOpenNetworking.registerPayloads();
 		CarpetRulesNetworking.registerPayloads();
 		StatsNetworking.registerPayloads();

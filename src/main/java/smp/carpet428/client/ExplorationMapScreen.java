@@ -74,12 +74,58 @@ final class ExplorationMapScreen extends UiScreen {
     private UiButton chunkGridButton, regionGridButton, labelsButton, waypointsButton, roofButton, sideToggle;
     /** En el Nether, pintar el techo de bedrock (si no, se ve el suelo de debajo). Activado de inicio; se recuerda entre aperturas. */
     private static boolean netherRoof = true;
+    /** Perímetros y almacenes encima del mapa; los botones se recuerdan entre aperturas. */
+    private static boolean showPerimeters = true, showStorages = true;
+    private static List<MapOverlaysPayload.Overlay> overlays = List.of();
+    private static final int PERIMETER_COLOR = 0xFF4FD1A5;
+    private static final int STORAGE_COLOR = 0xFFB98CF5;
+    private UiButton perimetersButton, storagesButton;
+    private final UiButton[] snapButtons = new UiButton[3];
+    /** Borde inferior de la barra de botones de arriba (puede ocupar dos filas si el mapa es estrecho). */
+    private int toolbarBottom;
+    /** Precisión de la selección con clic derecho; se recuerda entre aperturas. */
+    enum Snap {
+        BLOCK(1, "bloques"), CHUNK(16, "chunks"), REGION(512, "regiones");
+        final int size;
+        final String label;
+        Snap(int size, String label) { this.size = size; this.label = label; }
+        Snap next() { return values()[(ordinal() + 1) % values().length]; }
+    }
+    private static Snap snapMode = Snap.BLOCK;
     private UiButton zoomOutButton, zoomLabelButton, zoomInButton, meButton, settingsButton;
     private UiButton maxReqButton, reloadButton, clearAllButton;
     private UiButton goButton, editButton, deleteButton;
     private UiButton submitButton, cancelButton;
     private UiTextField nameField, searchField;
     private ExplorationMapOpenPayload.Area editingArea;
+
+    /** Qué se crea con el área marcada con clic derecho. */
+    enum Kind { ZONE, PERIMETER, STORAGE }
+    private static final int PROJECT_ROW_H = 14;
+    private static final int PROJECT_ROWS = 5;
+    /** Tipo del formulario abierto; null con el formulario abierto es el menú para elegir qué crear. */
+    private Kind formKind = Kind.ZONE;
+    /** Selección en bloques; las de chunk (selStartChunkX…) se sacan de aquí para las zonas. */
+    private int selStartX, selStartZ, selEndX, selEndZ;
+    private UiTextField yMinField, yMaxField;
+    private UiButton zoneChoice, perimeterChoice, storageChoice;
+    private String storageProject;
+    private double projectScroll;
+    private String formError = "";
+    private long awaitingSince;
+    private String toast = "";
+    private long toastUntil;
+
+    // Modo selector: el mapa abierto desde Perímetros o desde un proyecto para marcar un área y volver.
+    private static Kind pendingKind;
+    private static String pendingTarget;
+    private static net.minecraft.client.gui.screens.Screen pendingReturn;
+    private static String pendingRefresh;
+    private static long pendingAt;
+    private Kind pickKind;
+    private String pickTarget;
+    private net.minecraft.client.gui.screens.Screen returnScreen;
+    private String returnRefresh;
 
     ExplorationMapScreen(ExplorationMapOpenPayload data) {
         super(Component.literal("Mapa de exploración"));
@@ -89,6 +135,33 @@ final class ExplorationMapScreen extends UiScreen {
         maxRequests = data.maxRequests();
         mspt = data.mspt();
         areas = data.areas();
+        // Las áreas de encima llegan justo después de abrir; las de una apertura anterior (u otro servidor) no valen.
+        overlays = List.of();
+        if (pendingKind != null && System.currentTimeMillis() - pendingAt < 15_000) {
+            pickKind = pendingKind;
+            pickTarget = pendingTarget;
+            returnScreen = pendingReturn;
+            returnRefresh = pendingRefresh;
+        }
+        pendingKind = null;
+        pendingTarget = null;
+        pendingReturn = null;
+        pendingRefresh = null;
+    }
+
+    /**
+     * Abre el mapa para marcar un área de ese tipo y volver a la pantalla de origen al terminar.
+     * Devuelve false si el mapa no está disponible en este servidor (regla explorationManager apagada).
+     */
+    static boolean openPicker(Kind kind, String target, net.minecraft.client.gui.screens.Screen from, String refreshScreen) {
+        if (!DockOverlay428.state().exploration || !ClientPlayNetworking.canSend(MapSelectionPayload.ID)) return false;
+        pendingKind = kind;
+        pendingTarget = target;
+        pendingReturn = from;
+        pendingRefresh = refreshScreen;
+        pendingAt = System.currentTimeMillis();
+        ClientPlayNetworking.send(new ScreenOpenRequestPayload("exploration"));
+        return true;
     }
 
     /** Al guardar, el servidor manda la lista de zonas otra vez; el mapa y las texturas se quedan como están. */
@@ -135,7 +208,7 @@ final class ExplorationMapScreen extends UiScreen {
         popX = mapR - 6 - POP_W;
         popY = mapB - 6 - 16 - 4 - POP_H;
         formW = Math.min(264, panelW - 24);
-        formH = 96;
+        formH = formHeight();
         formX = (width - formW) / 2;
         formY = (height - formH) / 2;
     }
@@ -167,6 +240,24 @@ final class ExplorationMapScreen extends UiScreen {
         addRenderableWidget(regionGridButton);
         addRenderableWidget(labelsButton);
         addRenderableWidget(waypointsButton);
+        perimetersButton = UiButton.secondary(0, 0, 70, 16, "Perímetros", b -> showPerimeters = !showPerimeters);
+        perimetersButton.setTooltip(Tooltip.create(Component.literal("Perímetros de la pestaña Perímetros, en verde")));
+        storagesButton = UiButton.secondary(0, 0, 66, 16, "Almacenes", b -> showStorages = !showStorages);
+        storagesButton.setTooltip(Tooltip.create(Component.literal("Almacenes de los proyectos, en morado")));
+        addRenderableWidget(perimetersButton);
+        addRenderableWidget(storagesButton);
+        for (Snap mode : Snap.values()) {
+            String label = mode.label.substring(0, 1).toUpperCase(Locale.ROOT) + mode.label.substring(1);
+            UiButton btn = UiButton.secondary(0, 0, font.width(label) + 12, 16, label, b -> setSnap(mode));
+            String unit = switch (mode) {
+                case BLOCK -> "bloque a bloque";
+                case CHUNK -> "por chunks enteros (16×16)";
+                case REGION -> "por regiones enteras (512×512)";
+            };
+            btn.setTooltip(Tooltip.create(Component.literal("Marcar el área " + unit + ". Tecla G para cambiar")));
+            snapButtons[mode.ordinal()] = btn;
+            addRenderableWidget(btn);
+        }
         roofButton = UiButton.secondary(0, 0, 44, 16, "Techo", b -> netherRoof = !netherRoof);
         roofButton.setTooltip(Tooltip.create(Component.literal("Ver el techo de bedrock del Nether, o el suelo de debajo")));
         addRenderableWidget(roofButton);
@@ -253,8 +344,28 @@ final class ExplorationMapScreen extends UiScreen {
         nameField.setMaxLength(64);
         nameField.setValue(oldName);
         submitButton = UiButton.primary(formX + formW - 116, formY + formH - 28, 104, 19, editingArea == null ? "Crear zona" : "Guardar", b -> submit());
-        cancelButton = UiButton.ghost(formX + formW - 28, formY + 6, 20, 18, "×", b -> formOpen = false);
+        cancelButton = UiButton.ghost(formX + formW - 28, formY + 6, 20, 18, "×", b -> closeForm());
         addWidget(nameField);
+        String oldYMin = yMinField != null ? yMinField.getValue() : "";
+        String oldYMax = yMaxField != null ? yMaxField.getValue() : "";
+        yMinField = new UiTextField(font, 0, 0, 50, 19, "Y mín");
+        yMaxField = new UiTextField(font, 0, 0, 50, 19, "Y máx");
+        for (UiTextField f : new UiTextField[]{yMinField, yMaxField}) {
+            f.setMaxLength(5);
+            f.setFilter(v -> v.matches("-?\\d{0,4}"));
+            addWidget(f);
+        }
+        yMinField.setValue(oldYMin);
+        yMaxField.setValue(oldYMax);
+        zoneChoice = UiButton.secondary(0, 0, 100, 20, "Zona de exploración", b -> openKind(Kind.ZONE));
+        zoneChoice.setTooltip(Tooltip.create(Component.literal("Zona donde se puede generar terreno nuevo (se ajusta a chunks)")));
+        perimeterChoice = UiButton.secondary(0, 0, 100, 20, "Perímetro", b -> openKind(Kind.PERIMETER));
+        perimeterChoice.setTooltip(Tooltip.create(Component.literal("Área para contar y buscar bloques, con precisión de bloque")));
+        storageChoice = UiButton.secondary(0, 0, 100, 20, "Almacén de proyecto", b -> openKind(Kind.STORAGE));
+        storageChoice.setTooltip(Tooltip.create(Component.literal("Cofres de donde un proyecto cuenta los materiales que ya tiene")));
+        addRenderableWidget(zoneChoice);
+        addRenderableWidget(perimeterChoice);
+        addRenderableWidget(storageChoice);
         addRenderableWidget(submitButton);
         addRenderableWidget(cancelButton);
 
@@ -281,12 +392,25 @@ final class ExplorationMapScreen extends UiScreen {
         chunkGridButton.visible = regionGridButton.visible = labelsButton.visible = bar;
         waypointsButton.visible = bar && !mapWaypoints().isEmpty();
         roofButton.visible = bar && "minecraft:the_nether".equals(dimension) && DockOverlay428.state().mapFromServer();
-        for (UiButton b : new UiButton[]{chunkGridButton, regionGridButton, labelsButton, waypointsButton, roofButton}) {
+        perimetersButton.visible = bar && hasOverlays(MapOverlaysPayload.PERIMETER);
+        storagesButton.visible = bar && hasOverlays(MapOverlaysPayload.STORAGE);
+        perimetersButton.setVariant(showPerimeters ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+        storagesButton.setVariant(showStorages ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+        // Si no caben en una fila (mapa estrecho o panel de zonas abierto), siguen en la de debajo.
+        int rowLimit = mapR - 6 - sideToggle.getWidth() - 6;
+        int rowY = y;
+        for (UiButton b : new UiButton[]{chunkGridButton, regionGridButton, labelsButton, waypointsButton, perimetersButton, storagesButton, roofButton}) {
             if (!b.visible) continue;
+            if (x > mapL + 6 && x + b.getWidth() > rowLimit) {
+                x = mapL + 6;
+                rowY += 19;
+            }
             b.setX(x);
-            b.setY(y);
+            b.setY(rowY);
             x += b.getWidth() + 3;
         }
+        toolbarBottom = rowY + 16;
+        layoutSnapButtons(bar);
         chunkGridButton.setVariant(showChunkGrid ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
         regionGridButton.setVariant(showRegionGrid ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
         labelsButton.setVariant(showLabels ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
@@ -355,11 +479,30 @@ final class ExplorationMapScreen extends UiScreen {
         deleteButton.setLabel(deleteArmed ? "¿Seguro?" : "Borrar");
         deleteButton.setTooltip(Tooltip.create(Component.literal(deleteArmed ? "Pulsa otra vez para borrar la zona" : "Borrar la zona")));
 
-        nameField.setBoxBounds(formX + 12, formY + 40, formW - 24, 19);
-        nameField.visible = formOpen;
+        nameField.setBoxBounds(formX + 12, formY + 40 + snapRowH(), formW - 24, 19);
+        nameField.visible = formOpen && (formKind == Kind.ZONE || formKind == Kind.PERIMETER);
+        boolean yRow = formOpen && (formKind == Kind.PERIMETER || formKind == Kind.STORAGE);
+        int yRowY = yRowY();
+        yMinField.setBoxBounds(formX + 62, yRowY, 52, 19);
+        yMaxField.setBoxBounds(formX + 136, yRowY, 52, 19);
+        yMinField.visible = yRow;
+        yMaxField.visible = yRow;
+        boolean chooser = formOpen && formKind == null;
+        int oy = formY + 40 + snapRowH();
+        for (Kind k : Kind.values()) {
+            UiButton choice = choiceButton(k);
+            boolean show = chooser && allowedKinds().contains(k);
+            choice.visible = show;
+            if (!show) continue;
+            choice.setX(formX + 12);
+            choice.setY(oy);
+            choice.setWidth(formW - 24);
+            oy += 24;
+        }
         submitButton.setX(formX + formW - 116);
         submitButton.setY(formY + formH - 28);
-        submitButton.visible = formOpen;
+        submitButton.visible = formOpen && formKind != null;
+        submitButton.setLabel(submitLabel());
         cancelButton.setX(formX + formW - 28);
         cancelButton.setY(formY + 6);
         cancelButton.visible = formOpen;
@@ -454,7 +597,274 @@ final class ExplorationMapScreen extends UiScreen {
         ClientPlayNetworking.send(new ExplorationMapClearCachePayload(dimension, false, List.of()));
     }
 
+    private void setSnap(Snap mode) {
+        snapMode = mode;
+        // Con una selección en curso (o recién marcada y sin ser una zona ya existente) se reajusta al momento.
+        if (selecting || (formOpen && editingArea == null)) syncChunks();
+    }
+
+    /** El selector de precisión va dentro del formulario si hay una selección nueva; si no, abajo a la izquierda del mapa. */
+    private boolean snapInForm() {
+        return formOpen && formKind != null && editingArea == null;
+    }
+
+    private void layoutSnapButtons(boolean bar) {
+        boolean inForm = snapInForm();
+        boolean show = inForm || (bar && (pickKind != null || !allowedKinds().isEmpty()));
+        int x = inForm ? formX + 12 + font.width("Precisión") + 8 : mapL + 6;
+        int y = inForm ? formY + 38 : mapB - 6 - 16;
+        for (Snap mode : Snap.values()) {
+            UiButton b = snapButtons[mode.ordinal()];
+            b.visible = show;
+            b.setX(x);
+            b.setY(y);
+            b.setVariant(mode == snapMode ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
+            x += b.getWidth() + 2;
+        }
+    }
+
+    /** Espacio que ocupa la fila de precisión en el formulario. */
+    private int snapRowH() {
+        return snapInForm() ? 22 : 0;
+    }
+
+    private UiButton choiceButton(Kind k) {
+        return switch (k) {
+            case ZONE -> zoneChoice;
+            case PERIMETER -> perimeterChoice;
+            case STORAGE -> storageChoice;
+        };
+    }
+
+    /** Lo que este jugador puede crear con una selección, según sus permisos y las reglas del servidor. */
+    private List<Kind> allowedKinds() {
+        List<Kind> out = new ArrayList<>(3);
+        var state = DockOverlay428.state();
+        boolean canSelection = ClientPlayNetworking.canSend(MapSelectionPayload.ID);
+        if (isOp()) out.add(Kind.ZONE);
+        if (state.perimeters && canSelection) out.add(Kind.PERIMETER);
+        if (state.projects && isOp() && canSelection) out.add(Kind.STORAGE);
+        return out;
+    }
+
+    private int formHeight() {
+        if (!formOpen || formKind == null) return 44 + 24 * Math.max(1, allowedKinds().size()) + 6;
+        return snapRowH() + switch (formKind) {
+            case ZONE -> 96;
+            case PERIMETER -> 124;
+            case STORAGE -> 38 + PROJECT_ROWS * PROJECT_ROW_H + 6 + 19 + 8 + 36;
+        };
+    }
+
+    private int yRowY() {
+        return formKind == Kind.STORAGE ? projectListTop() + PROJECT_ROWS * PROJECT_ROW_H + 6 : formY + 66 + snapRowH();
+    }
+
+    private int projectListTop() { return formY + 38 + snapRowH(); }
+
+    private List<String> projectNames() {
+        List<String> names = DockOverlay428.state().projectNames;
+        return names != null ? names : List.of();
+    }
+
+    private boolean projectHasStorage(String name) {
+        List<String> with = DockOverlay428.state().projectsWithStorage;
+        return name != null && with != null && with.contains(name);
+    }
+
+    private String submitLabel() {
+        if (awaitingSince != 0) return "Enviando…";
+        if (formKind == null) return "";
+        return switch (formKind) {
+            case ZONE -> editingArea == null ? "Crear zona" : "Guardar";
+            case PERIMETER -> "Crear perímetro";
+            case STORAGE -> projectHasStorage(storageProject) ? "Reemplazar" : "Asignar almacén";
+        };
+    }
+
+    /** Selección en bloques, ordenada: {minX, minZ, maxX, maxZ}. */
+    /** Lado de la unidad a la que se ajusta la selección: las zonas de exploración van como poco por chunks. */
+    private int snapSize() {
+        return chunkSnap() ? Math.max(16, snapMode.size) : snapMode.size;
+    }
+
+    /** Selección en bloques ajustada a la precisión elegida, ordenada: {minX, minZ, maxX, maxZ}. */
+    private int[] blockBounds() {
+        int u = snapSize();
+        int minX = Math.min(selStartX, selEndX), minZ = Math.min(selStartZ, selEndZ);
+        int maxX = Math.max(selStartX, selEndX), maxZ = Math.max(selStartZ, selEndZ);
+        if (u == 1) return new int[]{minX, minZ, maxX, maxZ};
+        return new int[]{Math.floorDiv(minX, u) * u, Math.floorDiv(minZ, u) * u, Math.floorDiv(maxX, u) * u + u - 1, Math.floorDiv(maxZ, u) * u + u - 1};
+    }
+
+    /** Las coordenadas de chunk (las que usan las zonas) salen de la selección ya ajustada. */
+    private void syncChunks() {
+        int[] bb = blockBounds();
+        selStartChunkX = Math.floorDiv(bb[0], 16);
+        selStartChunkZ = Math.floorDiv(bb[1], 16);
+        selEndChunkX = Math.floorDiv(bb[2], 16);
+        selEndChunkZ = Math.floorDiv(bb[3], 16);
+    }
+
+    /** Tamaño de la selección en la unidad elegida, para la etiqueta junto al cursor. */
+    private String selectionSize() {
+        int[] bb = blockBounds();
+        int w = bb[2] - bb[0] + 1, h = bb[3] - bb[1] + 1;
+        int u = snapSize();
+        if (u == 1) return w + " × " + h + " bloques";
+        String units = (w / u) + " × " + (h / u) + (u == 16 ? " chunks" : " regiones");
+        return units + " · " + w + " × " + h + " bloques";
+    }
+
+    private void setSelStart(int bx, int bz) {
+        selStartX = selEndX = bx;
+        selStartZ = selEndZ = bz;
+        syncChunks();
+    }
+
+    private void setSelEnd(int bx, int bz) {
+        selEndX = bx;
+        selEndZ = bz;
+        syncChunks();
+    }
+
+    /** La selección se ve ajustada a chunks solo cuando va a ser una zona de exploración. */
+    private boolean chunkSnap() {
+        if (formOpen) return formKind == Kind.ZONE;
+        if (pickKind != null) return pickKind == Kind.ZONE;
+        List<Kind> kinds = allowedKinds();
+        return kinds.size() == 1 && kinds.get(0) == Kind.ZONE;
+    }
+
+    /** Altura por defecto: todo el mundo de esa dimensión (el servidor la recorta igualmente). */
+    private void prefillY() {
+        boolean overworld = "minecraft:overworld".equals(dimension);
+        yMinField.setValue(overworld ? "-64" : "0");
+        yMaxField.setValue(overworld ? "319" : "255");
+    }
+
+    /** Tras soltar el clic derecho: el menú de opciones, o directamente el formulario si solo hay una. */
+    private void afterSelection() {
+        if (pickKind != null) {
+            openKind(pickKind);
+            return;
+        }
+        List<Kind> kinds = allowedKinds();
+        if (kinds.isEmpty()) return;
+        if (kinds.size() == 1) {
+            openKind(kinds.get(0));
+            return;
+        }
+        formKind = null;
+        formError = "";
+        formOpen = true;
+        settingsOpen = false;
+        searchField.setFocused(false);
+        setFocused(null);
+    }
+
+    private void openKind(Kind kind) {
+        formError = "";
+        awaitingSince = 0;
+        if (kind == Kind.ZONE) {
+            formKind = Kind.ZONE;
+            int minCX = Math.min(selStartChunkX, selEndChunkX), maxCX = Math.max(selStartChunkX, selEndChunkX);
+            int minCZ = Math.min(selStartChunkZ, selEndChunkZ), maxCZ = Math.max(selStartChunkZ, selEndChunkZ);
+            for (var area : areas) {
+                if (area.dimension().equals(dimension) && area.minChunkX() == minCX && area.minChunkZ() == minCZ
+                    && area.maxChunkX() == maxCX && area.maxChunkZ() == maxCZ) {
+                    select(area);
+                    openEdit(area);
+                    return;
+                }
+            }
+            openCreate();
+            return;
+        }
+        formKind = kind;
+        editingArea = null;
+        prefillY();
+        if (kind == Kind.PERIMETER) {
+            nameField.setValue(pickTarget != null && pickKind == Kind.PERIMETER ? pickTarget : "");
+            openForm();
+        } else {
+            List<String> names = projectNames();
+            if (pickKind == Kind.STORAGE && pickTarget != null) storageProject = pickTarget;
+            else if (storageProject == null || !names.contains(storageProject)) storageProject = names.size() == 1 ? names.get(0) : null;
+            int idx = storageProject == null ? -1 : names.indexOf(storageProject);
+            projectScroll = idx < PROJECT_ROWS ? 0 : (idx - PROJECT_ROWS + 1) * PROJECT_ROW_H;
+            formOpen = true;
+            settingsOpen = false;
+            searchField.setFocused(false);
+            setFocused(null);
+        }
+    }
+
+    private void closeForm() {
+        formOpen = false;
+        awaitingSince = 0;
+        formError = "";
+    }
+
+    /** Respuesta del servidor a un perímetro o almacén enviado desde el formulario. */
+    void acceptSelectionResult(MapSelectionResultPayload p) {
+        awaitingSince = 0;
+        if (!p.ok()) {
+            formError = p.message();
+            return;
+        }
+        closeForm();
+        toast = p.message();
+        toastUntil = System.currentTimeMillis() + 5000;
+        if (returnScreen != null) goBack();
+    }
+
+    /** En modo selector, vuelve a la pantalla de origen y le pide los datos al día. */
+    private void goBack() {
+        var back = returnScreen;
+        String refresh = returnRefresh;
+        returnScreen = null;
+        returnRefresh = null;
+        clear();
+        minecraft.gui.setScreen(back);
+        if (refresh != null) ClientPlayNetworking.send(new ScreenOpenRequestPayload(refresh));
+    }
+
+    private void submitSelection() {
+        int y1, y2;
+        try {
+            y1 = Integer.parseInt(yMinField.getValue().trim());
+            y2 = Integer.parseInt(yMaxField.getValue().trim());
+        } catch (NumberFormatException e) {
+            formError = "Pon la altura con números (por ejemplo -64 y 319).";
+            return;
+        }
+        String target;
+        if (formKind == Kind.PERIMETER) {
+            target = nameField.getValue().trim();
+            if (target.isEmpty()) {
+                formError = "Ponle un nombre al perímetro.";
+                return;
+            }
+            if (!target.toLowerCase(Locale.ROOT).matches("[a-z0-9_-]{1,48}")) {
+                formError = "Nombre: minúsculas, números, _ o - (sin espacios).";
+                return;
+            }
+        } else {
+            target = storageProject;
+            if (target == null) {
+                formError = "Elige el proyecto.";
+                return;
+            }
+        }
+        int[] bb = blockBounds();
+        formError = "";
+        awaitingSince = System.currentTimeMillis();
+        ClientPlayNetworking.send(new MapSelectionPayload(formKind == Kind.PERIMETER ? "perimeter" : "storage", target, dimension, bb[0], y1, bb[1], bb[2], y2, bb[3]));
+    }
+
     private void openCreate() {
+        formKind = Kind.ZONE;
         editingArea = null;
         nameField.setValue("");
         submitButton.setLabel("Crear zona");
@@ -462,12 +872,18 @@ final class ExplorationMapScreen extends UiScreen {
     }
 
     private void openEdit(ExplorationMapOpenPayload.Area area) {
+        formKind = Kind.ZONE;
+        formError = "";
         editingArea = area;
         nameField.setValue(area.name());
         selStartChunkX = area.minChunkX();
         selStartChunkZ = area.minChunkZ();
         selEndChunkX = area.maxChunkX();
         selEndChunkZ = area.maxChunkZ();
+        selStartX = area.minChunkX() * 16;
+        selStartZ = area.minChunkZ() * 16;
+        selEndX = area.maxChunkX() * 16 + 15;
+        selEndZ = area.maxChunkZ() * 16 + 15;
         submitButton.setLabel("Guardar");
         openForm();
     }
@@ -481,6 +897,11 @@ final class ExplorationMapScreen extends UiScreen {
     }
 
     private void submit() {
+        if (!formOpen || formKind == null || awaitingSince != 0) return;
+        if (formKind != Kind.ZONE) {
+            submitSelection();
+            return;
+        }
         String name = nameField.getValue().trim();
         if (name.isBlank()) return;
         int minCX = Math.min(selStartChunkX, selEndChunkX);
@@ -493,7 +914,7 @@ final class ExplorationMapScreen extends UiScreen {
             ClientPlayNetworking.send(new ExplorationMapUpdateRegionPayload(editingArea.name(), name, editingArea.dimension(), minCX, minCZ, maxCX, maxCZ, false));
         }
         selectedName = name;
-        formOpen = false;
+        closeForm();
     }
 
     private void deleteSelected() {
@@ -532,6 +953,10 @@ final class ExplorationMapScreen extends UiScreen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float d) {
+        if (awaitingSince != 0 && System.currentTimeMillis() - awaitingSince > 6000) {
+            awaitingSince = 0;
+            formError = "El servidor no ha respondido. Prueba otra vez.";
+        }
         computeLayout();
         layoutWidgets();
         int l = mapL, t = mapT, r = mapR, b = mapB;
@@ -563,11 +988,37 @@ final class ExplorationMapScreen extends UiScreen {
         var hoveredPlayer = inMap && !dragging ? playerAt(players, mx, my, cx, cy) : null;
         var hoveredWp = inMap && !dragging && hoveredPlayer == null ? waypointAt(mx, my) : null;
         var hovered = inMap && !dragging && hoveredPlayer == null && hoveredWp == null ? areaAt(mx, my) : null;
+        var hoveredOverlay = inMap && !dragging && !selecting && hoveredPlayer == null && hoveredWp == null && hovered == null ? overlayAt(mx, my) : null;
+        drawOverlays(c, l, t, r, b, cx, cy, hoveredOverlay);
         drawAreas(c, l, t, r, b, cx, cy, hovered);
         drawWaypoints(c, l, t, r, b, cx, cy, hoveredWp);
         drawPlayers(c, players, l, t, r, b, cx, cy, hoveredPlayer);
         c.disableScissor();
         c.outline(l, t, r - l, b - t, Theme428.BORDER_SUBTLE);
+        if (hoveredOverlay != null && !formOpen) drawOverlayTip(c, hoveredOverlay, mx, my, l, t, r, b);
+        if (pickKind != null && !formOpen) {
+            String what = switch (pickKind) {
+                case ZONE -> "la zona";
+                case PERIMETER -> "el perímetro";
+                case STORAGE -> "el almacén" + (pickTarget != null ? " de " + pickTarget : "");
+            };
+            String banner = "Clic derecho y arrastra para marcar " + what + " · Esc para volver";
+            banner = Theme428.ellipsize(font, banner, r - l - 24);
+            int bw = font.width(banner) + 16;
+            int bx = (l + r - bw) / 2;
+            int by = toolbarBottom + 4;
+            c.fill(bx, by, bx + bw, by + 18, 0xE00E1015);
+            c.outline(bx, by, bw, 18, Theme428.ACCENT_GOLD);
+            c.text(font, banner, bx + 8, by + 5, Theme428.TEXT_PRIMARY, false);
+        }
+        if (selecting) {
+            String dims = selectionSize();
+            int dw = font.width(dims) + 8;
+            int dx = Math.min(r - dw - 2, mx + 12);
+            int dy = Math.min(b - 14, my + 12);
+            c.fill(dx, dy, dx + dw, dy + 12, 0xE00E1015);
+            c.text(font, dims, dx + 4, dy + 2, 0xFFFFFFFF, false);
+        }
 
         if (sideOpen && !formOpen) drawSidePanel(c, mx, my, d);
         if (settingsOpen && !formOpen) drawPopover(c);
@@ -583,7 +1034,12 @@ final class ExplorationMapScreen extends UiScreen {
             c.text(font, loading, sx, fy + 4, Theme428.TEXT_MUTED, false);
             sx += font.width(loading);
         }
-        String hint = "Arrastrar mueve · rueda zoom · clic selecciona" + (isOp() ? " · clic der. nueva zona" : "") + " · Espacio tu pos · F 0,0";
+        if (!toast.isEmpty() && System.currentTimeMillis() < toastUntil) {
+            String done = "  ·  " + toast;
+            c.text(font, done, sx, fy + 4, 0xFF7BD88F, false);
+            sx += font.width(done);
+        }
+        String hint = "Arrastrar mueve · rueda zoom · clic selecciona" + (!allowedKinds().isEmpty() ? " · clic der. y arrastrar marca un área · G precisión" : "") + " · Espacio tu pos · F 0,0";
         hint = Theme428.ellipsize(font, hint, Math.max(0, panelX + panelW - 12 - sx - 16));
         c.text(font, hint, panelX + panelW - 12 - font.width(hint), fy + 4, Theme428.TEXT_MUTED, false);
 
@@ -708,16 +1164,90 @@ final class ExplorationMapScreen extends UiScreen {
         Theme428.drawPanel(c, formX, formY, formW, formH);
         Theme428.drawHeader(c, formX, formY, formW, 32);
         c.fill(formX + 1, formY + 1, formX + 4, formY + 31, Theme428.ACCENT_GOLD);
-        String title = editingArea == null ? "Nueva zona" : ("Editar · " + editingArea.name());
+        String title;
+        if (formKind == null) title = "¿Qué quieres marcar?";
+        else title = switch (formKind) {
+            case ZONE -> editingArea == null ? "Nueva zona de exploración" : ("Editar · " + editingArea.name());
+            case PERIMETER -> "Nuevo perímetro";
+            case STORAGE -> pickKind == Kind.STORAGE && pickTarget != null ? "Almacén de " + pickTarget : "Almacén de proyecto";
+        };
         c.text(font, Theme428.ellipsize(font, title, formW - 44), formX + 12, formY + 6, Theme428.TEXT_PRIMARY);
-        int minCX = Math.min(selStartChunkX, selEndChunkX);
-        int maxCX = Math.max(selStartChunkX, selEndChunkX);
-        int minCZ = Math.min(selStartChunkZ, selEndChunkZ);
-        int maxCZ = Math.max(selStartChunkZ, selEndChunkZ);
-        String bounds = minCX + "," + minCZ + " → " + maxCX + "," + maxCZ + " (" + (maxCX - minCX + 1) + "×" + (maxCZ - minCZ + 1) + " chunks)";
+        String bounds;
+        if (formKind == Kind.ZONE) {
+            int minCX = Math.min(selStartChunkX, selEndChunkX);
+            int maxCX = Math.max(selStartChunkX, selEndChunkX);
+            int minCZ = Math.min(selStartChunkZ, selEndChunkZ);
+            int maxCZ = Math.max(selStartChunkZ, selEndChunkZ);
+            bounds = minCX + "," + minCZ + " → " + maxCX + "," + maxCZ + " (" + (maxCX - minCX + 1) + "×" + (maxCZ - minCZ + 1) + " chunks)";
+        } else {
+            int[] bb = blockBounds();
+            bounds = bb[0] + "," + bb[1] + " → " + bb[2] + "," + bb[3] + " (" + (bb[2] - bb[0] + 1) + "×" + (bb[3] - bb[1] + 1) + " bloques)";
+        }
         c.text(font, Theme428.ellipsize(font, bounds, formW - 24), formX + 12, formY + 19, Theme428.TEXT_SECONDARY, false);
-        nameField.renderBox(c, formX + 12, formY + 40, formW - 24, 19, mx, my, d);
+        if (formKind == null) return;
+        if (snapInForm()) c.text(font, "Precisión", formX + 12, formY + 42, Theme428.TEXT_SECONDARY, false);
+        if (formKind == Kind.ZONE || formKind == Kind.PERIMETER) nameField.renderBox(c, formX + 12, formY + 40 + snapRowH(), formW - 24, 19, mx, my, d);
+        if (formKind == Kind.STORAGE) drawProjectList(c, mx, my);
+        if (formKind == Kind.PERIMETER || formKind == Kind.STORAGE) {
+            int yy = yRowY();
+            c.text(font, "Altura Y", formX + 12, yy + 6, Theme428.TEXT_SECONDARY, false);
+            yMinField.renderBox(c, formX + 62, yy, 52, 19, mx, my, d);
+            c.text(font, "→", formX + 121, yy + 6, Theme428.TEXT_MUTED, false);
+            yMaxField.renderBox(c, formX + 136, yy, 52, 19, mx, my, d);
+            if (formW - 200 > 40) c.text(font, Theme428.ellipsize(font, "de abajo arriba", formW - 204), formX + 196, yy + 6, Theme428.TEXT_MUTED, false);
+        }
         Theme428.drawFooter(c, formX, formY + formH - 36, formW, formY + formH);
+        String note = !formError.isEmpty() ? formError
+            : formKind == Kind.STORAGE && projectHasStorage(storageProject) ? "Sustituye el almacén que tiene ahora."
+            : formKind == Kind.PERIMETER ? "Minúsculas, números, _ o -" : "";
+        if (!note.isEmpty()) {
+            int color = !formError.isEmpty() ? 0xFFE05A5A : Theme428.TEXT_MUTED;
+            int noteW = formW - 24 - 112;
+            List<net.minecraft.util.FormattedCharSequence> lines = font.split(Component.literal(note), noteW);
+            int ly = formY + formH - 28 + (lines.size() > 1 ? -1 : 5);
+            for (int i = 0; i < Math.min(2, lines.size()); i++) c.text(font, lines.get(i), formX + 12, ly + i * 10, color, false);
+        }
+    }
+
+    private void drawProjectList(GuiGraphicsExtractor c, int mx, int my) {
+        int top = projectListTop();
+        int x = formX + 12;
+        int w = formW - 24;
+        int h = PROJECT_ROWS * PROJECT_ROW_H;
+        c.fill(x, top, x + w, top + h, Theme428.INPUT_BG);
+        c.outline(x, top, w, h, Theme428.INPUT_BORDER);
+        List<String> names = projectNames();
+        if (names.isEmpty()) {
+            c.text(font, Theme428.ellipsize(font, "No hay proyectos. Créalos en Proyectos.", w - 12), x + 6, top + h / 2 - 4, Theme428.TEXT_MUTED, false);
+            return;
+        }
+        projectScroll = Math.max(0, Math.min(projectScroll, Math.max(0, names.size() * PROJECT_ROW_H - h)));
+        c.enableScissor(x + 1, top + 1, x + w - 1, top + h - 1);
+        for (int i = 0; i < names.size(); i++) {
+            int ry = top + i * PROJECT_ROW_H - (int) projectScroll;
+            if (ry + PROJECT_ROW_H <= top || ry >= top + h) continue;
+            String name = names.get(i);
+            boolean sel = name.equals(storageProject);
+            boolean hover = mx >= x && mx < x + w && my >= Math.max(top, ry) && my < Math.min(top + h, ry + PROJECT_ROW_H);
+            if (sel) c.fill(x + 1, ry, x + w - 1, ry + PROJECT_ROW_H, 0x60E0A95B);
+            else if (hover) c.fill(x + 1, ry, x + w - 1, ry + PROJECT_ROW_H, 0x20FFFFFF);
+            String tag = projectHasStorage(name) ? "con almacén" : "";
+            int tagW = tag.isEmpty() ? 0 : font.width(tag) + 8;
+            c.text(font, Theme428.ellipsize(font, name, w - 12 - tagW), x + 6, ry + 3, sel ? 0xFFFFFFFF : Theme428.TEXT_PRIMARY, false);
+            if (!tag.isEmpty()) c.text(font, tag, x + w - 6 - font.width(tag), ry + 3, Theme428.TEXT_MUTED, false);
+        }
+        c.disableScissor();
+    }
+
+    /** Proyecto de la lista bajo el ratón, o null. */
+    private String projectAt(double mx, double my) {
+        int top = projectListTop();
+        int x = formX + 12;
+        int w = formW - 24;
+        if (mx < x || mx >= x + w || my < top || my >= top + PROJECT_ROWS * PROJECT_ROW_H) return null;
+        int i = (int) ((my - top + projectScroll) / PROJECT_ROW_H);
+        List<String> names = projectNames();
+        return i >= 0 && i < names.size() ? names.get(i) : null;
     }
 
     /** Zona bajo el cursor; si hay varias, la más pequeña (la que está encima). */
@@ -733,6 +1263,85 @@ final class ExplorationMapScreen extends UiScreen {
             if (best == null || areaSize(a) < areaSize(best)) best = a;
         }
         return best;
+    }
+
+    static void setOverlays(List<MapOverlaysPayload.Overlay> list) {
+        overlays = list != null ? List.copyOf(list) : List.of();
+    }
+
+    private static boolean hasOverlays(int kind) {
+        for (var o : overlays) if (o.kind() == kind) return true;
+        return false;
+    }
+
+    private static boolean overlayShown(MapOverlaysPayload.Overlay o) {
+        return o.kind() == MapOverlaysPayload.PERIMETER ? showPerimeters : showStorages;
+    }
+
+    /** Rectángulo en pantalla (sin recortar) de un área en bloques: {x, y, x2, y2}. */
+    private int[] overlayRect(MapOverlaysPayload.Overlay o, int cx, int cy) {
+        int x = (int) Math.floor(cx + (o.minX() - centerX) * zoom);
+        int y = (int) Math.floor(cy + (o.minZ() - centerZ) * zoom);
+        int x2 = Math.max(x + 1, (int) Math.floor(cx + (o.maxX() + 1 - centerX) * zoom));
+        int y2 = Math.max(y + 1, (int) Math.floor(cy + (o.maxZ() + 1 - centerZ) * zoom));
+        return new int[]{x, y, x2, y2};
+    }
+
+    /** El perímetro o almacén más pequeño bajo el ratón: así se puede apuntar a uno metido dentro de otro. */
+    private MapOverlaysPayload.Overlay overlayAt(double mx, double my) {
+        MapOverlaysPayload.Overlay best = null;
+        long bestSize = Long.MAX_VALUE;
+        int cx = (mapL + mapR) / 2, cy = (mapT + mapB) / 2;
+        for (var o : overlays) {
+            if (!overlayShown(o) || !o.dimension().equals(dimension)) continue;
+            int[] rc = overlayRect(o, cx, cy);
+            // Con poco zoom se da un par de píxeles de margen para poder apuntar a áreas diminutas.
+            int pad = rc[2] - rc[0] < 4 || rc[3] - rc[1] < 4 ? 2 : 0;
+            if (mx < rc[0] - pad || mx >= rc[2] + pad || my < rc[1] - pad || my >= rc[3] + pad) continue;
+            long size = (long) (o.maxX() - o.minX() + 1) * (o.maxZ() - o.minZ() + 1);
+            if (size < bestSize) {
+                bestSize = size;
+                best = o;
+            }
+        }
+        return best;
+    }
+
+    private void drawOverlays(GuiGraphicsExtractor c, int l, int t, int r, int b, int cx, int cy, MapOverlaysPayload.Overlay hovered) {
+        if (overlays.isEmpty()) return;
+        for (var o : overlays) {
+            if (!overlayShown(o) || !o.dimension().equals(dimension)) continue;
+            int[] rc = overlayRect(o, cx, cy);
+            int clX = Math.max(l, rc[0]), clY = Math.max(t, rc[1]), clX2 = Math.min(r, rc[2]), clY2 = Math.min(b, rc[3]);
+            if (clX2 <= clX || clY2 <= clY) continue;
+            int color = o.kind() == MapOverlaysPayload.PERIMETER ? PERIMETER_COLOR : STORAGE_COLOR;
+            boolean hover = o == hovered;
+            c.fill(clX, clY, clX2, clY2, (hover ? 0x48000000 : 0x24000000) | (color & 0xFFFFFF));
+            c.outline(clX, clY, clX2 - clX, clY2 - clY, hover ? 0xFFFFFFFF : color);
+            // El nombre dentro, arriba a la izquierda, solo si cabe y las etiquetas están activadas.
+            if (showLabels && !hover && clX2 - clX > 30 && clY2 - clY > 14) {
+                String name = Theme428.ellipsize(font, o.name(), clX2 - clX - 6);
+                c.text(font, name, clX + 3, clY + 3, color, true);
+            }
+        }
+    }
+
+    private void drawOverlayTip(GuiGraphicsExtractor c, MapOverlaysPayload.Overlay o, int mx, int my, int l, int t, int r, int b) {
+        boolean perimeter = o.kind() == MapOverlaysPayload.PERIMETER;
+        String title = (perimeter ? "Perímetro · " : "Almacén · ") + o.name();
+        String size = (o.maxX() - o.minX() + 1) + " × " + (o.maxZ() - o.minZ() + 1) + " bloques · Y " + o.minY() + " → " + o.maxY();
+        String coords = o.minX() + ", " + o.minZ() + " → " + o.maxX() + ", " + o.maxZ();
+        int w = Math.max(font.width(title), Math.max(font.width(size), font.width(coords))) + 10;
+        int h = 36;
+        int x = Math.min(r - w - 2, mx + 12);
+        int y = Math.min(b - h - 2, my + 12);
+        x = Math.max(l + 2, x);
+        y = Math.max(t + 2, y);
+        c.fill(x, y, x + w, y + h, 0xF00E1015);
+        c.outline(x, y, w, h, perimeter ? PERIMETER_COLOR : STORAGE_COLOR);
+        c.text(font, title, x + 5, y + 4, Theme428.TEXT_PRIMARY, false);
+        c.text(font, size, x + 5, y + 14, Theme428.TEXT_SECONDARY, false);
+        c.text(font, coords, x + 5, y + 24, Theme428.TEXT_MUTED, false);
     }
 
     private void drawAreas(GuiGraphicsExtractor c, int l, int t, int r, int b, int cx, int cy, ExplorationMapOpenPayload.Area hovered) {
@@ -792,6 +1401,18 @@ final class ExplorationMapScreen extends UiScreen {
     }
 
     private void highlight(GuiGraphicsExtractor c, int l, int t, int r, int b, int cx, int cy) {
+        if (!chunkSnap()) {
+            int[] bb = blockBounds();
+            int x = (int) Math.floor(cx + (bb[0] - centerX) * zoom);
+            int y = (int) Math.floor(cy + (bb[1] - centerZ) * zoom);
+            int x2 = Math.max(x + 1, (int) Math.floor(cx + (bb[2] + 1 - centerX) * zoom));
+            int y2 = Math.max(y + 1, (int) Math.floor(cy + (bb[3] + 1 - centerZ) * zoom));
+            int clX = Math.max(l, x), clY = Math.max(t, y), clX2 = Math.min(r, x2), clY2 = Math.min(b, y2);
+            if (clX2 <= clX || clY2 <= clY) return;
+            c.fill(clX, clY, clX2, clY2, 0x5553A7E5);
+            c.outline(clX, clY, clX2 - clX, clY2 - clY, 0xFF53A7E5);
+            return;
+        }
         int minCX = Math.min(selStartChunkX, selEndChunkX);
         int maxCX = Math.max(selStartChunkX, selEndChunkX);
         int minCZ = Math.min(selStartChunkZ, selEndChunkZ);
@@ -1092,6 +1713,22 @@ final class ExplorationMapScreen extends UiScreen {
     public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
         double x = event428.x(), y = event428.y(); int button = MouseButtons428.classic(event428);
         if (formOpen) {
+            if (button == 0 && formKind == Kind.STORAGE && awaitingSince == 0) {
+                String project = projectAt(x, y);
+                if (project != null) {
+                    storageProject = project;
+                    formError = "";
+                    setFocused(null);
+                    yMinField.setFocused(false);
+                    yMaxField.setFocused(false);
+                    return true;
+                }
+            }
+            // Clic fuera del formulario: lo cierra, como Esc.
+            if (button == 0 && (x < formX || x >= formX + formW || y < formY || y >= formY + formH) && awaitingSince == 0) {
+                closeForm();
+                return true;
+            }
             super.mouseClicked(event428, doubleClick428);
             return true;
         }
@@ -1115,9 +1752,8 @@ final class ExplorationMapScreen extends UiScreen {
         boolean inMap = x >= mapL && x < mapR && y >= mapT && y < mapB && !inPopover(x, y);
         int cx = (mapL + mapR) / 2;
         int cy = (mapT + mapB) / 2;
-        if (button == 1 && inMap && isOp()) {
-            selStartChunkX = selEndChunkX = Math.floorDiv((int) Math.floor(centerX + (x - cx) / zoom), 16);
-            selStartChunkZ = selEndChunkZ = Math.floorDiv((int) Math.floor(centerZ + (y - cy) / zoom), 16);
+        if (button == 1 && inMap && (pickKind != null || !allowedKinds().isEmpty())) {
+            setSelStart((int) Math.floor(centerX + (x - cx) / zoom), (int) Math.floor(centerZ + (y - cy) / zoom));
             selecting = true;
             return true;
         }
@@ -1152,8 +1788,7 @@ final class ExplorationMapScreen extends UiScreen {
         int cx = (mapL + mapR) / 2;
         int cy = (mapT + mapB) / 2;
         if (selecting && button == 1) {
-            selEndChunkX = Math.floorDiv((int) Math.floor(centerX + (x - cx) / zoom), 16);
-            selEndChunkZ = Math.floorDiv((int) Math.floor(centerZ + (y - cy) / zoom), 16);
+            setSelEnd((int) Math.floor(centerX + (x - cx) / zoom), (int) Math.floor(centerZ + (y - cy) / zoom));
             return true;
         }
         if (dragging && button == 0) {
@@ -1175,11 +1810,8 @@ final class ExplorationMapScreen extends UiScreen {
         }
         if (selecting && button == 1) {
             selecting = false;
-            int minCX = Math.min(selStartChunkX, selEndChunkX);
-            int maxCX = Math.max(selStartChunkX, selEndChunkX);
-            int minCZ = Math.min(selStartChunkZ, selEndChunkZ);
-            int maxCZ = Math.max(selStartChunkZ, selEndChunkZ);
-            if (selStartChunkX == selEndChunkX && selStartChunkZ == selEndChunkZ) {
+            // Un clic derecho sin arrastrar sobre una zona la abre para editarla (solo OP).
+            if (pickKind == null && isOp() && selStartX == selEndX && selStartZ == selEndZ) {
                 var area = areaAt(x, y);
                 if (area != null) {
                     select(area);
@@ -1187,16 +1819,7 @@ final class ExplorationMapScreen extends UiScreen {
                     return true;
                 }
             }
-            for (var area : areas) {
-                if (area.dimension().equals(dimension)
-                    && area.minChunkX() == minCX && area.minChunkZ() == minCZ
-                    && area.maxChunkX() == maxCX && area.maxChunkZ() == maxCZ) {
-                    select(area);
-                    openEdit(area);
-                    return true;
-                }
-            }
-            openCreate();
+            afterSelection();
             return true;
         }
         if (button == 0 && dragging) {
@@ -1221,6 +1844,10 @@ final class ExplorationMapScreen extends UiScreen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double h, double v) {
+        if (formOpen && formKind == Kind.STORAGE && v != 0) {
+            projectScroll -= v * PROJECT_ROW_H * 2;
+            return true;
+        }
         if (formOpen || selecting) return true;
         if (v == 0) return false;
         if (inSide(x, y)) {
@@ -1242,7 +1869,7 @@ final class ExplorationMapScreen extends UiScreen {
         int key = event428.key(), scan = event428.keycode(), modifiers = event428.modifiers();
         if (formOpen) {
             if (key == InputConstants.KEY_ESCAPE) {
-                formOpen = false;
+                closeForm();
                 return true;
             }
             if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
@@ -1267,6 +1894,10 @@ final class ExplorationMapScreen extends UiScreen {
             clearArmed = false;
             return true;
         }
+        if (key == InputConstants.KEY_G && snapButtons[0].visible) {
+            setSnap(snapMode.next());
+            return true;
+        }
         if (key == InputConstants.KEY_SPACE) {
             centerOnPlayer();
             return true;
@@ -1281,6 +1912,10 @@ final class ExplorationMapScreen extends UiScreen {
 
     @Override
     public void onClose() {
+        if (returnScreen != null) {
+            goBack();
+            return;
+        }
         clear();
         minecraft.gui.setScreen(null);
     }

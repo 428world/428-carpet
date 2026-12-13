@@ -123,6 +123,18 @@ public final class ScreenOpenNetworking {
                 .map(p -> p.name).sorted(String.CASE_INSENSITIVE_ORDER).toList();
         }
         state.viewInv = Settings428.commandViewInventory && state.isOp;
+        if (state.projects && state.isOp) {
+            // Para elegir proyecto al marcar un almacén en el mapa (solo OP puede asignarlos).
+            List<String> names = new java.util.ArrayList<>();
+            List<String> withStorage = new java.util.ArrayList<>();
+            for (var list : smp.carpet428.materials.MaterialsStore.all()) {
+                names.add(list.name);
+                if (!smp.carpet428.materials.MaterialsStore.getRegions(list.name).isEmpty()) withStorage.add(list.name);
+            }
+            names.sort(String.CASE_INSENSITIVE_ORDER);
+            state.projectNames = names;
+            state.projectsWithStorage = withStorage;
+        }
         ServerPlayNetworking.send(player, new DockStatePayload(GSON.toJson(state)));
     }
 
@@ -160,6 +172,8 @@ public final class ScreenOpenNetworking {
         public boolean viewInv;
         public List<WaypointInfo> waypointList = List.of();
         public List<String> finderPlaces = List.of();
+        public List<String> projectNames = List.of();
+        public List<String> projectsWithStorage = List.of();
     }
 
     public static final class WaypointInfo {
