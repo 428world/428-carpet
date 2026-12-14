@@ -32,6 +32,9 @@ public final class TrelloLogin428 {
     private static final List<HttpServer> servers = new ArrayList<>();
     private static @Nullable CompletableFuture<String> pending;
 
+    /** Uno solo para todos los logins: crear un SecureRandom cada vez es caro y no da más azar. */
+    private static final SecureRandom RANDOM = new SecureRandom();
+
     private TrelloLogin428() {}
 
     public static Phase phase() { return phase; }
@@ -39,7 +42,9 @@ public final class TrelloLogin428 {
     /** Abre el navegador y espera el token; al llegar se guarda y se llama a onToken en el hilo del juego. */
     public static synchronized void start(String apiKey, Consumer<String> onToken) {
         cancel();
-        String nonce = HexFormat.of().formatHex(new SecureRandom().generateSeed(16));
+        byte[] seed = new byte[16];
+        RANDOM.nextBytes(seed);
+        String nonce = HexFormat.of().formatHex(seed);
         CompletableFuture<String> result = new CompletableFuture<>();
         pending = result;
         // "localhost" puede ir a 127.0.0.1 o a ::1 según el navegador: se escucha en los dos.
