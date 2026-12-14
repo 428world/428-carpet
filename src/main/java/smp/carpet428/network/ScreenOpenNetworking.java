@@ -26,6 +26,7 @@ public final class ScreenOpenNetworking {
         PayloadTypeRegistry.serverboundPlay().register(ScreenOpenRequestPayload.ID, ScreenOpenRequestPayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(MotdTasksSavePayload.ID, MotdTasksSavePayload.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(TodoActionPayload.ID, TodoActionPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(TableroBoardSetPayload.ID, TableroBoardSetPayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(ScreenOpenRequestPayload.ID, (payload, context) -> context.server().execute(() -> {
             ServerPlayer player = context.player();
             switch (payload.screen()) {
@@ -51,6 +52,18 @@ public final class ScreenOpenNetworking {
                 broadcastDockState(context.server());
             } catch (Exception ignored) {
             }
+        }));
+        // "Cambiar tablero": solo un OP, y solo se guarda el id del Tablero.
+        ServerPlayNetworking.registerGlobalReceiver(TableroBoardSetPayload.ID, (payload, context) -> context.server().execute(() -> {
+            ServerPlayer player = context.player();
+            if (!player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
+            String id = smp.carpet428.tablero.TableroUrl.boardId(payload.url());
+            if (id == null) {
+                player.sendSystemMessage(net.minecraft.network.chat.Component.literal("[Tablero] Eso no es la URL de un tablero de Trello."));
+                return;
+            }
+            smp.carpet428.config.Carpet428Config.setTableroBoardId(id);
+            broadcastDockState(context.server());
         }));
         ServerPlayNetworking.registerGlobalReceiver(TodoActionPayload.ID, (payload, context) -> context.server().execute(() -> {
             ServerPlayer player = context.player();
@@ -123,6 +136,10 @@ public final class ScreenOpenNetworking {
                 .map(p -> p.name).sorted(String.CASE_INSENSITIVE_ORDER).toList();
         }
         state.viewInv = Settings428.commandViewInventory && state.isOp;
+        state.tablero = Settings428.tablero;
+        // La API key de Trello es pública por diseño (va en cada petición del navegador); nunca hay tokens aquí.
+        state.trelloKey = smp.carpet428.config.Carpet428Config.getTrelloApiKey();
+        state.tableroBoard = smp.carpet428.config.Carpet428Config.getTableroBoardId();
         if (state.projects && state.isOp) {
             // Para elegir proyecto al marcar un almacén en el mapa (solo OP puede asignarlos).
             List<String> names = new java.util.ArrayList<>();
@@ -170,6 +187,9 @@ public final class ScreenOpenNetworking {
         public boolean waypoints;
         public boolean finder;
         public boolean viewInv;
+        public boolean tablero;
+        public String trelloKey = "";
+        public String tableroBoard = "";
         public List<WaypointInfo> waypointList = List.of();
         public List<String> finderPlaces = List.of();
         public List<String> projectNames = List.of();
