@@ -140,6 +140,8 @@ final class SyncmaticaBridge {
 
 	static void tick(MinecraftServer server) {
 		if (!active) return;
+		// La pausa se anota en cada tick: un apagado breve entre dos ciclos también cuenta como arranque.
+		if (mode() == Mode.OFF || !Settings428.commandProjects) paused = true;
 		ticks++;
 		if (ticks < STARTUP_DELAY_TICKS || ticks % INTERVAL_TICKS != 0) return;
 
@@ -183,6 +185,7 @@ final class SyncmaticaBridge {
 	 */
 	private static void reconcileAfterStartup(Map<UUID, ServerPlacement> placements) {
 		for (Link link : new ArrayList<>(byProject.values())) {
+			if (link.pending) continue; // subida en curso: el proyecto aún no existe
 			MaterialList list = MaterialsStore.get(link.project);
 			if (!placements.containsKey(link.placement) || list == null || !list.hasSchematic) {
 				unlink(link);

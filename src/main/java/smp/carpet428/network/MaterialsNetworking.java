@@ -40,7 +40,7 @@ public final class MaterialsNetworking {
 		PayloadTypeRegistry.serverboundPlay().register(ProjectDownloadRequestPayload.ID, ProjectDownloadRequestPayload.CODEC);
 
 		ServerPlayNetworking.registerGlobalReceiver(MaterialsActionPayload.ID, (p, c) -> c.server().execute(() -> {
-			if (projectsOff(c.player())) return;
+			if (projectsOff(c.player())) { sendSnapshot(c.player(), false); return; }
 			ServerPlayer player = c.player();
 			String actor = player.getName().getString();
 			boolean isOp = player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
@@ -117,7 +117,7 @@ public final class MaterialsNetworking {
 		}));
 
 		ServerPlayNetworking.registerGlobalReceiver(ProjectSubregionActionPayload.ID, (p, c) -> c.server().execute(() -> {
-			if (projectsOff(c.player())) return;
+			if (projectsOff(c.player())) { sendSnapshot(c.player(), false); return; }
 			ServerPlayer player = c.player();
 			String playerName = player.getName().getString();
 			boolean isOp = player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
