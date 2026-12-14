@@ -68,10 +68,7 @@ public final class PerimeterScanner {
         if (canIncremental) {
             List<ChunkPos> targets = new ArrayList<>(dirty);
             perimeter.recomputeChunks();
-            if (requesterUuid != null) {
-                perimeter.requestedBy = requesterUuid;
-            }
-            JOBS.add(new Job(world, perimeter, targets));
+            JOBS.add(new Job(world, perimeter, targets, requesterUuid));
             PerimeterNetworking.broadcastAll(server);
             return true;
         }
@@ -83,11 +80,8 @@ public final class PerimeterScanner {
         perimeter.resultsTruncated = false;
         perimeter.clusters.clear();
         perimeter.recomputeChunks();
-        if (requesterUuid != null) {
-            perimeter.requestedBy = requesterUuid;
-        }
         PerimeterStore.save();
-        JOBS.add(new Job(world, perimeter, null));
+        JOBS.add(new Job(world, perimeter, null, requesterUuid));
         PerimeterNetworking.broadcastAll(server);
         return true;
     }
@@ -296,6 +290,8 @@ public final class PerimeterScanner {
     private static final class Job {
         private final ServerLevel world;
         private final Perimeter perimeter;
+        /** Quien lanzó el escaneo, que recibe el progreso; no cambia el dueño del perímetro. */
+        private final String requester;
         private final PaletteMatcher matcher;
         private final Map<String, LongOpenHashSet> matchedByBlock = new HashMap<>();
         private final BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
@@ -310,9 +306,10 @@ public final class PerimeterScanner {
         private int lastProgressChunks = -1;
         private long lastProgressAt;
 
-        private Job(ServerLevel world, Perimeter perimeter, List<ChunkPos> incrementalChunks) {
+        private Job(ServerLevel world, Perimeter perimeter, List<ChunkPos> incrementalChunks, String requester) {
             this.world = world;
             this.perimeter = perimeter;
+            this.requester = requester;
             this.incrementalChunks = incrementalChunks;
             this.matcher = new PaletteMatcher(perimeter.palette);
             if (incrementalChunks != null) {
@@ -503,9 +500,9 @@ public final class PerimeterScanner {
             lastProgressChunks = perimeter.scannedChunks;
             lastProgressAt = now;
             PerimeterNetworking.broadcastHud(server);
-            if (perimeter.requestedBy == null) return;
+            if (requester == null) return;
             ServerPlayer player;
-            try { player = server.getPlayerList().getPlayer(UUID.fromString(perimeter.requestedBy)); }
+            try { player = server.getPlayerList().getPlayer(UUID.fromString(requester)); }
             catch (IllegalArgumentException ignored) { return; }
             if (player == null) return;
             int pct = (int) ((perimeter.scannedChunks * 100L) / perimeter.totalChunks);

@@ -60,4 +60,18 @@ class PerimeterTest {
         p.setBounds(dim("the_nether"), BlockPos.ZERO, BlockPos.ZERO);
         assertEquals(-30, p.weTargetLowY);
     }
+
+    @Test
+    void soloElDuenoOUnGamemasterPuedenBorrarUnPerimetro() {
+        Perimeter p = new Perimeter("id", "Base", dim("overworld"), BlockPos.ZERO, BlockPos.ZERO);
+        p.requestedBy = "dueno";
+        assertTrue(p.canEdit("dueno", false), "el dueño puede");
+        assertTrue(p.canEdit("otro", true), "un gamemaster puede");
+        assertFalse(p.canEdit("otro", false), "otro jugador no puede");
+        assertFalse(p.canEdit(null, false), "sin jugador no se puede");
+
+        p.requestedBy = null;
+        assertFalse(p.canEdit("otro", false), "un perímetro sin dueño solo lo cambia un gamemaster");
+        assertTrue(p.canEdit("otro", true));
+    }
 }

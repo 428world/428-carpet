@@ -39,6 +39,15 @@ public final class PerimeterNetworking {
     private static void handleAction(ServerPlayer player, MinecraftServer server, PerimeterActionPayload payload) {
         if (!Settings428.commandPerimeters) return;
         Perimeter p = PerimeterStore.get(payload.perimeterId());
+        boolean gamemaster = isGamemaster(player);
+        // Casi todo lo puede hacer cualquiera; borrar es del dueño o de un gamemaster, y los límites y borrar presets, solo gamemaster.
+        if (OWNER_ACTIONS.contains(payload.action())) {
+            if (p == null) return;
+            if (!p.canEdit(player.getStringUUID(), gamemaster)) { deny(player, "Solo el dueño del perímetro o un OP puede hacer eso."); return; }
+        } else if (GAMEMASTER_ACTIONS.contains(payload.action()) && !gamemaster) {
+            deny(player, "Solo un OP puede hacer eso.");
+            return;
+        }
         switch (payload.action()) {
             case "update" -> {
                 if (p == null) return;
@@ -104,9 +113,6 @@ public final class PerimeterNetworking {
                 sendHud(player);
             }
             case "delete" -> {
-                if (p == null) return;
-                boolean isOwner = p.requestedBy != null && p.requestedBy.equals(player.getStringUUID());
-                if (!player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER) && !isOwner) return;
                 if (PerimeterStore.remove(p.id)) {
                     PerimeterScanner.cancel(p.id);
                     broadcastAll(server);
@@ -145,7 +151,7 @@ public final class PerimeterNetworking {
                 } catch (NumberFormatException ignored) {}
             }
             case "set_bounds" -> {
-                if (p == null || !player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
+                if (p == null) return;
                 String[] parts = payload.arg1().split(",");
                 if (parts.length != 6) return;
                 try {
@@ -175,7 +181,7 @@ public final class PerimeterNetworking {
                 } catch (NumberFormatException ignored) {}
             }
             case "reset_bounds" -> {
-                if (p == null || !player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
+                if (p == null) return;
                 p.ensureOrigBounds();
                 p.minX = p.origMinX;
                 p.minY = p.origMinY;
@@ -190,6 +196,20 @@ public final class PerimeterNetworking {
                 broadcastAll(server);
             }
         }
+    }
+
+    /** Acciones que no se pueden deshacer: dueño del perímetro o gamemaster. */
+    private static final java.util.Set<String> OWNER_ACTIONS = java.util.Set.of("delete");
+    /** Acciones solo de gamemaster: los límites, y borrar presets, que son de todo el servidor. */
+    private static final java.util.Set<String> GAMEMASTER_ACTIONS = java.util.Set.of(
+        "delete_preset", "set_bounds", "reset_bounds");
+
+    private static boolean isGamemaster(ServerPlayer player) {
+        return player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
+    }
+
+    private static void deny(ServerPlayer player, String message) {
+        player.sendSystemMessage(Component.literal("[Perimeters] " + message).withStyle(ChatFormatting.RED));
     }
 
     public static void sendSnapshot(ServerPlayer player, boolean openScreen) {
