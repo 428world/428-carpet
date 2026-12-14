@@ -1551,7 +1551,7 @@ final class ExplorationMapScreen extends UiScreen {
         return lastBiome;
     }
 
-    private record MapPlayer(String name, String uuid, double x, double z, float yaw, boolean self) { }
+    private record MapPlayer(String name, String uuid, double x, double z, float yaw, boolean self, boolean bot) { }
 
     /**
      * Jugadores a pintar: los que el cliente ve (posición al momento) y los que manda el servidor si la regla
@@ -1561,18 +1561,25 @@ final class ExplorationMapScreen extends UiScreen {
         Map<String, MapPlayer> out = new LinkedHashMap<>();
         // Si deja de llegar la lista se queda la última posición conocida; quien sale del servidor (ya no está en el
         // tabulador) se quita al momento, sin esperar a la siguiente lista.
+        // Solo el servidor sabe quién es un bot: se guarda aunque luego la posición salga de lo que ve el cliente.
         var connection = minecraft.getConnection();
+        java.util.Set<String> bots = new java.util.HashSet<>();
         if (serverPlayersDimension.equals(dimension)) {
-            for (var p : serverPlayers) if (connection == null || connection.getPlayerInfo(p.uuid()) != null) out.put(p.uuid().toString(), new MapPlayer(p.name(), p.uuid().toString(), p.x(), p.z(), p.yaw(), false));
+            for (var p : serverPlayers) {
+                if (connection != null && connection.getPlayerInfo(p.uuid()) == null) continue;
+                if (p.bot()) bots.add(p.uuid().toString());
+                out.put(p.uuid().toString(), new MapPlayer(p.name(), p.uuid().toString(), p.x(), p.z(), p.yaw(), false, p.bot()));
+            }
         }
         if (playerInDimension()) {
             for (var p : minecraft.level.players()) {
                 if (p == minecraft.player || (p.isSpectator() && !minecraft.player.isSpectator())) continue;
-                out.put(p.getUUID().toString(), new MapPlayer(p.getScoreboardName(), p.getUUID().toString(), p.getX(), p.getZ(), p.getYRot(), false));
+                String id = p.getUUID().toString();
+                out.put(id, new MapPlayer(p.getScoreboardName(), id, p.getX(), p.getZ(), p.getYRot(), false, bots.contains(id)));
             }
             var me = minecraft.player;
             out.remove(me.getUUID().toString());
-            out.put(me.getUUID().toString(), new MapPlayer(me.getScoreboardName(), me.getUUID().toString(), me.getX(), me.getZ(), me.getYRot(), true));
+            out.put(me.getUUID().toString(), new MapPlayer(me.getScoreboardName(), me.getUUID().toString(), me.getX(), me.getZ(), me.getYRot(), true, false));
         }
         return new ArrayList<>(out.values());
     }
@@ -1620,6 +1627,7 @@ final class ExplorationMapScreen extends UiScreen {
             c.fill(hx - 1, hy - 1, hx + 9, hy + 9, edge);
             drawArrow(c, hx + 4, hy + 4, p.yaw, p.self ? 0xFFF4F4F4 : 0xFFD0D0D0, color);
             PlayerFaces.draw(c, p.name, p.uuid, hx, hy, 8);
+            if (p.bot) drawPixels(c, hx + 5, hy + 4, BOT_GEAR, BOT_GEAR_COLORS);
             if (!p.self && (showLabels || over)) {
                 String name = Theme428.ellipsize(font, p.name, 90);
                 int tw = font.width(name);
@@ -1660,6 +1668,26 @@ final class ExplorationMapScreen extends UiScreen {
             ARROWS[i * 2 + 1] = diagonal;
             up = rotateArrow(up);
             diagonal = rotateArrow(diagonal);
+        }
+    }
+
+    /** Engranaje en pixel art que marca a los bots, en la esquina de abajo a la derecha de la cara. */
+    private static final String[] BOT_GEAR = {
+        "..o.o..",
+        ".ooooo.",
+        "oo###oo",
+        ".o#.#o.",
+        "oo###oo",
+        ".ooooo.",
+        "..o.o.."};
+    private static final Map<Character, Integer> BOT_GEAR_COLORS = Map.of('o', 0xFF1E2228, '#', 0xFFB8C2CC);
+
+    private static void drawPixels(GuiGraphicsExtractor c, int x0, int y0, String[] rows, Map<Character, Integer> colors) {
+        for (int y = 0; y < rows.length; y++) {
+            for (int x = 0; x < rows[y].length(); x++) {
+                Integer color = colors.get(rows[y].charAt(x));
+                if (color != null) c.fill(x0 + x, y0 + y, x0 + x + 1, y0 + y + 1, color);
+            }
         }
     }
 

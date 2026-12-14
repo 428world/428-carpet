@@ -13,11 +13,12 @@ import smp.carpet428.Carpet428;
  * {@link #AREA}×{@link #AREA} bloques que contiene (x, z), uno por cada 4×4 bloques (la resolución real de los biomas),
  * fila a fila: {@link #CELLS}² ids, "" donde no se sabe; o vacía si no hay nada.
  *
- * {@code players} son los demás jugadores de esa dimensión (vacío si la regla {@code mapShowAllPlayers} está apagada);
- * solo valen si {@code hasPlayers}, porque el servidor los manda como mucho cada 2 s.
+ * {@code players} son los demás jugadores de esa dimensión (solo los bots si la regla {@code mapShowAllPlayers} está
+ * apagada; los bots van siempre, también en espectador, con {@code bot} a true); solo valen si {@code hasPlayers},
+ * porque el servidor los manda como mucho cada 2 s.
  */
 public record ExplorationMapStatusPayload(float mspt, int x, int z, List<String> biomes, boolean hasPlayers, List<Player> players) implements CustomPacketPayload {
-    public record Player(String name, UUID uuid, double x, double z, float yaw) { }
+    public record Player(String name, UUID uuid, double x, double z, float yaw, boolean bot) { }
     private static final int MAX_PLAYERS = 500;
     /** Lado del cuadrado de biomas, en bloques, y celdas de 4 bloques por lado. */
     public static final int AREA = 64, CELLS = AREA / 4;
@@ -29,13 +30,13 @@ public record ExplorationMapStatusPayload(float mspt, int x, int z, List<String>
             int n = Math.min(payload.players.size(), MAX_PLAYERS); buffer.writeVarInt(n);
             for (int i = 0; i < n; i++) {
                 Player p = payload.players.get(i);
-                buffer.writeUtf(p.name, 64); buffer.writeUUID(p.uuid); buffer.writeDouble(p.x); buffer.writeDouble(p.z); buffer.writeFloat(p.yaw);
+                buffer.writeUtf(p.name, 64); buffer.writeUUID(p.uuid); buffer.writeDouble(p.x); buffer.writeDouble(p.z); buffer.writeFloat(p.yaw); buffer.writeBoolean(p.bot);
             }
         },
         buffer -> {
             float mspt = buffer.readFloat(); int x = buffer.readInt(), z = buffer.readInt(); List<String> biome = readBiomes(buffer); boolean hasPlayers = buffer.readBoolean();
             int n = Math.min(buffer.readVarInt(), MAX_PLAYERS); List<Player> players = new ArrayList<>(n);
-            for (int i = 0; i < n; i++) players.add(new Player(buffer.readUtf(64), buffer.readUUID(), buffer.readDouble(), buffer.readDouble(), buffer.readFloat()));
+            for (int i = 0; i < n; i++) players.add(new Player(buffer.readUtf(64), buffer.readUUID(), buffer.readDouble(), buffer.readDouble(), buffer.readFloat(), buffer.readBoolean()));
             return new ExplorationMapStatusPayload(mspt, x, z, biome, hasPlayers, players);
         });
     @Override public Type<? extends CustomPacketPayload> type() { return ID; }
