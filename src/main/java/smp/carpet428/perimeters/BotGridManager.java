@@ -80,6 +80,7 @@ public final class BotGridManager {
     }
 
     public static int spawnGrid(MinecraftServer server, Perimeter p) {
+        if (p.chunkLimitError() != null) return 0;
         Identifier dimId = Identifier.tryParse(p.dimension);
         if (dimId == null) return 0;
         ResourceKey<Level> dimKey = ResourceKey.create(Registries.DIMENSION, dimId);

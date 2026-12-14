@@ -51,6 +51,7 @@ public final class PerimeterNetworking {
         switch (payload.action()) {
             case "update" -> {
                 if (p == null) return;
+                if (p.chunkLimitError() != null) { deny(player, p.chunkLimitError() + " Reduce sus límites para escanearlo."); return; }
                 if (!PerimeterScanner.start(server, p, player.getStringUUID())) {
                     player.sendSystemMessage(Component.literal("[Perimeters] No se pudo iniciar el escaneo (dimensión inválida).").withStyle(ChatFormatting.RED));
                 }
@@ -120,10 +121,12 @@ public final class PerimeterNetworking {
             }
             case "we_toggle" -> {
                 if (p == null) return;
+                if (!p.weEnabled && p.chunkLimitError() != null) { deny(player, p.chunkLimitError() + " Reduce sus límites para activar el world eater."); return; }
                 WorldEaterMonitor.onToggle(server, p, !p.weEnabled);
             }
             case "we_spawn_bots" -> {
                 if (p == null) return;
+                if (p.chunkLimitError() != null) { deny(player, p.chunkLimitError() + " Reduce sus límites para spawnear bots."); return; }
                 int count = BotGridManager.spawnGrid(server, p);
                 p.weActiveBots = BotGridManager.countActiveGridBots(server, p);
                 player.sendSystemMessage(Component.literal("[Perimeters] Bots de grilla solicitados: " + count + ".").withStyle(ChatFormatting.AQUA));
@@ -166,6 +169,8 @@ public final class PerimeterNetworking {
                         player.sendSystemMessage(Component.literal("[Perimeters] El área supera el límite de 200.000.000 bloques.").withStyle(ChatFormatting.RED));
                         return;
                     }
+                    String tooWide = Perimeter.chunkLimitError(x1, z1, x2, z2);
+                    if (tooWide != null) { deny(player, tooWide); return; }
                     p.ensureOrigBounds();
                     p.minX = Math.min(x1, x2);
                     p.minY = Math.min(y1, y2);

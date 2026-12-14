@@ -64,6 +64,11 @@ public final class PerimeterCommand {
             ctx.getSource().sendFailure(Component.literal("El área supera el límite de 200.000.000 bloques."));
             return 0;
         }
+        String tooWide = Perimeter.chunkLimitError(pos1.getX(), pos1.getZ(), pos2.getX(), pos2.getZ());
+        if (tooWide != null) {
+            ctx.getSource().sendFailure(Component.literal(tooWide));
+            return 0;
+        }
 
         ServerLevel world = ctx.getSource().getLevel();
         Perimeter existing = PerimeterStore.get(id);

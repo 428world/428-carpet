@@ -41,6 +41,11 @@ import smp.carpet428.network.PerimeterNetworking;
 /** Distributed tick-based perimeter scanner with 3D BFS cluster grouping. */
 public final class PerimeterScanner {
     private static final int BLOCKS_PER_TICK = 4096;
+    /**
+     * Chunks que se empiezan a leer por tick, y que pueden tener que generarse. En un perímetro fino cada chunk aporta
+     * pocos bloques, así que sin este tope el presupuesto de bloques dejaría generar cientos de chunks de golpe.
+     */
+    private static final int CHUNKS_PER_TICK = 4;
     private static final int MAX_RAW_POSITIONS = 200_000;
     private static final int MAX_CLUSTERS = 1500;
     private static final Queue<Job> JOBS = new ArrayDeque<>();
@@ -53,7 +58,7 @@ public final class PerimeterScanner {
     private PerimeterScanner() {}
 
     public static boolean start(MinecraftServer server, Perimeter perimeter, String requesterUuid) {
-        if (perimeter == null) return false;
+        if (perimeter == null || perimeter.chunkLimitError() != null) return false;
         if (perimeter.palette == null) perimeter.palette = new ArrayList<>();
         Identifier dimId = Identifier.tryParse(perimeter.dimension);
         if (dimId == null) return false;
@@ -365,13 +370,17 @@ public final class PerimeterScanner {
 
         private boolean scanSome() {
             int budget = BLOCKS_PER_TICK;
+            int chunkBudget = CHUNKS_PER_TICK;
             while (budget-- > 0) {
                 if (incrementalChunks != null) {
                     if (incIdx >= incrementalChunks.size()) return true;
                 } else if (chunkZ > maxChunkZ) {
                     return true;
                 }
-                if (!chunkStarted) beginChunk();
+                if (!chunkStarted) {
+                    if (chunkBudget-- <= 0) return false;
+                    beginChunk();
+                }
                 cursor.set(x, y, z);
                 BlockState state = world.getBlockState(cursor);
                 if (incrementalChunks == null) {

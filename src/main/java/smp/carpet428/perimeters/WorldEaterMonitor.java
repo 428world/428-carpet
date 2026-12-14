@@ -175,6 +175,7 @@ public final class WorldEaterMonitor {
     }
 
     private static int computeLoadedPct(ServerLevel world, Perimeter p) {
+        if (p.chunkLimitError() != null) return 0;
         int minCx = Math.floorDiv(p.minX, 16);
         int maxCx = Math.floorDiv(p.maxX, 16);
         int minCz = Math.floorDiv(p.minZ, 16);
