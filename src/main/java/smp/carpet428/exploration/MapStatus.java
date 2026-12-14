@@ -27,6 +27,11 @@ public final class MapStatus {
     private static final long PLAYERS_INTERVAL_MS = 2000;
     /** Por jugador: última respuesta y último envío de la lista. */
     private static final Map<ServerPlayer, long[]> LAST = new WeakHashMap<>();
+    /**
+     * Jugadores con una lectura de biomas del disco en marcha. Una como mucho por jugador: si no, un cliente modificado
+     * pidiendo puntos de regiones distintas llenaría la cola del hilo del mapa.
+     */
+    private static final java.util.Set<java.util.UUID> READING = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public static void answer(MinecraftServer server, ServerPlayer player, ExplorationMapStatusRequestPayload p) {
         ExplorationMapService.keepWatching(player);
@@ -57,10 +62,27 @@ public final class MapStatus {
         String[] biomes = loadedBiomes(level, x0, z0);
         boolean missing = false; for (String b : biomes) if (b == null) { missing = true; break; }
         if (!missing) { ServerPlayNetworking.send(player, new ExplorationMapStatusPayload(mspt, p.x(), p.z(), List.of(biomes), sendPlayers, players)); return; }
+        // Con el mapa servido por el cliente no se lee nada del disco del servidor: van los biomas de los chunks que
+        // el servidor tiene cargados y vacío en el resto (el cliente no admite null). Si no hay ninguno, sin biomas.
+        if (!Settings428.mapFromServer()) {
+            boolean any = false;
+            for (int i = 0; i < biomes.length; i++) { if (biomes[i] == null) biomes[i] = ""; else any = true; }
+            ServerPlayNetworking.send(player, new ExplorationMapStatusPayload(mspt, p.x(), p.z(), any ? List.of(biomes) : List.of(), sendPlayers, players));
+            return;
+        }
+        // Sin biomas en la respuesta, el cliente no guarda el cuadrado y lo vuelve a pedir más tarde.
+        java.util.UUID id = player.getUUID();
+        if (!READING.add(id)) {
+            ServerPlayNetworking.send(player, new ExplorationMapStatusPayload(mspt, p.x(), p.z(), List.of(), sendPlayers, players));
+            return;
+        }
         boolean withPlayers = sendPlayers;
-        ExplorationMapService.savedBiomes(server, p.dimension(), x0, z0, CELLS, biomes, filled -> server.execute(() -> {
-            if (!player.hasDisconnected()) ServerPlayNetworking.send(player, new ExplorationMapStatusPayload(mspt, p.x(), p.z(), java.util.Arrays.asList(filled), withPlayers, players));
-        }));
+        ExplorationMapService.savedBiomes(server, p.dimension(), x0, z0, CELLS, biomes, filled -> {
+            READING.remove(id);
+            server.execute(() -> {
+                if (!player.hasDisconnected()) ServerPlayNetworking.send(player, new ExplorationMapStatusPayload(mspt, p.x(), p.z(), filled == null ? List.of() : java.util.Arrays.asList(filled), withPlayers, players));
+            });
+        });
     }
 
     private static final int AREA = ExplorationMapStatusPayload.AREA, CELLS = ExplorationMapStatusPayload.CELLS;
