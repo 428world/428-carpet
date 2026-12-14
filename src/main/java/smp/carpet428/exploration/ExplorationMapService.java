@@ -65,6 +65,11 @@ public final class ExplorationMapService {
     /** Ayudantes para las teselas alejadas: cada uno prepara la miniatura de una región; no mandan trabajo a nadie. */
     private static final ExecutorService REGIONS = Executors.newFixedThreadPool(THREADS, r -> { Thread t = new Thread(r, "428 map region"); t.setDaemon(true); t.setPriority(Thread.MIN_PRIORITY + 1); return t; });
     private static final ThreadPoolExecutor WORKER = new ThreadPoolExecutor(THREADS, THREADS, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(), r -> { Thread t = new Thread(r, "428 map"); t.setDaemon(true); t.setPriority(Thread.MIN_PRIORITY + 1); return t; });
+    /**
+     * Biomas del estado del mapa: en su propio hilo para no esperar detrás de las teselas pendientes. MapStatus deja
+     * como mucho una lectura por jugador, así que la cola no crece.
+     */
+    private static final ExecutorService BIOMES = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "428 map biomes"); t.setDaemon(true); t.setPriority(Thread.MIN_PRIORITY + 1); return t; });
     /** Leer y pintar va con el candado de lectura; vaciar la caché, con el de escritura (espera a lo que esté a medias). */
     private static final ReentrantReadWriteLock CLEAR = new ReentrantReadWriteLock();
     /** Candados por región (repartidos en franjas) para no leer ni guardar dos veces el mismo resumen a la vez. */
@@ -449,7 +454,7 @@ public final class ExplorationMapService {
      */
     public static void savedBiomes(MinecraftServer server, String dimension, int x0, int z0, int cells, String[] out, java.util.function.Consumer<String[]> done) {
         Path root = server.getWorldPath(LevelResource.ROOT);
-        WORKER.execute(() -> {
+        BIOMES.execute(() -> {
             CLEAR.readLock().lock();
             try {
                 // El cuadrado (64 bloques, alineado) cae siempre dentro de una sola región.
