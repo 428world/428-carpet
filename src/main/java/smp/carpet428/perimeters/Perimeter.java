@@ -126,4 +126,13 @@ public final class Perimeter {
     public boolean belongsTo(Level world) {
         return dimension != null && dimension.equals(world.dimension().identifier().toString());
     }
+
+    /**
+     * Si un jugador puede hacer lo que no se puede deshacer en este perímetro (borrarlo o redefinir sus límites con
+     * el comando): el dueño ({@link #requestedBy}) o un gamemaster. Un perímetro sin dueño, solo un gamemaster.
+     * Escanear, la paleta y el world eater son de todos.
+     */
+    public boolean canEdit(String playerUuid, boolean gamemaster) {
+        return gamemaster || (requestedBy != null && requestedBy.equals(playerUuid));
+    }
 }

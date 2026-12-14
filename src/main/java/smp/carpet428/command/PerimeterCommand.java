@@ -74,6 +74,12 @@ public final class PerimeterCommand {
                 existing.requestedBy = player.getStringUUID();
             }
         } else {
+            String uuid = ctx.getSource().getEntity() instanceof ServerPlayer player ? player.getStringUUID() : null;
+            boolean gamemaster = ctx.getSource().permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
+            if (!existing.canEdit(uuid, gamemaster)) {
+                ctx.getSource().sendFailure(Component.literal("Ya existe el perímetro " + id + " y solo su dueño o un OP puede cambiar sus límites."));
+                return 0;
+            }
             existing.setBounds(world.dimension(), pos1, pos2);
             existing.complete = false;
             existing.scannedChunks = 0;
