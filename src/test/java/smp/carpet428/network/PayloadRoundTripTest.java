@@ -151,7 +151,7 @@ class PayloadRoundTripTest {
         int cells = ExplorationMapStatusPayload.CELLS * ExplorationMapStatusPayload.CELLS;
         List<String> biomes = new ArrayList<>();
         for (int i = 0; i < cells; i++) biomes.add(i % 3 == 0 ? "minecraft:plains" : i % 3 == 1 ? "" : "minecraft:river");
-        var player = new ExplorationMapStatusPayload.Player("Alex", UUID.randomUUID(), 10.5, -3.25, 90f);
+        var player = new ExplorationMapStatusPayload.Player("Alex", UUID.randomUUID(), 10.5, -3.25, 90f, true);
         var back = roundTrip(ExplorationMapStatusPayload.CODEC,
             new ExplorationMapStatusPayload(20f, 64, -128, biomes, true, List.of(player)));
         assertEquals(biomes, back.biomes(), "las celdas sin datos siguen vacías");
@@ -163,7 +163,7 @@ class PayloadRoundTripTest {
             new ExplorationMapStatusPayload(0, 0, 0, List.of("minecraft:plains"), false, List.of())).biomes());
 
         List<ExplorationMapStatusPayload.Player> crowd = new ArrayList<>();
-        for (int i = 0; i < 600; i++) crowd.add(new ExplorationMapStatusPayload.Player("p" + i, new UUID(0, i), 0, 0, 0));
+        for (int i = 0; i < 600; i++) crowd.add(new ExplorationMapStatusPayload.Player("p" + i, new UUID(0, i), 0, 0, 0, false));
         assertEquals(500, roundTrip(ExplorationMapStatusPayload.CODEC,
             new ExplorationMapStatusPayload(0, 0, 0, List.of(), true, crowd)).players().size());
     }

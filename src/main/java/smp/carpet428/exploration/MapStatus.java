@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
+import carpet.patches.EntityPlayerMPFake;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -38,10 +39,14 @@ public final class MapStatus {
         if (sendPlayers) last[1] = now;
         ServerLevel level = level(server, p.dimension());
         List<ExplorationMapStatusPayload.Player> players = new ArrayList<>();
-        if (sendPlayers && level != null && Settings428.mapShowAllPlayers) {
+        // Los bots van siempre, aunque estén en espectador o la regla esté apagada: el cliente no los recibe si está
+        // en otro modo y, si no, desaparecerían del mapa.
+        if (sendPlayers && level != null) {
             for (ServerPlayer other : level.players()) {
-                if (other == player || (other.isSpectator() && !player.isSpectator())) continue;
-                players.add(new ExplorationMapStatusPayload.Player(other.getScoreboardName(), other.getUUID(), other.getX(), other.getZ(), other.getYRot()));
+                if (other == player) continue;
+                boolean bot = other instanceof EntityPlayerMPFake;
+                if (!bot && (!Settings428.mapShowAllPlayers || (other.isSpectator() && !player.isSpectator()))) continue;
+                players.add(new ExplorationMapStatusPayload.Player(other.getScoreboardName(), other.getUUID(), other.getX(), other.getZ(), other.getYRot(), bot));
             }
         }
         float mspt = server.getCurrentSmoothedTickTime();
