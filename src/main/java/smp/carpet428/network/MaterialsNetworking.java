@@ -10,6 +10,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import smp.carpet428.Settings428;
 import smp.carpet428.Carpet428;
 import smp.carpet428.materials.MaterialEntry;
 import smp.carpet428.materials.MaterialList;
@@ -39,6 +40,7 @@ public final class MaterialsNetworking {
 		PayloadTypeRegistry.serverboundPlay().register(ProjectDownloadRequestPayload.ID, ProjectDownloadRequestPayload.CODEC);
 
 		ServerPlayNetworking.registerGlobalReceiver(MaterialsActionPayload.ID, (p, c) -> c.server().execute(() -> {
+			if (projectsOff(c.player())) return;
 			ServerPlayer player = c.player();
 			String actor = player.getName().getString();
 			boolean isOp = player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
@@ -59,12 +61,14 @@ public final class MaterialsNetworking {
 		));
 
 		ServerPlayNetworking.registerGlobalReceiver(MaterialsDeletePayload.ID, (p, c) -> c.server().execute(() -> {
+			if (projectsOff(c.player())) return;
 			if (!c.player().permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
 			MaterialsStore.delete(p.listName());
 			broadcastData(c.server());
 		}));
 
 		ServerPlayNetworking.registerGlobalReceiver(MaterialsScanPayload.ID, (p, c) -> c.server().execute(() -> {
+			if (projectsOff(c.player())) return;
 			// Cualquiera puede pedir el escaneo: como mucho uno cada pocos segundos para todo el servidor.
 			long now = System.currentTimeMillis();
 			if (now - lastForcedScan < FORCED_SCAN_COOLDOWN_MS) return;
@@ -84,6 +88,7 @@ public final class MaterialsNetworking {
 		}));
 
 		ServerPlayNetworking.registerGlobalReceiver(ProjectUploadV2Payload.ID, (p, c) -> c.server().execute(() -> {
+			if (projectsOff(c.player())) return;
 			ServerPlayer player = c.player();
 			if (!player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) {
 				player.sendSystemMessage(Component.literal("[Proyectos] Solo administradores pueden subir proyectos.").withStyle(ChatFormatting.RED));
@@ -112,6 +117,7 @@ public final class MaterialsNetworking {
 		}));
 
 		ServerPlayNetworking.registerGlobalReceiver(ProjectSubregionActionPayload.ID, (p, c) -> c.server().execute(() -> {
+			if (projectsOff(c.player())) return;
 			ServerPlayer player = c.player();
 			String playerName = player.getName().getString();
 			boolean isOp = player.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER);
@@ -123,6 +129,7 @@ public final class MaterialsNetworking {
 		}));
 
 		ServerPlayNetworking.registerGlobalReceiver(ProjectPlacementPayload.ID, (p, c) -> c.server().execute(() -> {
+			if (projectsOff(c.player())) return;
 			if (!c.player().permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER)) return;
 			MaterialList.PlacementInfo info = new MaterialList.PlacementInfo(
 				p.dimension(), p.x(), p.y(), p.z(), p.rotation(), p.mirror()
@@ -134,6 +141,7 @@ public final class MaterialsNetworking {
 
 		// Legacy 2.0.0 download/load guard — keep friendly notice intact
 		ServerPlayNetworking.registerGlobalReceiver(ProjectDownloadRequestPayload.ID, (p, c) -> c.server().execute(() -> {
+			if (projectsOff(c.player())) return;
 			ServerPlayer player = c.player();
 			if (!ProtocolHandshake.hasVersion(player, 2)) {
 				player.closeContainer();
@@ -166,6 +174,13 @@ public final class MaterialsNetworking {
 				));
 			}
 		}));
+	}
+
+	/** Con la regla commandProjects apagada los paquetes de Proyectos no hacen nada, igual que /projects. */
+	private static boolean projectsOff(ServerPlayer player) {
+		if (Settings428.commandProjects) return false;
+		player.sendSystemMessage(Component.literal("[Proyectos] Proyectos está desactivado en este servidor.").withStyle(ChatFormatting.RED));
+		return true;
 	}
 
 	/** Opens the Projects screen on the player and refreshes their HUD overlay. */

@@ -143,7 +143,8 @@ final class SyncmaticaBridge {
 		ticks++;
 		if (ticks < STARTUP_DELAY_TICKS || ticks % INTERVAL_TICKS != 0) return;
 
-		if (mode() == Mode.OFF) {
+		// Con Proyectos apagado tampoco se sube, borra ni mueve nada desde Syncmatica.
+		if (mode() == Mode.OFF || !Settings428.commandProjects) {
 			paused = true;
 			return;
 		}
