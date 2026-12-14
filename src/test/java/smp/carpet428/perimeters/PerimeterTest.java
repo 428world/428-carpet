@@ -74,4 +74,16 @@ class PerimeterTest {
         assertFalse(p.canEdit("otro", false), "un perímetro sin dueño solo lo cambia un gamemaster");
         assertTrue(p.canEdit("otro", true));
     }
+
+    @Test
+    void unPerimetroFinoYLargoPasaDelTopeDeChunks() {
+        // Un bloque de alto y de ancho: cabe en el límite de volumen pero son millones de chunks.
+        Perimeter fino = new Perimeter("fino", "Fino", dim("overworld"), new BlockPos(0, 64, 0), new BlockPos(100_000_000, 64, 0));
+        assertNotNull(fino.chunkLimitError());
+
+        assertNull(Perimeter.chunkLimitError(0, 0, 1023, 1023), "64×64 chunks justos caben");
+        assertNotNull(Perimeter.chunkLimitError(0, 0, 1024, 0), "65 chunks de largo no");
+        assertNotNull(Perimeter.chunkLimitError(0, -1, 0, 1023), "cruzar el cero también cuenta el chunk -1");
+        assertNotNull(Perimeter.chunkLimitError(-30_000_000, 0, 30_000_000, 0), "las esquinas extremas no desbordan");
+    }
 }

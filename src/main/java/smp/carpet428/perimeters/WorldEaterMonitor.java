@@ -62,6 +62,12 @@ public final class WorldEaterMonitor {
 
         for (Perimeter p : PerimeterStore.all()) {
             if (!p.weEnabled) continue;
+            if (p.chunkLimitError() != null) {
+                // Guardado activo antes del tope de chunks: no se puede vigilar sin recorrerlo entero, así que se apaga.
+                Carpet428.LOGGER.warn("World eater de {} desactivado: {}", p.id, p.chunkLimitError());
+                onToggle(server, p, false);
+                continue;
+            }
             anyActive = true;
             MonitorState st = STATES.computeIfAbsent(p.id, k -> new MonitorState());
 

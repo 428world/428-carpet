@@ -29,6 +29,8 @@ public final class BotGridManager {
     }
 
     public static List<BlockPos> computeGridPositions(MinecraftServer server, Perimeter p) {
+        // Un perímetro guardado antes del tope de chunks tendría una cuadrícula enorme: ni se cuenta ni se spawnea.
+        if (p.chunkLimitError() != null) return List.of();
         int simDist = Math.max(2, server.getPlayerList().getSimulationDistance());
         int minCx = Math.floorDiv(p.minX, 16);
         int maxCx = Math.floorDiv(p.maxX, 16);

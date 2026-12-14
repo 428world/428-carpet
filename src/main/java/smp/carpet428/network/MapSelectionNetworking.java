@@ -118,6 +118,8 @@ public final class MapSelectionNetworking {
         BlockPos[] c = corners(world, p);
         long volume = ((long) c[1].getX() - c[0].getX() + 1) * ((long) c[1].getY() - c[0].getY() + 1) * ((long) c[1].getZ() - c[0].getZ() + 1);
         if (volume > MAX_PERIMETER_VOLUME) return "El área supera el límite de 200.000.000 bloques: baja la altura o el tamaño.";
+        String tooWide = Perimeter.chunkLimitError(c[0].getX(), c[0].getZ(), c[1].getX(), c[1].getZ());
+        if (tooWide != null) return tooWide;
         ResourceKey<Level> dim = world.dimension();
         Perimeter perimeter = new Perimeter(id, rawName, dim, c[0], c[1]);
         perimeter.requestedBy = player.getStringUUID();

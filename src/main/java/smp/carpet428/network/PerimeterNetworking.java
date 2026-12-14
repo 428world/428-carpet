@@ -51,6 +51,7 @@ public final class PerimeterNetworking {
         switch (payload.action()) {
             case "update" -> {
                 if (p == null) return;
+                if (p.chunkLimitError() != null) { deny(player, p.chunkLimitError() + " Reduce sus límites para escanearlo."); return; }
                 if (!PerimeterScanner.start(server, p, player.getStringUUID())) {
                     player.sendSystemMessage(Component.literal("[Perimeters] No se pudo iniciar el escaneo (dimensión inválida).").withStyle(ChatFormatting.RED));
                 }
@@ -120,10 +121,12 @@ public final class PerimeterNetworking {
             }
             case "we_toggle" -> {
                 if (p == null) return;
+                if (!p.weEnabled && p.chunkLimitError() != null) { deny(player, p.chunkLimitError() + " Reduce sus límites para activar el world eater."); return; }
                 WorldEaterMonitor.onToggle(server, p, !p.weEnabled);
             }
             case "we_spawn_bots" -> {
                 if (p == null) return;
+                if (p.chunkLimitError() != null) { deny(player, p.chunkLimitError() + " Reduce sus límites para spawnear bots."); return; }
                 int count = BotGridManager.spawnGrid(server, p);
                 p.weActiveBots = BotGridManager.countActiveGridBots(server, p);
                 player.sendSystemMessage(Component.literal("[Perimeters] Bots de grilla solicitados: " + count + ".").withStyle(ChatFormatting.AQUA));
@@ -166,7 +169,11 @@ public final class PerimeterNetworking {
                         player.sendSystemMessage(Component.literal("[Perimeters] El área supera el límite de 200.000.000 bloques.").withStyle(ChatFormatting.RED));
                         return;
                     }
+                    String tooWide = Perimeter.chunkLimitError(x1, z1, x2, z2);
+                    if (tooWide != null) { deny(player, tooWide); return; }
                     p.ensureOrigBounds();
+                    // El escaneo en curso y el resultado anterior eran de los límites viejos.
+                    PerimeterScanner.discardResults(p);
                     p.minX = Math.min(x1, x2);
                     p.minY = Math.min(y1, y2);
                     p.minZ = Math.min(z1, z2);
@@ -174,8 +181,6 @@ public final class PerimeterNetworking {
                     p.maxY = Math.max(y1, y2);
                     p.maxZ = Math.max(z1, z2);
                     p.recomputeChunks();
-                    p.resetSolidCount();
-                    PerimeterScanner.invalidateDirty(p.id);
                     PerimeterStore.save();
                     broadcastAll(server);
                 } catch (NumberFormatException ignored) {}
@@ -183,6 +188,9 @@ public final class PerimeterNetworking {
             case "reset_bounds" -> {
                 if (p == null) return;
                 p.ensureOrigBounds();
+                String tooWide = Perimeter.chunkLimitError(p.origMinX, p.origMinZ, p.origMaxX, p.origMaxZ);
+                if (tooWide != null) { deny(player, "No se restauran los límites originales: " + tooWide); return; }
+                PerimeterScanner.discardResults(p);
                 p.minX = p.origMinX;
                 p.minY = p.origMinY;
                 p.minZ = p.origMinZ;
@@ -190,8 +198,6 @@ public final class PerimeterNetworking {
                 p.maxY = p.origMaxY;
                 p.maxZ = p.origMaxZ;
                 p.recomputeChunks();
-                p.resetSolidCount();
-                PerimeterScanner.invalidateDirty(p.id);
                 PerimeterStore.save();
                 broadcastAll(server);
             }

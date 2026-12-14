@@ -135,4 +135,24 @@ public final class Perimeter {
     public boolean canEdit(String playerUuid, boolean gamemaster) {
         return gamemaster || (requestedBy != null && requestedBy.equals(playerUuid));
     }
+
+    /**
+     * Tope de chunks por lado (1024 bloques). El límite de volumen no basta: un perímetro de un bloque de alto y de
+     * ancho y millones de largo cabe en él y obliga a generar y recorrer millones de chunks.
+     */
+    public static final int MAX_CHUNKS_PER_SIDE = 64;
+
+    /** Si el rectángulo de columnas de estas esquinas pasa del tope, el mensaje para el jugador; si no, null. */
+    public static String chunkLimitError(int x1, int z1, int x2, int z2) {
+        long spanX = Math.abs((long) Math.floorDiv(x2, 16) - Math.floorDiv(x1, 16)) + 1;
+        long spanZ = Math.abs((long) Math.floorDiv(z2, 16) - Math.floorDiv(z1, 16)) + 1;
+        if (spanX <= MAX_CHUNKS_PER_SIDE && spanZ <= MAX_CHUNKS_PER_SIDE) return null;
+        return "El perímetro ocupa " + spanX + "×" + spanZ + " chunks y el máximo es " + MAX_CHUNKS_PER_SIDE + "×"
+            + MAX_CHUNKS_PER_SIDE + " (" + MAX_CHUNKS_PER_SIDE * 16 + " bloques por lado).";
+    }
+
+    /** Si este perímetro pasa del tope de chunks; uno guardado antes del tope no se escanea ni se activa. */
+    public String chunkLimitError() {
+        return chunkLimitError(minX, minZ, maxX, maxZ);
+    }
 }
