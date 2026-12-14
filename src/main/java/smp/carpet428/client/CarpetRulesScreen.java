@@ -61,6 +61,7 @@ public final class CarpetRulesScreen extends UiScreen {
         Map.entry("allowPlayerExploration", "HUD y menú"),
         Map.entry("mapShowAllPlayers", "HUD y menú"),
         Map.entry("mapSource", "HUD y menú"),
+        Map.entry("tablero", "HUD y menú"),
         Map.entry("commandPerimeters", "Comandos"),
         Map.entry("commandFinder", "Comandos"),
         Map.entry("commandActions", "Comandos"),

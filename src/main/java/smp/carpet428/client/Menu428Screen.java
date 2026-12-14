@@ -167,10 +167,17 @@ public final class Menu428Screen extends UiScreen {
         add(out, s, s.projects, "commandProjects", "Proyectos", "Planos, materiales y subregiones", "projects", Items.SHULKER_BOX, 1);
         add(out, s, s.perimeters, "commandPerimeters", "Perímetros", "Zonas, paleta de bloques y guías 3D", "perimeters", Items.TNT, 1);
         add(out, s, s.actions, "commandActions", "Acciones", "Automatizar comandos del servidor", "actions", Items.COMPARATOR, 1);
+        // Sin API key o sin Tablero, los jugadores no la ven; un OP sí, para configurarla.
+        if (tableroReady(s) || s.isOp) add(out, s, s.tablero, "tablero", "Tablero",
+            tableroReady(s) ? "Tablero de Trello del proyecto" : "Tablero de Trello  ·  falta configurarlo", "tablero", Items.ITEM_FRAME, 1);
         if (s.isOp) add(out, s, s.viewInv, "commandViewInventory", "Inventarios", "Ver y editar inventarios de jugadores y bots", "inventories", Items.ENDER_CHEST, 2);
         if (s.isOp) add(out, s, s.stats, "commandStats", "Registro", "Jugadores, bots y archivos", "registry", Items.NAME_TAG, 2);
         if (s.isOp) out.add(new Section("Rules", "Reglas de Carpet, 428 y Aeternum", "rules", new ItemStack(Items.COMMAND_BLOCK), null, 2));
         return out;
+    }
+
+    static boolean tableroReady(DockState s) {
+        return s.tablero && s.trelloKey != null && !s.trelloKey.isEmpty() && s.tableroBoard != null && !s.tableroBoard.isEmpty();
     }
 
     private static void add(List<Section> out, DockState s, boolean on, String rule, String title, String desc, String id,
@@ -201,6 +208,7 @@ public final class Menu428Screen extends UiScreen {
             case "waypoints" -> new WaypointsScreen(this);
             case "finder" -> new FinderScreen(this);
             case "inventories" -> new InventoriesScreen(this);
+            case "tablero" -> new TableroScreen(this);
             default -> null;
         };
         if (local == null && !ClientPlayNetworking.canSend(ScreenOpenRequestPayload.ID)) return;
@@ -224,6 +232,7 @@ public final class Menu428Screen extends UiScreen {
             case "waypoints" -> new WaypointsScreen(null);
             case "finder" -> new FinderScreen(null);
             case "inventories" -> new InventoriesScreen(null);
+            case "tablero" -> new TableroScreen(null);
             default -> null;
         };
         if (local != null) { mc.gui.setScreen(local); return; }

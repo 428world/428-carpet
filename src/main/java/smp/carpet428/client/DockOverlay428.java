@@ -271,6 +271,7 @@ public final class DockOverlay428 {
         addTile(out, s, s.projects, "commandProjects", "Proyectos", "projects", Items.SHULKER_BOX, 1);
         addTile(out, s, s.perimeters, "commandPerimeters", "Perímetros", "perimeters", Items.TNT, 1);
         addTile(out, s, s.actions, "commandActions", "Acciones", "actions", Items.COMPARATOR, 1);
+        if (Menu428Screen.tableroReady(s) || s.isOp) addTile(out, s, s.tablero, "tablero", "Tablero", "tablero", Items.ITEM_FRAME, 1);
         if (s.isOp) {
             addTile(out, s, s.viewInv, "commandViewInventory", "Inventarios", "inventories", Items.ENDER_CHEST, 2);
             addTile(out, s, s.stats, "commandStats", "Registro", "registry", Items.NAME_TAG, 2);
@@ -1111,6 +1112,7 @@ public final class DockOverlay428 {
             case "menu" -> client.gui.setScreen(new Menu428Screen(null));
             case "waypoints" -> client.gui.setScreen(new WaypointsScreen(null));
             case "finder" -> client.gui.setScreen(new FinderScreen(null));
+            case "tablero" -> client.gui.setScreen(new TableroScreen(null));
             case "inventories" -> client.gui.setScreen(new InventoriesScreen(null));
             default -> {
                 RegistryScreen.openNext = "registry".equals(t.id);
