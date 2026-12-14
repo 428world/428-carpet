@@ -85,12 +85,8 @@ public final class PerimeterCommand {
                 ctx.getSource().sendFailure(Component.literal("Ya existe el perímetro " + id + " y solo su dueño o un OP puede cambiar sus límites."));
                 return 0;
             }
-            PerimeterScanner.cancel(existing.id);
+            PerimeterScanner.discardResults(existing);
             existing.setBounds(world.dimension(), pos1, pos2);
-            existing.complete = false;
-            existing.scannedChunks = 0;
-            existing.clusters.clear();
-            existing.totalMatchedBlocks = 0;
         }
         PerimeterStore.put(existing);
         PerimeterNetworking.broadcastAll(ctx.getSource().getServer());

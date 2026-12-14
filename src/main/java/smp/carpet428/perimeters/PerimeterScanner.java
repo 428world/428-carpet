@@ -93,7 +93,26 @@ public final class PerimeterScanner {
 
     public static void cancel(String perimeterId) {
         if (perimeterId == null) return;
-        JOBS.removeIf(job -> job.perimeter.id.equalsIgnoreCase(perimeterId));
+        JOBS.removeIf(job -> {
+            if (!job.perimeter.id.equalsIgnoreCase(perimeterId)) return false;
+            // Un incremental se llevó las marcas de sus chunks al empezar: se devuelven para que el siguiente Update los revise.
+            if (job.incrementalChunks != null && !job.incrementalChunks.isEmpty()) {
+                DIRTY_CHUNKS.computeIfAbsent(job.perimeter.id, k -> new HashSet<>()).addAll(job.incrementalChunks);
+            }
+            return true;
+        });
+    }
+
+    /** Al cambiar los límites, el resultado y los cambios pendientes ya no valen: queda pendiente de un escaneo completo. */
+    public static void discardResults(Perimeter p) {
+        cancel(p.id);
+        invalidateDirty(p.id);
+        p.complete = false;
+        p.scannedChunks = 0;
+        p.resultsTruncated = false;
+        p.clusters.clear();
+        p.totalMatchedBlocks = 0;
+        p.resetSolidCount();
     }
 
     public static void invalidateDirty(String perimeterId) {

@@ -172,8 +172,8 @@ public final class PerimeterNetworking {
                     String tooWide = Perimeter.chunkLimitError(x1, z1, x2, z2);
                     if (tooWide != null) { deny(player, tooWide); return; }
                     p.ensureOrigBounds();
-                    // Un escaneo en curso leería los límites nuevos con la cuadrícula de chunks de los viejos.
-                    PerimeterScanner.cancel(p.id);
+                    // El escaneo en curso y el resultado anterior eran de los límites viejos.
+                    PerimeterScanner.discardResults(p);
                     p.minX = Math.min(x1, x2);
                     p.minY = Math.min(y1, y2);
                     p.minZ = Math.min(z1, z2);
@@ -181,8 +181,6 @@ public final class PerimeterNetworking {
                     p.maxY = Math.max(y1, y2);
                     p.maxZ = Math.max(z1, z2);
                     p.recomputeChunks();
-                    p.resetSolidCount();
-                    PerimeterScanner.invalidateDirty(p.id);
                     PerimeterStore.save();
                     broadcastAll(server);
                 } catch (NumberFormatException ignored) {}
@@ -192,7 +190,7 @@ public final class PerimeterNetworking {
                 p.ensureOrigBounds();
                 String tooWide = Perimeter.chunkLimitError(p.origMinX, p.origMinZ, p.origMaxX, p.origMaxZ);
                 if (tooWide != null) { deny(player, "No se restauran los límites originales: " + tooWide); return; }
-                PerimeterScanner.cancel(p.id);
+                PerimeterScanner.discardResults(p);
                 p.minX = p.origMinX;
                 p.minY = p.origMinY;
                 p.minZ = p.origMinZ;
@@ -200,8 +198,6 @@ public final class PerimeterNetworking {
                 p.maxY = p.origMaxY;
                 p.maxZ = p.origMaxZ;
                 p.recomputeChunks();
-                p.resetSolidCount();
-                PerimeterScanner.invalidateDirty(p.id);
                 PerimeterStore.save();
                 broadcastAll(server);
             }
