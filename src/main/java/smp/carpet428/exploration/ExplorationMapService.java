@@ -69,6 +69,11 @@ public final class ExplorationMapService {
      * Biomas del estado del mapa: en su propio hilo para no esperar detrás de las teselas pendientes. MapStatus deja
      * como mucho una lectura por jugador, así que la cola no crece.
      */
+    /**
+     * Sube al parar el servidor. Una lectura de biomas encolada antes no toca la caché: el vaciado va en WORKER y, sin
+     * esto, una lectura que siguiera en la cola de BIOMES volvería a meter un resumen del mundo cerrado.
+     */
+    private static final java.util.concurrent.atomic.AtomicInteger GENERATION = new java.util.concurrent.atomic.AtomicInteger();
     private static final ExecutorService BIOMES = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "428 map biomes"); t.setDaemon(true); t.setPriority(Thread.MIN_PRIORITY + 1); return t; });
     /** Leer y pintar va con el candado de lectura; vaciar la caché, con el de escritura (espera a lo que esté a medias). */
     private static final ReentrantReadWriteLock CLEAR = new ReentrantReadWriteLock();
@@ -119,6 +124,7 @@ public final class ExplorationMapService {
 
     /** Al parar el servidor se vacía todo: es estático y la clave no lleva el mundo. */
     public static void onServerStopped() {
+        GENERATION.incrementAndGet();
         IN_FLIGHT.clear(); WATCHERS.clear(); PENDING.clear(); LAST_REGIONS.clear();
         WORKER.execute(() -> exclusive(() -> { SUMMARIES.clear(); THUMBS.clear(); TILES.clear(); LAST_SCAN.clear(); oldCacheRemoved.set(false); }));
     }
@@ -454,9 +460,12 @@ public final class ExplorationMapService {
      */
     public static void savedBiomes(MinecraftServer server, String dimension, int x0, int z0, int cells, String[] out, java.util.function.Consumer<String[]> done) {
         Path root = server.getWorldPath(LevelResource.ROOT);
+        int generation = GENERATION.get();
         BIOMES.execute(() -> {
             CLEAR.readLock().lock();
             try {
+                // Con el candado puesto: si el servidor ya paró, no se lee; si no, el vaciado espera a que acabe.
+                if (GENERATION.get() != generation) throw new IllegalStateException("servidor parado");
                 // El cuadrado (64 bloques, alineado) cae siempre dentro de una sola región.
                 RegionKey key = new RegionKey(dimension, Math.floorDiv(x0, REGION), Math.floorDiv(z0, REGION));
                 Summary s = summary(root, biomes(server), regionDir(root, dimension), key);

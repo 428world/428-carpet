@@ -62,10 +62,17 @@ public final class MapStatus {
         String[] biomes = loadedBiomes(level, x0, z0);
         boolean missing = false; for (String b : biomes) if (b == null) { missing = true; break; }
         if (!missing) { ServerPlayNetworking.send(player, new ExplorationMapStatusPayload(mspt, p.x(), p.z(), List.of(biomes), sendPlayers, players)); return; }
-        // Sin biomas en la respuesta, el cliente no guarda el cuadrado y lo vuelve a pedir más tarde. Con el mapa
-        // servido por el cliente no se lee nada del disco del servidor.
+        // Con el mapa servido por el cliente no se lee nada del disco del servidor: van los biomas de los chunks que
+        // el servidor tiene cargados y vacío en el resto (el cliente no admite null). Si no hay ninguno, sin biomas.
+        if (!Settings428.mapFromServer()) {
+            boolean any = false;
+            for (int i = 0; i < biomes.length; i++) { if (biomes[i] == null) biomes[i] = ""; else any = true; }
+            ServerPlayNetworking.send(player, new ExplorationMapStatusPayload(mspt, p.x(), p.z(), any ? List.of(biomes) : List.of(), sendPlayers, players));
+            return;
+        }
+        // Sin biomas en la respuesta, el cliente no guarda el cuadrado y lo vuelve a pedir más tarde.
         java.util.UUID id = player.getUUID();
-        if (!Settings428.mapFromServer() || !READING.add(id)) {
+        if (!READING.add(id)) {
             ServerPlayNetworking.send(player, new ExplorationMapStatusPayload(mspt, p.x(), p.z(), List.of(), sendPlayers, players));
             return;
         }
