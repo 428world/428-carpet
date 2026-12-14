@@ -1,0 +1,360 @@
+{
+  "id": "5f0a1b2c3d4e5f6a7b8c9d0e",
+  "name": "Proyecto",
+  "labels": [
+    {"id": "lb1", "name": "Urgencia Alta", "color": "red"},
+    {"id": "lb2", "name": "", "color": "green"},
+    {"id": "lb3", "name": "Diseño", "color": null},
+    {"id": "lb4", "name": "Bloqueada", "color": "purple"}
+  ],
+  "lists": [
+    {
+      "id": "L2",
+      "name": "En proceso",
+      "closed": false,
+      "pos": 32768
+    },
+    {
+      "id": "L1",
+      "name": "Lista de tareas",
+      "closed": false,
+      "pos": 16384
+    },
+    {
+      "id": "L9",
+      "name": "Archivo viejo",
+      "closed": true,
+      "pos": 8192
+    },
+    {
+      "id": "L3",
+      "name": "Hecho",
+      "closed": false,
+      "pos": 65536
+    }
+  ],
+  "cards": [
+    {
+      "id": "C3",
+      "name": "Componentes proyectos",
+      "desc": "",
+      "idList": "L3",
+      "closed": false,
+      "pos": 32768,
+      "labels": [],
+      "due": null,
+      "dueComplete": false,
+      "idMembers": [
+        "M1"
+      ],
+      "idChecklists": [],
+      "start": null,
+      "cover": {
+        "color": null
+      },
+      "attachments": [],
+      "customFieldItems": [],
+      "shortUrl": "https://trello.com/c/C3",
+      "dateLastActivity": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "C2",
+      "name": "Migrar a NEXT",
+      "desc": "Pasar el **front** a Next.\n\n- rutas\n- datos",
+      "idList": "L3",
+      "closed": false,
+      "pos": 16384,
+      "labels": [
+        {
+          "id": "lb1",
+          "idBoard": "5f0a1b2c3d4e5f6a7b8c9d0e",
+          "name": "Urgencia Alta",
+          "color": "red"
+        },
+        {
+          "id": "lb2",
+          "idBoard": "5f0a1b2c3d4e5f6a7b8c9d0e",
+          "name": "",
+          "color": "green"
+        }
+      ],
+      "due": "2026-12-20T17:00:00.000Z",
+      "dueComplete": false,
+      "idMembers": [
+        "M1",
+        "M2"
+      ],
+      "idChecklists": [
+        "K1"
+      ],
+      "start": "2026-12-10T00:00:00.000Z",
+      "cover": {
+        "color": "sky",
+        "idAttachment": null,
+        "size": "normal",
+        "brightness": "dark"
+      },
+      "attachments": [
+        {
+          "id": "A2",
+          "name": "diseño.png",
+          "url": "https://trello.com/1/cards/C2/attachments/A2/download/diseno.png",
+          "date": "2026-12-11T10:00:00.000Z",
+          "mimeType": "image/png",
+          "pos": 32768
+        },
+        {
+          "id": "A1",
+          "name": "Figma",
+          "url": "https://www.figma.com/file/abc",
+          "date": "2026-12-10T10:00:00.000Z",
+          "mimeType": "",
+          "pos": 16384
+        }
+      ],
+      "customFieldItems": [
+        {
+          "id": "V1",
+          "idCustomField": "F1",
+          "idModel": "C2",
+          "modelType": "card",
+          "value": {
+            "number": "5"
+          }
+        },
+        {
+          "id": "V2",
+          "idCustomField": "F2",
+          "idModel": "C2",
+          "modelType": "card",
+          "idValue": "O2"
+        },
+        {
+          "id": "V3",
+          "idCustomField": "F3",
+          "idModel": "C2",
+          "modelType": "card",
+          "value": {
+            "checked": "true"
+          }
+        },
+        {
+          "id": "V4",
+          "idCustomField": "F9",
+          "idModel": "C2",
+          "modelType": "card",
+          "value": {
+            "text": "campo borrado"
+          }
+        }
+      ],
+      "shortUrl": "https://trello.com/c/C2",
+      "dateLastActivity": "2026-12-12T18:30:00.000Z"
+    },
+    {
+      "id": "C9",
+      "name": "Tarjeta archivada",
+      "desc": "",
+      "idList": "L1",
+      "closed": true,
+      "pos": 100,
+      "labels": [],
+      "due": null,
+      "dueComplete": false,
+      "idMembers": [],
+      "idChecklists": [],
+      "start": null,
+      "cover": {
+        "color": null
+      },
+      "attachments": [],
+      "customFieldItems": [],
+      "shortUrl": "https://trello.com/c/C9",
+      "dateLastActivity": "2026-12-01T09:00:00.000Z"
+    },
+    {
+      "id": "C1",
+      "name": "Unificar estilo",
+      "desc": "",
+      "idList": "L1",
+      "closed": false,
+      "pos": 65536,
+      "labels": [
+        {
+          "id": "lb3",
+          "idBoard": "5f0a1b2c3d4e5f6a7b8c9d0e",
+          "name": "Diseño",
+          "color": null
+        }
+      ],
+      "due": "2026-11-01T10:00:00.000Z",
+      "dueComplete": true,
+      "idMembers": [
+        "M9"
+      ],
+      "idChecklists": [],
+      "start": null,
+      "cover": {
+        "color": null
+      },
+      "attachments": [],
+      "customFieldItems": [],
+      "shortUrl": "https://trello.com/c/C1",
+      "dateLastActivity": "2026-12-01T09:00:00.000Z"
+    }
+  ],
+  "members": [
+    {
+      "id": "M1",
+      "fullName": "Ronambulo",
+      "initials": "R",
+      "username": "ronambulo"
+    },
+    {
+      "id": "M2",
+      "fullName": "Ana Pérez",
+      "initials": "AP",
+      "username": "anaperez"
+    }
+  ],
+  "checklists": [
+    {
+      "id": "K1",
+      "name": "Pasos",
+      "idBoard": "5f0a1b2c3d4e5f6a7b8c9d0e",
+      "idCard": "C2",
+      "pos": 16384,
+      "checkItems": [
+        {
+          "id": "I2",
+          "name": "Mover datos",
+          "state": "incomplete",
+          "idChecklist": "K1",
+          "pos": 32768,
+          "due": "2026-12-18T12:00:00.000Z",
+          "idMember": "M2"
+        },
+        {
+          "id": "I1",
+          "name": "Crear rutas",
+          "state": "complete",
+          "idChecklist": "K1",
+          "pos": 16384,
+          "due": null,
+          "idMember": null
+        }
+      ]
+    }
+  ],
+  "url": "https://trello.com/b/Ab12Cd34/proyecto",
+  "customFields": [
+    {
+      "id": "F2",
+      "idModel": "5f0a1b2c3d4e5f6a7b8c9d0e",
+      "modelType": "board",
+      "name": "Prioridad",
+      "pos": 32768,
+      "type": "list",
+      "options": [
+        {
+          "id": "O1",
+          "idCustomField": "F2",
+          "value": {
+            "text": "Baja"
+          },
+          "color": "none",
+          "pos": 16384
+        },
+        {
+          "id": "O2",
+          "idCustomField": "F2",
+          "value": {
+            "text": "Alta"
+          },
+          "color": "red",
+          "pos": 32768
+        }
+      ]
+    },
+    {
+      "id": "F1",
+      "idModel": "5f0a1b2c3d4e5f6a7b8c9d0e",
+      "modelType": "board",
+      "name": "Puntos",
+      "pos": 16384,
+      "type": "number"
+    },
+    {
+      "id": "F3",
+      "idModel": "5f0a1b2c3d4e5f6a7b8c9d0e",
+      "modelType": "board",
+      "name": "Revisado",
+      "pos": 65536,
+      "type": "checkbox"
+    },
+    {
+      "id": "F4",
+      "idModel": "5f0a1b2c3d4e5f6a7b8c9d0e",
+      "modelType": "board",
+      "name": "Notas",
+      "pos": 98304,
+      "type": "text"
+    }
+  ],
+  "actions": [
+    {
+      "id": "X2",
+      "idMemberCreator": "M2",
+      "type": "commentCard",
+      "date": "2026-12-12T18:30:00.000Z",
+      "data": {
+        "text": "Ya está la **ruta** de inicio",
+        "card": {
+          "id": "C2",
+          "name": "Migrar a NEXT",
+          "idShort": 2,
+          "shortLink": "aaa"
+        },
+        "board": {
+          "id": "5f0a1b2c3d4e5f6a7b8c9d0e"
+        },
+        "list": {
+          "id": "L3"
+        }
+      },
+      "memberCreator": {
+        "id": "M2",
+        "fullName": "Ana Pérez",
+        "initials": "AP",
+        "username": "anaperez"
+      }
+    },
+    {
+      "id": "X1",
+      "idMemberCreator": "M1",
+      "type": "commentCard",
+      "date": "2026-12-11T09:00:00.000Z",
+      "data": {
+        "text": "Empiezo yo",
+        "card": {
+          "id": "C2",
+          "name": "Migrar a NEXT",
+          "idShort": 2,
+          "shortLink": "aaa"
+        },
+        "board": {
+          "id": "5f0a1b2c3d4e5f6a7b8c9d0e"
+        },
+        "list": {
+          "id": "L3"
+        }
+      },
+      "memberCreator": {
+        "id": "M1",
+        "fullName": "Ronambulo",
+        "initials": "R",
+        "username": "ronambulo"
+      }
+    }
+  ]
+}

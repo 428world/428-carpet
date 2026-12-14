@@ -171,6 +171,10 @@ public final class Carpet428Client implements ClientModInitializer {
 
     private static void clearClientSession(net.minecraft.client.Minecraft client, boolean refreshDock) {
         PerimeterGuide.clear();
+        if (!refreshDock) {
+            TrelloSession428.clearCache();
+            TrelloLogin428.cancel();
+        }
         PerimeterHudOverlay.clear();
         MaterialsHudOverlay.clear();
         if (refreshDock) DockOverlay428.onWorldChange(client);

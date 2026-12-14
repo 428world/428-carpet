@@ -38,6 +38,10 @@ public class Settings428 {
     @Rule(categories = {"428", RuleCategory.COMMAND})
     public static boolean commandViewInventory = true;
 
+    /** Sección Tablero: el Tablero de Trello del servidor (trelloApiKey y tableroBoardId en carpet428.json). */
+    @Rule(categories = {"428", RuleCategory.FEATURE})
+    public static boolean tablero = true;
+
     @Rule(categories = {"428", RuleCategory.COMMAND})
     public static boolean commandWaypoints = true;
 

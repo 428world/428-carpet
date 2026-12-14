@@ -43,6 +43,8 @@ public class Carpet428Extension implements CarpetExtension {
             Map.entry("carpet.rule.commandPerimeters.desc", "Enables /perimeter region management, Axiom-style block palette scanning, 3D cluster guides, and HUD."),
             Map.entry("carpet.rule.commandFinder.name", "Command Finder"),
             Map.entry("carpet.rule.commandFinder.desc", "Enables the persistent /find and /count storage finder commands."),
+            Map.entry("carpet.rule.tablero.name", "Tablero"),
+            Map.entry("carpet.rule.tablero.desc", "Shows the server's Trello board in the 428 menu, to read and change it. Client-side: each player uses their own Trello login and nothing is sent to the server. Set trelloApiKey in carpet428.json."),
             Map.entry("carpet.rule.commandActions.name", "Command Actions"),
             Map.entry("carpet.rule.commandActions.desc", "Enables the in-game /actions editor for persistent server command automation."),
             Map.entry("carpet.rule.joinMotd.name", "Join MOTD"),

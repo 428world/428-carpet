@@ -39,6 +39,10 @@ public final class Carpet428Config {
     /** Teselas del mapa pedidas a la vez. Antes era 2; un 2 guardado se toma como el valor por defecto viejo y pasa a 8. */
     private static final int DEFAULT_MAP_MAX_REQUESTS = 8;
     private static int mapMaxRequests = DEFAULT_MAP_MAX_REQUESTS;
+    /** API key pública de la app de Trello de 428; la pone a mano un admin en este archivo. */
+    private static String trelloApiKey = "";
+    /** Id del Tablero que enseña la Sección Tablero; lo cambia un OP desde el menú. */
+    private static String tableroBoardId = "";
 
     private Carpet428Config() {
     }
@@ -47,7 +51,9 @@ public final class Carpet428Config {
         if (Files.notExists(CONFIG_PATH)) {
             allowedGenerationAreas = List.of();
             mapMaxRequests = DEFAULT_MAP_MAX_REQUESTS;
-            writeConfig(new ConfigData(allowedGenerationAreas, mapMaxRequests));
+            trelloApiKey = "";
+            tableroBoardId = "";
+            save();
             exportSelections();
             return;
         }
@@ -58,6 +64,10 @@ public final class Carpet428Config {
             ConfigData configData = GSON.fromJson(raw, ConfigData.class);
             allowedGenerationAreas = sanitize(configData == null ? null : configData.allowedGenerationAreas);
             mapMaxRequests = clampMapMaxRequests(configData == null || configData.mapMaxRequests == 2 ? DEFAULT_MAP_MAX_REQUESTS : configData.mapMaxRequests);
+            trelloApiKey = configData == null || configData.trelloApiKey == null ? "" : configData.trelloApiKey.strip();
+            tableroBoardId = configData == null || configData.tableroBoardId == null ? "" : configData.tableroBoardId.strip();
+            // Escribe las claves nuevas en archivos antiguos para que el admin vea dónde va la API key.
+            if (configData != null && (configData.trelloApiKey == null || configData.tableroBoardId == null)) save();
             exportSelections();
             if (migrated && !allowedGenerationAreas.isEmpty()) { save(); Carpet428.LOGGER.info("Configuración de áreas migrada al nuevo formato (minChunk/maxChunk)."); }
         } catch (IOException | JsonParseException exception) {
@@ -74,6 +84,15 @@ public final class Carpet428Config {
 
     public static void setMapMaxRequests(int value) {
         mapMaxRequests = clampMapMaxRequests(value);
+        save();
+    }
+
+    public static String getTrelloApiKey() { return trelloApiKey; }
+
+    public static String getTableroBoardId() { return tableroBoardId; }
+
+    public static void setTableroBoardId(String boardId) {
+        tableroBoardId = boardId == null ? "" : boardId.strip();
         save();
     }
 
@@ -156,7 +175,7 @@ public final class Carpet428Config {
     }
 
     public static void save() {
-        writeConfig(new ConfigData(allowedGenerationAreas, mapMaxRequests));
+        writeConfig(new ConfigData(allowedGenerationAreas, mapMaxRequests, trelloApiKey, tableroBoardId));
         exportSelections();
     }
 
@@ -218,10 +237,16 @@ public final class Carpet428Config {
         private final List<AllowedGenerationArea> allowedGenerationAreas;
         @SerializedName("mapMaxRequests")
         private final int mapMaxRequests;
+        @SerializedName("trelloApiKey")
+        private final String trelloApiKey;
+        @SerializedName("tableroBoardId")
+        private final String tableroBoardId;
 
-        private ConfigData(List<AllowedGenerationArea> allowedGenerationAreas, int mapMaxRequests) {
+        private ConfigData(List<AllowedGenerationArea> allowedGenerationAreas, int mapMaxRequests, String trelloApiKey, String tableroBoardId) {
             this.allowedGenerationAreas = allowedGenerationAreas == null ? List.of() : List.copyOf(allowedGenerationAreas);
             this.mapMaxRequests = clampMapMaxRequests(mapMaxRequests);
+            this.trelloApiKey = trelloApiKey;
+            this.tableroBoardId = tableroBoardId;
         }
     }
 }
