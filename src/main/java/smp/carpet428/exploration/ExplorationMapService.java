@@ -74,6 +74,11 @@ public final class ExplorationMapService {
      * esto, una lectura que siguiera en la cola de BIOMES volvería a meter un resumen del mundo cerrado.
      */
     private static final java.util.concurrent.atomic.AtomicInteger GENERATION = new java.util.concurrent.atomic.AtomicInteger();
+    /**
+     * Vaciados pendientes en la cola de WORKER. Mientras haya alguno, las lecturas de biomas no usan la caché: la del
+     * mundo siguiente no debe ver ni completar resúmenes del anterior.
+     */
+    private static final java.util.concurrent.atomic.AtomicInteger CLEARING = new java.util.concurrent.atomic.AtomicInteger();
     private static final ExecutorService BIOMES = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "428 map biomes"); t.setDaemon(true); t.setPriority(Thread.MIN_PRIORITY + 1); return t; });
     /** Leer y pintar va con el candado de lectura; vaciar la caché, con el de escritura (espera a lo que esté a medias). */
     private static final ReentrantReadWriteLock CLEAR = new ReentrantReadWriteLock();
@@ -125,8 +130,12 @@ public final class ExplorationMapService {
     /** Al parar el servidor se vacía todo: es estático y la clave no lleva el mundo. */
     public static void onServerStopped() {
         GENERATION.incrementAndGet();
+        CLEARING.incrementAndGet();
         IN_FLIGHT.clear(); WATCHERS.clear(); PENDING.clear(); LAST_REGIONS.clear();
-        WORKER.execute(() -> exclusive(() -> { SUMMARIES.clear(); THUMBS.clear(); TILES.clear(); LAST_SCAN.clear(); oldCacheRemoved.set(false); }));
+        WORKER.execute(() -> exclusive(() -> {
+            try { SUMMARIES.clear(); THUMBS.clear(); TILES.clear(); LAST_SCAN.clear(); oldCacheRemoved.set(false); }
+            finally { CLEARING.decrementAndGet(); }
+        }));
     }
 
     // ---------------------------------------------------------------- peticiones
@@ -452,33 +461,40 @@ public final class ExplorationMapService {
     private static boolean validDimension(String d) { return "minecraft:overworld".equals(d) || "minecraft:the_nether".equals(d) || "minecraft:the_end".equals(d); }
     private static String normalizeDimension(String dimension) { return switch (dimension) { case "overworld", "minecraft:overworld" -> "minecraft:overworld"; case "nether", "minecraft:the_nether" -> "minecraft:the_nether"; case "end", "minecraft:the_end" -> "minecraft:the_end"; default -> null; }; }
 
-    /** Carpeta de regiones: 26.x usa dimensions/<ns>/<nombre>/region; los mundos antiguos, region, DIM-1 y DIM1. */
     /**
      * Rellena las celdas null de {@code out} (cuadrado de {@code cells}² celdas de 4 bloques desde x0, z0) con el
      * bioma de superficie según el resumen de la región (el mismo que se guarda en disco para el mapa); "" donde no hay
-     * chunk guardado. Se resuelve en el hilo del mapa; si el resumen ya está al día no lee el .mca.
+     * chunk guardado. Se resuelve en el hilo de biomas; si el resumen ya está al día no lee el .mca. Llama a
+     * {@code done} con null si no se pudo leer porque el servidor paró o la caché se está vaciando: entonces no se
+     * mandan biomas y el cliente los vuelve a pedir.
      */
     public static void savedBiomes(MinecraftServer server, String dimension, int x0, int z0, int cells, String[] out, java.util.function.Consumer<String[]> done) {
         Path root = server.getWorldPath(LevelResource.ROOT);
         int generation = GENERATION.get();
         BIOMES.execute(() -> {
+            boolean read = false;
             CLEAR.readLock().lock();
             try {
-                // Con el candado puesto: si el servidor ya paró, no se lee; si no, el vaciado espera a que acabe.
-                if (GENERATION.get() != generation) throw new IllegalStateException("servidor parado");
-                // El cuadrado (64 bloques, alineado) cae siempre dentro de una sola región.
-                RegionKey key = new RegionKey(dimension, Math.floorDiv(x0, REGION), Math.floorDiv(z0, REGION));
-                Summary s = summary(root, biomes(server), regionDir(root, dimension), key);
-                for (int cz = 0; cz < cells; cz++) for (int cx = 0; cx < cells; cx++) {
-                    int i = cz * cells + cx; if (out[i] != null) continue;
-                    out[i] = s == null ? "" : s.biome(Math.floorMod(x0 + cx * 4 + 2, REGION), Math.floorMod(z0 + cz * 4 + 2, REGION));
+                // Con el candado puesto: si el servidor paró o falta vaciar la caché, no se toca; si no, el vaciado
+                // espera a que acabe.
+                if (GENERATION.get() == generation && CLEARING.get() == 0) {
+                    // El cuadrado (64 bloques, alineado) cae siempre dentro de una sola región.
+                    RegionKey key = new RegionKey(dimension, Math.floorDiv(x0, REGION), Math.floorDiv(z0, REGION));
+                    Summary s = summary(root, biomes(server), regionDir(root, dimension), key);
+                    for (int cz = 0; cz < cells; cz++) for (int cx = 0; cx < cells; cx++) {
+                        int i = cz * cells + cx; if (out[i] != null) continue;
+                        out[i] = s == null ? "" : s.biome(Math.floorMod(x0 + cx * 4 + 2, REGION), Math.floorMod(z0 + cz * 4 + 2, REGION));
+                    }
+                    read = true;
                 }
-            } catch (Exception ignored) { } finally { CLEAR.readLock().unlock(); }
+            } catch (Exception ignored) { read = true; } finally { CLEAR.readLock().unlock(); }
+            if (!read) { done.accept(null); return; }
             for (int i = 0; i < out.length; i++) if (out[i] == null) out[i] = "";
             done.accept(out);
         });
     }
 
+    /** Carpeta de regiones: 26.x usa dimensions/<ns>/<nombre>/region; los mundos antiguos, region, DIM-1 y DIM1. */
     static Path regionDir(Path root, String dimension) {
         int colon = dimension.indexOf(':');
         Path modern = root.resolve("dimensions").resolve(dimension.substring(0, colon)).resolve(dimension.substring(colon + 1)).resolve("region");

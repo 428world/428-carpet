@@ -80,7 +80,7 @@ public final class MapStatus {
         ExplorationMapService.savedBiomes(server, p.dimension(), x0, z0, CELLS, biomes, filled -> {
             READING.remove(id);
             server.execute(() -> {
-                if (!player.hasDisconnected()) ServerPlayNetworking.send(player, new ExplorationMapStatusPayload(mspt, p.x(), p.z(), java.util.Arrays.asList(filled), withPlayers, players));
+                if (!player.hasDisconnected()) ServerPlayNetworking.send(player, new ExplorationMapStatusPayload(mspt, p.x(), p.z(), filled == null ? List.of() : java.util.Arrays.asList(filled), withPlayers, players));
             });
         });
     }
