@@ -241,7 +241,7 @@ public final class MapPainter {
             }
             public String block(int y, int x, int z) { LevelChunkSection s = section(y); return s == null ? "minecraft:air" : name(s.getBlockState(x, y & 15, z)); }
             public boolean emptySection(int y) { LevelChunkSection s = section(y); return s == null || s.hasOnlyAir(); }
-            public Biome biome(int x, int y, int z) { LevelChunkSection s = section(y); return s == null ? null : s.getNoiseBiome(x >> 2, (y & 15) >> 2, z >> 2).value(); }
+            public Biome biome(int x, int y, int z) { LevelChunkSection s = section(y); return s == null ? null : s.getBiome(x & 15, y & 15, z & 15).value(); }
             public Surface highest(int x, int z) {
                 for (int i = sections.length - 1; i >= 0; i--) {
                     LevelChunkSection s = sections[i]; if (s == null || s.hasOnlyAir()) continue;
@@ -307,7 +307,22 @@ public final class MapPainter {
                 CompoundTag b = section.getCompound("biomes").orElse(null); if (b == null) return null;
                 ListTag palette = b.getList("palette").orElse(null); if (palette == null || palette.isEmpty()) return null;
                 int pi = 0;
-                if (palette.size() > 1) { long[] data = b.getLongArray("data").orElse(new long[0]); int bits = 32 - Integer.numberOfLeadingZeros(palette.size() - 1), per = 64 / bits; int index = (Math.floorMod(y, 16) >> 2) * 16 + (z >> 2) * 4 + (x >> 2), slot = index / per; if (slot < data.length) pi = (int) ((data[slot] >>> ((index % per) * bits)) & ((1L << bits) - 1)); }
+                if (palette.size() > 1) {
+                    long[] data = b.getLongArray("data").orElse(new long[0]);
+                    // Desde 26.4 cada sección guarda un bioma por bloque (16³); los chunks sin convertir aún traen
+                    // uno por cuarto (4³). Se distingue por el tamaño del array.
+                    int min = 32 - Integer.numberOfLeadingZeros(palette.size() - 1);
+                    boolean full = false; int bits = 0;
+                    for (int n : new int[] {4096, 64}) {
+                        for (int bb = min; bb <= 32 && bits == 0; bb++) if ((n + 64 / bb - 1) / (64 / bb) == data.length) { bits = bb; full = n == 4096; }
+                        if (bits != 0) break;
+                    }
+                    if (bits != 0) {
+                        int per = 64 / bits;
+                        int index = full ? Math.floorMod(y, 16) * 256 + z * 16 + x : (Math.floorMod(y, 16) >> 2) * 16 + (z >> 2) * 4 + (x >> 2), slot = index / per;
+                        if (slot < data.length) pi = (int) ((data[slot] >>> ((index % per) * bits)) & ((1L << bits) - 1));
+                    }
+                }
                 return palette.getString(Math.min(pi, palette.size() - 1)).orElse(null);
             }
         } catch (Exception ignored) { }

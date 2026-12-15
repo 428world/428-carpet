@@ -283,16 +283,16 @@ public final class PerimetersScreen extends UiScreen {
         int cx = contentX();
         int cw = contentW();
 
-        tabAnalysisBtn.visible = has;
-        tabMonitorBtn.visible = has;
-        hudBtn.visible = has;
+        tabAnalysisBtn.setVisible(has);
+        tabMonitorBtn.setVisible(has);
+        hudBtn.setVisible(has);
         if (has) {
             boolean pinned = sel.id.equals(data.pinnedId);
             hudBtn.setLabel(pinned ? "• HUD" : "HUD");
             hudBtn.setVariant(pinned ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
         }
 
-        regionBtn.visible = analysis && canDelete && !editingBounds;
+        regionBtn.setVisible(analysis && canDelete && !editingBounds);
         regionBtn.setLabel("Región ▾");
         regionBtn.setX(cx + cw - regionBtn.getWidth());
         regionBtn.setY(bodyTop());
@@ -301,10 +301,10 @@ public final class PerimetersScreen extends UiScreen {
         boolean paletteBar = analysis && !savingPreset;
         int py = paletteLabelY() - 1;
         boolean hasPresets = data.presets != null && !data.presets.isEmpty();
-        savePresetBtn.visible = paletteBar && !sel.palette.isEmpty();
-        presetBtn.visible = paletteBar && hasPresets;
-        addBlockBtn.visible = paletteBar;
-        if (!presetBtn.visible) presetMenuOpen = false;
+        savePresetBtn.setVisible(paletteBar && !sel.palette.isEmpty());
+        presetBtn.setVisible(paletteBar && hasPresets);
+        addBlockBtn.setVisible(paletteBar);
+        if (!presetBtn.isVisible()) presetMenuOpen = false;
         String presetLabel = (!lastPresetName.isEmpty() && hasPresets && data.presets.containsKey(lastPresetName))
             ? "Preset: " + Theme428.ellipsize(font, lastPresetName, 70) + " ▾"
             : "Presets ▾";
@@ -312,14 +312,14 @@ public final class PerimetersScreen extends UiScreen {
         presetBtn.setWidth(font.width(presetLabel) + 16);
         int x = cx + cw;
         for (UiButton b : List.of(savePresetBtn, presetBtn, addBlockBtn)) {
-            if (!b.visible) continue;
+            if (!b.isVisible()) continue;
             x -= b.getWidth();
             b.setX(x);
             b.setY(py);
             x -= 4;
         }
 
-        scanBtn.visible = analysis;
+        scanBtn.setVisible(analysis);
         if (analysis) {
             scanBtn.setLabel(sel.scanning ? "Cancelar"
                 : (sel.dirtyChunkCount > 0 ? "↻ Update (" + sel.dirtyChunkCount + ")" : "↻ Update"));
@@ -329,8 +329,8 @@ public final class PerimetersScreen extends UiScreen {
             scanBtn.setY(scanRowY());
         }
 
-        paletteViewBtn.visible = analysis;
-        zoneViewBtn.visible = analysis;
+        paletteViewBtn.setVisible(analysis);
+        zoneViewBtn.setVisible(analysis);
         if (analysis) {
             int tx = cx + font.width("RESULTADOS") + 8;
             paletteViewBtn.setWidth(font.width("Paleta") + 14);
@@ -344,22 +344,22 @@ public final class PerimetersScreen extends UiScreen {
         }
 
         boolean anyClusters = analysis && !zoneView && !sel.clusters.isEmpty();
-        showAllBtn.visible = anyClusters;
-        hideAllBtn.visible = anyClusters && PerimeterGuide.count() > 0;
+        showAllBtn.setVisible(anyClusters);
+        hideAllBtn.setVisible(anyClusters && PerimeterGuide.count() > 0);
         hideAllBtn.setX(cx + cw - hideAllBtn.getWidth());
         hideAllBtn.setY(resultsLabelY() - 4);
-        showAllBtn.setX(hideAllBtn.visible ? hideAllBtn.getX() - 4 - showAllBtn.getWidth() : cx + cw - showAllBtn.getWidth());
+        showAllBtn.setX(hideAllBtn.isVisible() ? hideAllBtn.getX() - 4 - showAllBtn.getWidth() : cx + cw - showAllBtn.getWidth());
         showAllBtn.setY(resultsLabelY() - 4);
 
-        weToggleBtn.visible = monitor;
-        spawnBotsBtn.visible = monitor;
-        killBotsBtn.visible = monitor && sel.weActiveBots > 0;
-        autoYBtn.visible = monitor;
-        applyCfgBtn.visible = monitor;
+        weToggleBtn.setVisible(monitor);
+        spawnBotsBtn.setVisible(monitor);
+        killBotsBtn.setVisible(monitor && sel.weActiveBots > 0);
+        autoYBtn.setVisible(monitor);
+        applyCfgBtn.setVisible(monitor);
         if (monitor) {
             weToggleBtn.setLabel(sel.weEnabled ? "Vigilar: ON" : "Vigilar: OFF");
             weToggleBtn.setVariant(sel.weEnabled ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
-            spawnBotsBtn.setX(killBotsBtn.visible ? cx + cw - 178 : cx + cw - 94);
+            spawnBotsBtn.setX(killBotsBtn.isVisible() ? cx + cw - 178 : cx + cw - 94);
         }
     }
 
@@ -699,7 +699,10 @@ public final class PerimetersScreen extends UiScreen {
     // ---------------------------------------------------------------- render
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor c) {
+        int mx = c.mouseX();
+        int my = c.mouseY();
+        float delta = c.partialTicks();
         layoutPanel();
         layoutControls();
         Perimeter sel = selectedPerimeter();
@@ -709,7 +712,7 @@ public final class PerimetersScreen extends UiScreen {
         targetListScroll = Math.max(0, Math.min(targetListScroll, maxListScroll(sel)));
         listScroll += (targetListScroll - listScroll) * Math.min(1.0, delta * 0.45 + 0.25);
 
-        extractBackground(c, mx, my, delta);
+        extractBackground(c);
         int n = perimeters().size();
         String subtitle = n + (n == 1 ? " zona" : " zonas") + (sel != null ? " · " + sel.name : "");
         drawWindowFrame(c, "Perímetros", subtitle);
@@ -749,7 +752,7 @@ public final class PerimetersScreen extends UiScreen {
             c.text(font, Theme428.ellipsize(font, footer, panelW - 28), panelX + 14, footY, Theme428.TEXT_MUTED, false);
         }
 
-        super.extractRenderState(c, mx, my, delta);
+        super.extractRenderState(c);
 
         if (presetMenuOpen && sel != null) {
             String t = renderPresetMenu(c, mx, my);
@@ -761,22 +764,22 @@ public final class PerimetersScreen extends UiScreen {
 
     private String buttonTooltip(int mx, int my) {
         if (isCloseButtonHit(mx, my)) return "Cerrar";
-        if (hudBtn.visible && hudBtn.isMouseOver(mx, my)) return "Mostrar esta zona en el HUD";
-        if (regionBtn.visible && regionBtn.isMouseOver(mx, my)) return "Cambiar las esquinas de la zona";
-        if (addBlockBtn.visible && addBlockBtn.isMouseOver(mx, my)) return "Elegir bloques o #tags para contar";
-        if (savePresetBtn.visible && savePresetBtn.isMouseOver(mx, my)) return "Guardar esta paleta para usarla en otras zonas";
-        if (scanBtn.visible && scanBtn.isMouseOver(mx, my)) {
+        if (hudBtn.isVisible() && hudBtn.isMouseOver(mx, my)) return "Mostrar esta zona en el HUD";
+        if (regionBtn.isVisible() && regionBtn.isMouseOver(mx, my)) return "Cambiar las esquinas de la zona";
+        if (addBlockBtn.isVisible() && addBlockBtn.isMouseOver(mx, my)) return "Elegir bloques o #tags para contar";
+        if (savePresetBtn.isVisible() && savePresetBtn.isMouseOver(mx, my)) return "Guardar esta paleta para usarla en otras zonas";
+        if (scanBtn.isVisible() && scanBtn.isMouseOver(mx, my)) {
             Perimeter sel = selectedPerimeter();
             if (sel != null && sel.scanning) return "Parar el escaneo";
             return sel != null && sel.dirtyChunkCount > 0
                 ? "Re-escanear los " + sel.dirtyChunkCount + " chunks que han cambiado"
                 : "Volver a escanear la zona";
         }
-        if (showAllBtn.visible && showAllBtn.isMouseOver(mx, my)) return "Resaltar todos los resultados en el mundo";
-        if (hideAllBtn.visible && hideAllBtn.isMouseOver(mx, my)) return "Quitar todos los resaltados";
-        if (killBotsBtn.visible && killBotsBtn.isMouseOver(mx, my)) return "Desconectar los bots de esta zona";
-        if (spawnBotsBtn.visible && spawnBotsBtn.isMouseOver(mx, my)) return "Conectar los bots que mantienen la zona cargada";
-        if (autoYBtn.visible && autoYBtn.isMouseOver(mx, my)) return "Usar la capa baja por defecto de la dimensión";
+        if (showAllBtn.isVisible() && showAllBtn.isMouseOver(mx, my)) return "Resaltar todos los resultados en el mundo";
+        if (hideAllBtn.isVisible() && hideAllBtn.isMouseOver(mx, my)) return "Quitar todos los resaltados";
+        if (killBotsBtn.isVisible() && killBotsBtn.isMouseOver(mx, my)) return "Desconectar los bots de esta zona";
+        if (spawnBotsBtn.isVisible() && spawnBotsBtn.isMouseOver(mx, my)) return "Conectar los bots que mantienen la zona cargada";
+        if (autoYBtn.isVisible() && autoYBtn.isMouseOver(mx, my)) return "Usar la capa baja por defecto de la dimensión";
         return null;
     }
 
@@ -872,7 +875,7 @@ public final class PerimetersScreen extends UiScreen {
 
         // Esquinas
         String coords = "[" + sel.minX + ", " + sel.minY + ", " + sel.minZ + "] → [" + sel.maxX + ", " + sel.maxY + ", " + sel.maxZ + "]";
-        int coordsRight = regionBtn.visible ? regionBtn.getX() - 8 : cx + cw;
+        int coordsRight = regionBtn.isVisible() ? regionBtn.getX() - 8 : cx + cw;
         // Volumen destacado a la izquierda; luego esquinas y dimensión.
         long vol = volume(sel);
         String volTxt = solidText(sel);
@@ -938,7 +941,7 @@ public final class PerimetersScreen extends UiScreen {
             scanText = "Sin escanear";
             ratio = 0f;
         }
-        int textRight = scanBtn.visible ? scanBtn.getX() - 8 : cx + cw;
+        int textRight = scanBtn.isVisible() ? scanBtn.getX() - 8 : cx + cw;
         int maxText = Math.max(60, (textRight - cx) * 3 / 5);
         String shown = Theme428.ellipsize(font, scanText, maxText);
         int tw = font.width(shown);
@@ -955,7 +958,7 @@ public final class PerimetersScreen extends UiScreen {
         int rly = resultsLabelY();
         drawLabel(c, "RESULTADOS", cx, rly);
         int infoX = zoneViewBtn.getX() + zoneViewBtn.getWidth() + 8;
-        int resRight = showAllBtn.visible ? showAllBtn.getX() - 8 : cx + cw;
+        int resRight = showAllBtn.isVisible() ? showAllBtn.getX() - 8 : cx + cw;
         String resInfo = zoneView
             ? (sel.composition == null || sel.composition.isEmpty() ? "" : sel.composition.size() + (sel.composition.size() == 1 ? " tipo de bloque" : " tipos de bloque"))
             : (clusters.isEmpty() ? "" : clusters.size() + (clusters.size() == 1 ? " grupo · " : " grupos · ") + fmt(sel.totalMatchedBlocks) + " bloques");

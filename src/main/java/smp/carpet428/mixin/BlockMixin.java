@@ -44,7 +44,7 @@ public abstract class BlockMixin {
                 }
             }
             player.inventoryMenu.broadcastChanges();
-            state.spawnAfterBreak(serverWorld, pos, tool, true);
+            state.spawnAfterBreak(serverWorld, pos, tool, true, player);
             return;
         }
         original.call(state, world, pos, blockEntity, entity, tool);

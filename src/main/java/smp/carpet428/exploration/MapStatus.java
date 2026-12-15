@@ -104,7 +104,7 @@ public final class MapStatus {
             var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
             if (chunk == null) continue;
             int y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) - 1;
-            out[cz * CELLS + cx] = chunk.getNoiseBiome(x >> 2, y >> 2, z >> 2).unwrapKey().map(k -> k.identifier().toString()).orElse("");
+            out[cz * CELLS + cx] = chunk.getBiome(x, y, z).unwrapKey().map(k -> k.identifier().toString()).orElse("");
         }
         return out;
     }

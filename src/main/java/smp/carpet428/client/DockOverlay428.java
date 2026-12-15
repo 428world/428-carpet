@@ -9,7 +9,7 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
@@ -83,7 +83,7 @@ public final class DockOverlay428 {
 
     /** Chincheta de 12×12 en línea blanca, teñida con {@code color} como un glifo (botón «fijar en el dock» de Waypoints). */
     static void drawPin(GuiGraphicsExtractor c, int x, int y, int color) {
-        c.blit(RenderPipelines.GUI_TEXTURED, PUSHPIN_TEX, x, y, 0f, 0f, 12, 12, 12, 12, color);
+        c.blit(GuiPipeline.TEXTURED, PUSHPIN_TEX, x, y, 0f, 0f, 12, 12, 12, 12, color);
     }
 
     private static ItemStack csIcon() {
@@ -726,7 +726,7 @@ public final class DockOverlay428 {
 
         if (f.header) {
             int hy = f.mainY + PAD;
-            c.blit(RenderPipelines.GUI_TEXTURED, LOGO_TEX, x, hy, 0f, 0f, HEADER_H, HEADER_H, HEADER_H, HEADER_H);
+            c.blit(GuiPipeline.TEXTURED, LOGO_TEX, x, hy, 0f, 0f, HEADER_H, HEADER_H, HEADER_H, HEADER_H);
             c.text(tr, "428", x + HEADER_H + 7, hy + 1, Theme428.TEXT_PRIMARY);
             String sub = (cachedState.activeTime != null && !cachedState.activeTime.isEmpty())
                 ? cachedState.activeTime
@@ -845,7 +845,7 @@ public final class DockOverlay428 {
         if (item.active) c.fill(b.x + 1, b.y + 1, b.x + b.w - 1, b.y + 2, item.accent);
         else if (over) c.fill(b.x + 1, b.y + 1, b.x + b.w - 1, b.y + 2, Theme428.TEXT_PRIMARY);
         if (item.texture != null) {
-            c.blit(RenderPipelines.GUI_TEXTURED, item.texture, b.x + 2, b.y + 2, 0f, 0f, 12, 12, 12, 12);
+            c.blit(GuiPipeline.TEXTURED, item.texture, b.x + 2, b.y + 2, 0f, 0f, 12, 12, 12, 12);
         } else if (!item.icon.isEmpty()) {
             drawSmallItem(c, item.icon, b.x + 2, b.y + 2);
         }

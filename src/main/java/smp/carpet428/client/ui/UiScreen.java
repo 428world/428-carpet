@@ -34,7 +34,10 @@ public abstract class UiScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX();
+        int mouseY = context.mouseY();
+        float delta = context.partialTicks();
         try {
             extractBlurredBackground(context);
         } catch (RuntimeException ignored) {
@@ -55,8 +58,8 @@ public abstract class UiScreen extends Screen {
             backW = font.width(label) + 14;
             backH = 20;
             Minecraft mc = Minecraft.getInstance();
-            double mx = mc.mouseHandler.xpos() * mc.getWindow().getGuiScaledWidth() / Math.max(1, mc.getWindow().getScreenWidth());
-            double my = mc.mouseHandler.ypos() * mc.getWindow().getGuiScaledHeight() / Math.max(1, mc.getWindow().getScreenHeight());
+            double mx = mc.mouseHandler.getScaledXPos(mc.getWindow());
+            double my = mc.mouseHandler.getScaledYPos(mc.getWindow());
             boolean hover = isMenuBackHit(mx, my);
             Theme428.drawCard(c, backX, backY, backW, backH, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG,
                 hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);

@@ -44,7 +44,7 @@ public final class UiTextField extends EditBox {
             : (hovered ? Theme428.BORDER_BRIGHT : Theme428.INPUT_BORDER);
         c.fill(x, y, x + w, y + h, Theme428.INPUT_BG);
         c.outline(x, y, w, h, border);
-        super.extractWidgetRenderState(c, mouseX, mouseY, delta);
+        super.extractWidgetRenderState(c);
         if (getValue().isEmpty() && !isFocused() && placeholder != null && !placeholder.isEmpty()) {
             Font tr = Minecraft.getInstance().font;
             String shown = Theme428.ellipsize(tr, placeholder, w - 14);

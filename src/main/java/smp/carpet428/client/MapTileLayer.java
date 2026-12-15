@@ -12,8 +12,10 @@ import java.util.concurrent.Executors;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.gui.GuiPipeline;
+import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
 import smp.carpet428.exploration.MapPainter;
 import smp.carpet428.exploration.MapTiles;
@@ -50,7 +52,8 @@ final class MapTileLayer {
         final Key key;
         MapPainter.Columns base;
         long version;
-        DynamicTexture texture;
+        TextureResources texture;
+        NativeImage pixels;
         Identifier id;
         boolean dirty = true;
         /** Se está preparando en otro hilo: no se manda otra vez hasta que vuelva. */
@@ -196,7 +199,7 @@ final class MapTileLayer {
             int size = MapTiles.blocks(k.level);
             int x = (int) Math.floor(cx + (k.x * (double) size - centerX) * zoom), y = (int) Math.floor(cy + (k.z * (double) size - centerZ) * zoom);
             int x2 = (int) Math.ceil(cx + ((k.x + 1) * (double) size - centerX) * zoom), y2 = (int) Math.ceil(cy + ((k.z + 1) * (double) size - centerZ) * zoom);
-            c.blit(RenderPipelines.GUI_TEXTURED, v.id, x, y, 0, 0, x2 - x, y2 - y, S, S, S, S);
+            c.blit(GuiPipeline.TEXTURED, v.id, x, y, 0, 0, x2 - x, y2 - y, S, S, S, S);
         }
         evict(now);
     }
@@ -306,14 +309,14 @@ final class MapTileLayer {
         if (d.argb == null || views.get(v.key) != v) return;
         int[] argb = d.argb;
         if (v.texture == null) {
-            v.texture = new DynamicTexture(() -> "carpet428-map", new NativeImage(S, S, false));
+            v.pixels = new NativeImage(S, S, false);
+            v.texture = TextureResources.from2dImage(() -> "carpet428-map", v.pixels);
             v.id = Identifier.fromNamespaceAndPath("carpet428", "map/" + dimension.replace(':', '_').replace('#', '_') + "/" + v.key.level + "/" + v.key.x + "_" + v.key.z);
-            mc.getTextureManager().register(v.id, v.texture);
+            mc.getTextureManager().registerProvider(v.id, new ExternalTextureProvider(v.texture));
         }
-        NativeImage img = v.texture.getPixels();
-        if (img == null) return;
+        NativeImage img = v.pixels;
         for (int z = 0; z < S; z++) for (int x = 0; x < S; x++) img.setPixel(x, z, argb[z * S + x]);
-        v.texture.upload();
+        img.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), v.texture.texture());
     }
 
     static MapPainter.Columns copy(MapPainter.Columns c) {
@@ -351,8 +354,16 @@ final class MapTileLayer {
         for (int i = 0; i < old.size() - MAX_VIEWS; i++) {
             View v = old.get(i); if (now - v.used < 2_000) break;
             views.remove(v.key); checked.remove(v.key);
-            if (v.id != null) mc.getTextureManager().release(v.id);
+            drop(v);
         }
+    }
+
+    /** Quita la textura de la tesela: el gestor de texturas ya no la cierra, se cierra aquí. */
+    private void drop(View v) {
+        if (v.id != null) mc.getTextureManager().release(v.id);
+        if (v.texture != null) v.texture.close();
+        if (v.pixels != null) v.pixels.close();
+        v.id = null; v.texture = null; v.pixels = null;
     }
 
     /** Olvida lo de la dimensión actual (también la caché) para volver a pedirlo todo. */
@@ -363,7 +374,7 @@ final class MapTileLayer {
 
     /** Libera las texturas y empieza de cero (cambio de dimensión o mapa cerrado). */
     void release() {
-        for (View v : views.values()) if (v.id != null) mc.getTextureManager().release(v.id);
+        for (View v : views.values()) drop(v);
         views.clear(); inFlight.clear(); settled.clear(); diskLoading.clear(); checked.clear(); visibleRegions.clear(); refreshed.clear();
         composed.clear(); decoded.clear(); decodeSeq.clear(); composing = 0;
         generation++;

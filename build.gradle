@@ -27,10 +27,10 @@ dependencies {
 
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
-	implementation "maven.modrinth:carpet:yt9oDFOj"
+	implementation "maven.modrinth:carpet:njLz4gX0"
 
 	// Syncmatica: solo para compilar el puente Syncmatica <-> Proyectos (dependencia opcional en runtime)
-	compileOnly files("libs/syncmatica-fabric-26.3-0.3.20.jar")
+	compileOnly files("libs/syncmatica-fabric-26.4-0.3.21.jar")
 
 	// Tests: arrancan Minecraft con Fabric (mixins aplicados) para detectar roturas al cambiar de versión
 	testImplementation "net.fabricmc:fabric-loader-junit:${project.loader_version}"

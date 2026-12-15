@@ -8,7 +8,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.Optional;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -21,9 +21,9 @@ public final class ViewInventoryCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("viewinv")
-            .requires(src -> Settings428.commandViewInventory && src.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
-            .then(Commands.argument("player", StringArgumentType.word())
-                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(ctx.getSource().getServer().getPlayerNames(), builder))
+            .requires(carpet.utils.CommandHelper.andRequirements(carpet.utils.CommandHelper.requireCondition(() -> Settings428.commandViewInventory), net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS)))
+            .then(Commands.argument("player", net.minecraft.commands.arguments.StringArgument.word())
+                .suggests(Sugerencias428.servidor((ctx, builder) -> SuggestionContext.suggest(ctx.getSource().getServer().getPlayerNames(), builder)))
                 .executes(ViewInventoryCommand::execute)));
     }
 

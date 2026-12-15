@@ -5,9 +5,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.CommandNode;
-import java.lang.reflect.Field;
 import java.util.Set;
-import java.util.function.Predicate;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -27,7 +25,7 @@ public final class CameraModeCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(literal("cs")
-            .requires(source -> !"off".equals(Carpet428Settings.cameraMode))
+            .requires(carpet.utils.CommandHelper.requireCondition(() -> !"off".equals(Carpet428Settings.cameraMode)))
             .executes(CameraModeCommand::toggle));
     }
 
@@ -39,17 +37,9 @@ public final class CameraModeCommand {
             register(dispatcher);
             return;
         }
-        Predicate<CommandSourceStack> existingReq = existing.getRequirement();
-        Predicate<CommandSourceStack> combinedReq = source ->
-            !"off".equals(Carpet428Settings.cameraMode) || (existingReq != null && existingReq.test(source));
-        try {
-            Field reqField = CommandNode.class.getDeclaredField("requirement");
-            reqField.setAccessible(true);
-            reqField.set(existing, combinedReq);
-        } catch (ReflectiveOperationException ignored) {
-        }
+        // Al fusionar el nodo, Brigadier conserva el permiso del otro mod y solo añade el ejecutor;
+        // toggle() ya avisa si cameraMode está en off.
         LiteralArgumentBuilder<CommandSourceStack> patch = literal("cs")
-            .requires(combinedReq)
             .executes(CameraModeCommand::toggle);
         dispatcher.register(patch);
     }

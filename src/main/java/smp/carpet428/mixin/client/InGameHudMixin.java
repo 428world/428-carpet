@@ -1,6 +1,5 @@
 package smp.carpet428.mixin.client;
 
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Hud;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -16,14 +15,15 @@ import smp.carpet428.client.PerimeterHudOverlay;
 @Mixin(Hud.class)
 public class InGameHudMixin {
 	@Inject(method = "extractRenderState", at = @At("TAIL"))
-	private void carpet428$renderMaterialsHud(GuiGraphicsExtractor context, DeltaTracker tickCounter, CallbackInfo ci) {
-		float k = GuiScale428.hudFactor(Minecraft.getInstance());
+	private void carpet428$renderMaterialsHud(GuiGraphicsExtractor context, CallbackInfo ci) {
+		Minecraft mc = Minecraft.getInstance();
+		float k = GuiScale428.hudFactor(mc);
 		context.pose().pushMatrix();
 		context.pose().scale(k, k);
 		try {
 			MaterialsHudOverlay.render(context);
 			PerimeterHudOverlay.render(context);
-			DockOverlay428.render(context, tickCounter.getGameTimeDeltaTicks());
+			DockOverlay428.render(context, mc.getDeltaTracker().getGameTimeDeltaTicks());
 		} finally {
 			context.pose().popMatrix();
 		}

@@ -2,7 +2,7 @@
 
 ## Ramas
 
-- Rama principal: la de la versión de Minecraft del servidor (ahora `26.3`). Es la rama por defecto y donde se desarrolla.
+- Rama principal: la de la versión de Minecraft del servidor (ahora `26.4`). Es la rama por defecto y donde se desarrolla.
 - `feature/…` y `fix/…`: salen de la principal, vuelven por PR y se borran al fusionar.
 
 Las ramas de versión no se pueden borrar ni recibir push forzado (ruleset «Proteger rama principal», que cubre de `26*` a `30*`).
@@ -11,7 +11,7 @@ Cuando el servidor cambie de versión, se crea la rama nueva desde la principal 
 
 ## Versión nueva de Minecraft
 
-1. `git switch -c 26.4 26.3`
+1. `git switch -c 26.5 26.4`
 2. En `gradle.properties`: `minecraft_version`, `loader_version`, `loom_version`, `fabric_api_version`, `carpet_core_version`.
 3. Arreglar lo que no compile y pasar `./gradlew test` antes de probar en el juego.
 
@@ -24,6 +24,15 @@ Nombres de Mojang (sin mappings), Java 25, Loom sin remapeo. Trampas que convien
 - **3D:** cajas y rutas con `Gizmos` (`PerimeterGuide`, `ChestGuide`).
 - **Mundos:** regiones en `dimensions/<ns>/<dim>/region`; la paleta de chunks son strings.
 - **Lo `static` del servidor** sobrevive al cambiar de mundo en un jugador: vaciarlo en `SERVER_STOPPED`.
+
+### Port a 26.4: qué cambió
+
+- **Render sin ratón:** `extractRenderState(g)`, `extractBackground(g)`, `extractWidgetRenderState(g)`… ya no reciben `mouseX, mouseY, delta`; se leen de `g.mouseX()`, `g.mouseY()`, `g.partialTicks()`.
+- **Widgets:** `visible` es protegido: `isVisible()` / `setVisible(...)`.
+- **Texturas:** sin `DynamicTexture`; `TextureResources.from2dImage` + `ExternalTextureProvider`, y la textura se cierra a mano (`MapTileLayer`). Los blits usan `GuiPipeline.TEXTURED`.
+- **Comandos:** `SharedSuggestionProvider` pasa a `SuggestionContext`; `Commands` ya no da el dispatcher y copia el árbol al construirse, así que los parches al árbol van en `CommandsMixin`. Para ejecutar: `performPrefixedCommand` con `withCallback`.
+- **Biomas por bloque:** `getBiome(x, y, z)` va en coordenadas de bloque y en disco cada sección guarda 16³ biomas (los chunks sin convertir aún traen 4³; `MapPainter` lee los dos).
+- **Slots** piden su `Slot.Section`; el muñeco del inventario está en `EntityPortraitWidget`.
 
 ## Releases
 
@@ -40,7 +49,7 @@ Ramas con las mismas funciones comparten número de mod; solo cambia lo que va t
 ```
 
 - Java 25. Tests con `./gradlew test`. El CI compila cada push y cada PR.
-- Probar en el perfil «428 - 26.3» de Modrinth (mundo «Testing»).
+- Probar en el perfil «428 - 26.4» de Modrinth (mundo «Testing»).
 
 ## Convenciones
 

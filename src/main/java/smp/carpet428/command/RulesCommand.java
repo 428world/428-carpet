@@ -14,7 +14,7 @@ public final class RulesCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(literal("rules")
-            .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
+            .requires(net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .executes(context -> {
                 if (context.getSource().getEntity() instanceof ServerPlayer player) {
                     CarpetRulesNetworking.sendSnapshot(player, true);

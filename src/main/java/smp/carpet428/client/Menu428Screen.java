@@ -13,7 +13,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.PlayerInfo;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
@@ -296,8 +296,11 @@ public final class Menu428Screen extends UiScreen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
-        super.extractRenderState(c, mx, my, delta);
+    public void extractRenderState(GuiGraphicsExtractor c) {
+        int mx = c.mouseX();
+        int my = c.mouseY();
+        float delta = c.partialTicks();
+        super.extractRenderState(c);
         hits.clear();
         tiles.clear();
         hoverDesc = null;
@@ -336,7 +339,7 @@ public final class Menu428Screen extends UiScreen {
 
     private void renderHeader(GuiGraphicsExtractor c, DockState s, int mx, int my) {
         Theme428.drawHeader(c, panelX, panelY, panelW, HEADER_H);
-        c.blit(RenderPipelines.GUI_TEXTURED, LOGO, panelX + 10, panelY + 10, 0f, 0f, 24, 24, 24, 24);
+        c.blit(GuiPipeline.TEXTURED, LOGO, panelX + 10, panelY + 10, 0f, 0f, 24, 24, 24, 24);
         c.text(font, "428", panelX + 42, panelY + 11, Theme428.TEXT_PRIMARY);
         int online = onlinePlayers().size();
         String base = s.activeTime != null && !s.activeTime.isEmpty() ? s.activeTime : "Menú del servidor";

@@ -65,7 +65,10 @@ public final class TodoQuickInputScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    public void extractBackground(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX();
+        int mouseY = context.mouseY();
+        float delta = context.partialTicks();
         // Sin oscurecer ni desenfocar: es una entrada rápida sobre el juego.
     }
 
@@ -74,7 +77,10 @@ public final class TodoQuickInputScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float d) {
+    public void extractRenderState(GuiGraphicsExtractor c) {
+        int mx = c.mouseX();
+        int my = c.mouseY();
+        float d = c.partialTicks();
         layoutBox();
         c.fill(boxX - 2, boxY + 2, boxX + BOX_W + 2, boxY + boxH + 3, 0x55000000);
         c.fill(boxX, boxY, boxX + BOX_W, boxY + boxH, 0xEE0D0D10);
@@ -107,7 +113,7 @@ public final class TodoQuickInputScreen extends Screen {
             }
             if (!more.isEmpty()) c.text(font, more, boxX + BOX_W - 8 - font.width(more), ly + 2, Theme428.TEXT_MUTED, false);
         }
-        super.extractRenderState(c, mx, my, d);
+        super.extractRenderState(c);
     }
 
     @Override

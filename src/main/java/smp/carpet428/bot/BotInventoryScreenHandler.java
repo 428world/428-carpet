@@ -131,7 +131,7 @@ public final class BotInventoryScreenHandler extends AbstractContainerMenu {
         // Armor column (slots 0..3 -> target inventory 39..36)
         for (int i = 0; i < 4; i++) {
             final Identifier sprite = ARMOR_SPRITES[i];
-            this.addSlot(new Slot(targetInventory, 39 - i, 67 + i * 18, 49) {
+            this.addSlot(new Slot(targetInventory, 39 - i, 67 + i * 18, 49, Slot.Section.EQUIPMENT) {
                 @Override
                 public Identifier getNoItemIcon() {
                     return sprite;
@@ -140,7 +140,7 @@ public final class BotInventoryScreenHandler extends AbstractContainerMenu {
         }
 
         // Offhand (slot 4 -> target inventory 40)
-        this.addSlot(new Slot(targetInventory, Inventory.SLOT_OFFHAND, 145, 49) {
+        this.addSlot(new Slot(targetInventory, Inventory.SLOT_OFFHAND, 145, 49, Slot.Section.EQUIPMENT) {
             @Override
             public Identifier getNoItemIcon() {
                 return InventoryMenu.EMPTY_ARMOR_SLOT_SHIELD;
@@ -150,32 +150,32 @@ public final class BotInventoryScreenHandler extends AbstractContainerMenu {
         // Target main inventory (slots 5..31 -> target inventory 9..35)
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                this.addSlot(new Slot(targetInventory, 9 + row * 9 + col, 9 + col * 18, 121 + row * 18));
+                this.addSlot(new Slot(targetInventory, 9 + row * 9 + col, 9 + col * 18, 121 + row * 18, Slot.Section.INVENTORY));
             }
         }
 
         // Target hotbar (slots 32..40 -> target inventory 0..8)
         for (int col = 0; col < 9; col++) {
-            this.addSlot(new Slot(targetInventory, col, 9 + col * 18, 179));
+            this.addSlot(new Slot(targetInventory, col, 9 + col * 18, 179, Slot.Section.HOTBAR));
         }
 
         // Target Ender Chest (slots 41..67 -> ender inventory 0..26, side-by-side on the right)
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                this.addSlot(new Slot(enderInventory, row * 9 + col, 179 + col * 18, 121 + row * 18));
+                this.addSlot(new Slot(enderInventory, row * 9 + col, 179 + col * 18, 121 + row * 18, Slot.Section.CONTAINER));
             }
         }
 
         // Viewer main inventory (slots 68..94)
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
-                this.addSlot(new Slot(viewerInventory, 9 + row * 9 + col, 9 + col * 18, 215 + row * 18));
+                this.addSlot(new Slot(viewerInventory, 9 + row * 9 + col, 9 + col * 18, 215 + row * 18, Slot.Section.INVENTORY));
             }
         }
 
         // Viewer hotbar (slots 95..103)
         for (int col = 0; col < 9; col++) {
-            this.addSlot(new Slot(viewerInventory, col, 9 + col * 18, 273));
+            this.addSlot(new Slot(viewerInventory, col, 9 + col * 18, 273, Slot.Section.HOTBAR));
         }
     }
 

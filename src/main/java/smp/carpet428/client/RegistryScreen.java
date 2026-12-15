@@ -400,7 +400,7 @@ public final class RegistryScreen extends UiScreen {
         int filesW = font.width("Archivos (9999)") + 16;
         hx -= filesW + 4;
         archivosButton = viewButton(hx, filesW, "Archivos (" + unexpectedFiles.size() + ")", Tab.UNEXPECTED);
-        archivosButton.visible = !unexpectedFiles.isEmpty() || activeTab == Tab.UNEXPECTED;
+        archivosButton.setVisible(!unexpectedFiles.isEmpty() || activeTab == Tab.UNEXPECTED);
         int lookW = font.width("Consulta") + 20;
         hx -= lookW + 4;
         viewButton(hx, lookW, "Consulta", Tab.LOOKUP);
@@ -446,7 +446,7 @@ public final class RegistryScreen extends UiScreen {
                 tpLastPosButton = tpArmed
                     ? UiButton.danger(contentX + contentW - 210, contentTop + 6, 98, 18, "Confirmar TP", b -> handleTpLastPosClick())
                     : UiButton.secondary(contentX + contentW - 210, contentTop + 6, 98, 18, "TP última pos.", b -> handleTpLastPosClick());
-                tpLastPosButton.visible = inspectingPlayerDetail != null && inspectingPlayerDetail.hasLastPos;
+                tpLastPosButton.setVisible(inspectingPlayerDetail != null && inspectingPlayerDetail.hasLastPos);
                 addRenderableWidget(tpLastPosButton);
                 addRenderableWidget(UiButton.primary(contentX + contentW - 108, contentTop + 6, 108, 18, "Abrir editor inv.", b -> {
                     statusMessage = "Abriendo editor de inventario…";
@@ -518,7 +518,7 @@ public final class RegistryScreen extends UiScreen {
                 if (countFor(Filter.ANOMALY) <= 0) return;
                 healConfirmOpen = true;
             });
-            healAnomaliesButton.visible = anomalies > 0;
+            healAnomaliesButton.setVisible(anomalies > 0);
             addRenderableWidget(healAnomaliesButton);
         } else if (activeTab == Tab.UNEXPECTED) {
             deleteAllButton = UiButton.danger(panelX + panelW - 216, contentTop + 8, 98, 20, "Borrar todo", b -> {
@@ -535,7 +535,7 @@ public final class RegistryScreen extends UiScreen {
                 statusError = false;
                 ClientPlayNetworking.send(new StatsRegistryActionPayload("delete_all_unexpected", "", ""));
             });
-            deleteAllButton.visible = !unexpectedFiles.isEmpty();
+            deleteAllButton.setVisible(!unexpectedFiles.isEmpty());
             addRenderableWidget(deleteAllButton);
 
             rescanButton = UiButton.secondary(panelX + panelW - 114, contentTop + 8, 102, 20, "Re-escanear", b -> {
@@ -630,7 +630,10 @@ public final class RegistryScreen extends UiScreen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor c) {
+        int mx = c.mouseX();
+        int my = c.mouseY();
+        float delta = c.partialTicks();
         hoveredUnexpectedDelete = null;
         hoveredRowDeleteUuid = null;
         hoveredRowHealUuid = null;
@@ -649,7 +652,7 @@ public final class RegistryScreen extends UiScreen {
             mx = -10000;
             my = -10000;
         }
-        extractBackground(c, mx, my, delta);
+        extractBackground(c);
 
         long anomalyCount = entries.stream().filter(e -> e.anomaly).count();
         String title = switch (activeTab) {
@@ -680,7 +683,7 @@ public final class RegistryScreen extends UiScreen {
 
         if (archivosButton != null) {
             archivosButton.setLabel("Archivos (" + unexpectedFiles.size() + ")");
-            archivosButton.visible = !unexpectedFiles.isEmpty() || activeTab == Tab.UNEXPECTED;
+            archivosButton.setVisible(!unexpectedFiles.isEmpty() || activeTab == Tab.UNEXPECTED);
         }
 
         if (activeTab == Tab.GUIDE) {
@@ -726,24 +729,24 @@ public final class RegistryScreen extends UiScreen {
             if (lookupRunning) {
                 lookupAllButton.setLabel("Cancelar");
                 lookupAllButton.setVariant(UiButton.Variant.DANGER);
-                lookupAllButton.visible = true;
+                lookupAllButton.setVisible(true);
             } else {
                 lookupAllButton.setLabel("Consultar online");
                 lookupAllButton.setVariant(UiButton.Variant.SECONDARY);
-                lookupAllButton.visible = countUnnamedOnline() > 0;
+                lookupAllButton.setVisible(countUnnamedOnline() > 0);
             }
         }
         if (healAnomaliesButton != null) {
             int n = countFor(Filter.ANOMALY);
-            healAnomaliesButton.visible = n > 0;
+            healAnomaliesButton.setVisible(n > 0);
             healAnomaliesButton.setLabel("Subsanar " + n + "…");
         }
         if (deleteAllButton != null) {
-            deleteAllButton.visible = !unexpectedFiles.isEmpty();
+            deleteAllButton.setVisible(!unexpectedFiles.isEmpty());
             deleteAllButton.setLabel(System.currentTimeMillis() < armedDeleteAllUntilMs ? "¿Confirmar?" : "Borrar todo");
         }
 
-        super.extractRenderState(c, mx, my, delta);
+        super.extractRenderState(c);
         if (searchField != null) {
             searchField.renderBox(c, searchField.boxX(), searchField.boxY(), searchField.getWidth() + 12, 20, mx, my, delta);
         }
@@ -762,12 +765,12 @@ public final class RegistryScreen extends UiScreen {
             c.setTooltipForNextFrame(font, Component.literal("Guía"), mx, my);
         } else if (sortButton != null && sortButton.isHovered()) {
             c.setTooltipForNextFrame(font, Component.literal("Cambiar orden"), mx, my);
-        } else if (lookupAllButton != null && lookupAllButton.visible && lookupAllButton.isHovered()) {
+        } else if (lookupAllButton != null && lookupAllButton.isVisible() && lookupAllButton.isHovered()) {
             String tip = lookupRunning
                 ? "Cancelar consulta masiva en curso"
                 : ("Consultar en Mojang los " + countUnnamedOnline() + " UUIDs online sin nombre");
             c.setTooltipForNextFrame(font, Component.literal(tip), mx, my);
-        } else if (deleteAllButton != null && deleteAllButton.visible && deleteAllButton.isHovered()) {
+        } else if (deleteAllButton != null && deleteAllButton.isVisible() && deleteAllButton.isHovered()) {
             c.setTooltipForNextFrame(font, Component.literal("Borra todos los archivos raros (pide confirmación)"), mx, my);
         } else if (activeTab == Tab.REGISTRY && hoveredRowHealUuid != null) {
             List<Component> tip = List.of(
@@ -912,7 +915,7 @@ public final class RegistryScreen extends UiScreen {
 
         if (inspectingPlayerUuid != null) {
             renderPlayerDetail(c, mx, my, delta);
-            if (tpLastPosButton != null && tpLastPosButton.visible && tpLastPosButton.isHovered() && inspectingPlayerDetail != null && inspectingPlayerDetail.hasLastPos) {
+            if (tpLastPosButton != null && tpLastPosButton.isVisible() && tpLastPosButton.isHovered() && inspectingPlayerDetail != null && inspectingPlayerDetail.hasLastPos) {
                 List<Component> tip = new ArrayList<>();
                 tip.add(Component.literal("Última posición registrada").withStyle(ChatFormatting.AQUA));
                 tip.add(Component.literal(String.format(Locale.ROOT, "%s · %.1f, %.1f, %.1f",
@@ -1696,7 +1699,7 @@ public final class RegistryScreen extends UiScreen {
                 }
             }
             if (tpLastPosButton != null) {
-                tpLastPosButton.visible = snap != null && snap.hasLastPos;
+                tpLastPosButton.setVisible(snap != null && snap.hasLastPos);
             }
         } catch (Exception ignored) {
         }
@@ -1915,7 +1918,7 @@ public final class RegistryScreen extends UiScreen {
 
         UiButton checkBtn = UiButton.primary(contentX + contentW - checkW, rowY, checkW, 18,
             migrationChecking ? "…" : "Comprobar", b -> triggerMigrationCheck());
-        checkBtn.visible = !migrationChecking;
+        checkBtn.setVisible(!migrationChecking);
         addRenderableWidget(checkBtn);
 
         if (migrationCheck == null || !migrationCheck.ok || migrationCheck.source == null || migrationCheck.target == null) {
@@ -1936,13 +1939,13 @@ public final class RegistryScreen extends UiScreen {
         UiButton dataA = "KEEP_A".equals(migrateDataChoice)
             ? UiButton.primary(optX, optStartY, 92, 16, "Conservar A", b -> {})
             : UiButton.secondary(optX, optStartY, 92, 16, "Conservar A", b -> { migrateDataChoice = "KEEP_A"; init(); });
-        dataA.visible = src.hasData;
+        dataA.setVisible(src.hasData);
         addRenderableWidget(dataA);
 
         UiButton dataB = "KEEP_B".equals(migrateDataChoice)
             ? UiButton.primary(optX + 96, optStartY, 92, 16, "Conservar B", b -> {})
             : UiButton.secondary(optX + 96, optStartY, 92, 16, "Conservar B", b -> { migrateDataChoice = "KEEP_B"; init(); });
-        dataB.visible = dst.hasData;
+        dataB.setVisible(dst.hasData);
         addRenderableWidget(dataB);
 
         // 2. Stats (stats)
@@ -1950,19 +1953,19 @@ public final class RegistryScreen extends UiScreen {
         UiButton statsM = "MERGE".equals(migrateStatsChoice)
             ? UiButton.primary(optX, statsY, 96, 16, "Fusionar (A+B)", b -> {})
             : UiButton.secondary(optX, statsY, 96, 16, "Fusionar (A+B)", b -> { migrateStatsChoice = "MERGE"; init(); });
-        statsM.visible = src.hasStats && dst.hasStats;
+        statsM.setVisible(src.hasStats && dst.hasStats);
         addRenderableWidget(statsM);
 
         UiButton statsA = "KEEP_A".equals(migrateStatsChoice)
             ? UiButton.primary(optX + 100, statsY, 92, 16, "Conservar A", b -> {})
             : UiButton.secondary(optX + 100, statsY, 92, 16, "Conservar A", b -> { migrateStatsChoice = "KEEP_A"; init(); });
-        statsA.visible = src.hasStats;
+        statsA.setVisible(src.hasStats);
         addRenderableWidget(statsA);
 
         UiButton statsB = "KEEP_B".equals(migrateStatsChoice)
             ? UiButton.primary(optX + 196, statsY, 92, 16, "Conservar B", b -> {})
             : UiButton.secondary(optX + 196, statsY, 92, 16, "Conservar B", b -> { migrateStatsChoice = "KEEP_B"; init(); });
-        statsB.visible = dst.hasStats;
+        statsB.setVisible(dst.hasStats);
         addRenderableWidget(statsB);
 
         // 3. Advancements (adv)
@@ -1970,19 +1973,19 @@ public final class RegistryScreen extends UiScreen {
         UiButton advM = "MERGE".equals(migrateAdvChoice)
             ? UiButton.primary(optX, advY, 96, 16, "Fusionar (A+B)", b -> {})
             : UiButton.secondary(optX, advY, 96, 16, "Fusionar (A+B)", b -> { migrateAdvChoice = "MERGE"; init(); });
-        advM.visible = src.hasAdv && dst.hasAdv;
+        advM.setVisible(src.hasAdv && dst.hasAdv);
         addRenderableWidget(advM);
 
         UiButton advA = "KEEP_A".equals(migrateAdvChoice)
             ? UiButton.primary(optX + 100, advY, 92, 16, "Conservar A", b -> {})
             : UiButton.secondary(optX + 100, advY, 92, 16, "Conservar A", b -> { migrateAdvChoice = "KEEP_A"; init(); });
-        advA.visible = src.hasAdv;
+        advA.setVisible(src.hasAdv);
         addRenderableWidget(advA);
 
         UiButton advB = "KEEP_B".equals(migrateAdvChoice)
             ? UiButton.primary(optX + 196, advY, 92, 16, "Conservar B", b -> {})
             : UiButton.secondary(optX + 196, advY, 92, 16, "Conservar B", b -> { migrateAdvChoice = "KEEP_B"; init(); });
-        advB.visible = dst.hasAdv;
+        advB.setVisible(dst.hasAdv);
         addRenderableWidget(advB);
 
         int execY = advY + 26;
@@ -2135,7 +2138,7 @@ public final class RegistryScreen extends UiScreen {
 
         UiButton searchBtn = UiButton.primary(areaX + areaW - btnW, contentTop + 8, btnW, 20,
             lookupQueryInFlight ? "…" : "Consultar", b -> triggerNameLookup());
-        searchBtn.visible = !lookupQueryInFlight;
+        searchBtn.setVisible(!lookupQueryInFlight);
         addRenderableWidget(searchBtn);
 
         if (lookupQueryInFlight || lookupQueryResult == null) {
@@ -2173,7 +2176,7 @@ public final class RegistryScreen extends UiScreen {
                 statusError = false;
                 ClientPlayNetworking.send(new StatsRegistryActionPayload("assign_entry_name", uuid, assignName));
             });
-        assignBtn.visible = !alreadySameName && !assignName.isBlank();
+        assignBtn.setVisible(!alreadySameName && !assignName.isBlank());
         addRenderableWidget(assignBtn);
 
         boolean armed = uuid.equals(armedLookupDeleteUuid);
@@ -2191,7 +2194,7 @@ public final class RegistryScreen extends UiScreen {
                 statusError = false;
                 ClientPlayNetworking.send(new StatsRegistryActionPayload("delete_entry", uuid, ""));
             });
-        deleteBtn.visible = !side.account.online;
+        deleteBtn.setVisible(!side.account.online);
         addRenderableWidget(deleteBtn);
 
         UiButton detailBtn = UiButton.secondary(cardX + 10 + (btnW + gap) * 2, btnY, btnW, 18,
@@ -2200,7 +2203,7 @@ public final class RegistryScreen extends UiScreen {
                 activeTab = Tab.REGISTRY;
                 openPlayerDetail(entry);
             });
-        detailBtn.visible = entry != null;
+        detailBtn.setVisible(entry != null);
         addRenderableWidget(detailBtn);
     }
 

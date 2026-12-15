@@ -14,7 +14,7 @@ import static net.minecraft.commands.Commands.literal;
 public final class ActionsCommand {
     private ActionsCommand() { }
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-        dispatcher.register(literal("actions").requires(source -> Settings428.commandActions).executes(context -> {
+        dispatcher.register(literal("actions").requires(carpet.utils.CommandHelper.requireCondition(() -> Settings428.commandActions)).executes(context -> {
             ServerPlayer player;
             try { player = context.getSource().getPlayerOrException(); }
             catch (Exception exception) { context.getSource().sendFailure(Component.literal("Este panel solo puede abrirse desde el juego.")); return 0; }

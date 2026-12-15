@@ -271,18 +271,18 @@ public final class MaterialsDetailScreen extends UiScreen {
 
 		if (claimSelBtn != null) {
 			int right = panelX + panelW - 12;
-			claimSelBtn.visible = !selected.isEmpty();
+			claimSelBtn.setVisible(!selected.isEmpty());
 			String l = "Reclamar " + selected.size() + (selected.size() == 1 ? " seleccionado" : " seleccionados");
 			claimSelBtn.setLabel(l);
 			int w = font.width(l) + 16;
-			if (claimSelBtn.visible) {
+			if (claimSelBtn.isVisible()) {
 				right -= w;
 				claimSelBtn.setX(right);
 				claimSelBtn.setWidth(w);
 				right -= 4;
 			}
 			boolean anyMissing = entries().stream().anyMatch(e -> e.missing() > 0);
-			copyBtn.visible = anyMissing;
+			copyBtn.setVisible(anyMissing);
 			int cw = font.width(copyBtn.getMessage().getString()) + 16;
 			copyBtn.setX(right - cw);
 			copyBtn.setWidth(cw);
@@ -306,10 +306,10 @@ public final class MaterialsDetailScreen extends UiScreen {
 		actUnclaimBtn.setLabel(one ? "Soltar" : "Soltar " + mine);
 		actDoneBtn.setLabel(one ? "Marcar lista ✓" : "Marcar " + notDone + (notDone == 1 ? " lista" : " listas"));
 		actReopenBtn.setLabel(one ? "Reabrir" : "Reabrir " + done);
-		actClaimBtn.visible = free > 0;
-		actUnclaimBtn.visible = mine > 0;
-		actDoneBtn.visible = notDone > 0;
-		actReopenBtn.visible = done > 0;
+		actClaimBtn.setVisible(free > 0);
+		actUnclaimBtn.setVisible(mine > 0);
+		actDoneBtn.setVisible(notDone > 0);
+		actReopenBtn.setVisible(done > 0);
 
 		int sx = sideX() + 8, sw = sideW() - 16;
 		int y = sideTop() + (one ? 88 : 64);
@@ -317,11 +317,11 @@ public final class MaterialsDetailScreen extends UiScreen {
 			b.setX(sx);
 			b.setY(y);
 			b.setWidth(sw);
-			if (b.visible) y += 24;
+			if (b.isVisible()) y += 24;
 		}
 		boolean anyFree = false;
 		if (list.subregions != null) for (var s : list.subregions) if (subFree(s)) { anyFree = true; break; }
-		nextFreeBtn.visible = anyFree;
+		nextFreeBtn.setVisible(anyFree);
 		nextFreeBtn.setX(sx);
 		nextFreeBtn.setY(listBottom() - 28);
 		nextFreeBtn.setWidth(sw);
@@ -531,10 +531,13 @@ public final class MaterialsDetailScreen extends UiScreen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float d) {
+	public void extractRenderState(GuiGraphicsExtractor c) {
+		int mx = c.mouseX();
+		int my = c.mouseY();
+		float d = c.partialTicks();
 		layoutPanel();
 		layoutControls();
-		extractBackground(c, mx, my, d);
+		extractBackground(c);
 
 		Theme428.drawPanel(c, panelX, panelY, panelW, panelH);
 		Theme428.drawHeader(c, panelX, panelY, panelW, 44);
@@ -549,7 +552,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 		else renderSubregionsTab(c, mx, my, d);
 
 		searchField.renderBox(c, searchField.getX(), panelY + 52, searchField.getWidth(), 20, mx, my, d);
-		super.extractRenderState(c, mx, my, d);
+		super.extractRenderState(c);
 
 		renderTooltips(c, mx, my);
 	}
@@ -561,11 +564,11 @@ public final class MaterialsDetailScreen extends UiScreen {
 		else if (storageBtn != null && storageBtn.isMouseOver(mx, my)) tip = "Marcar en el mapa los cofres de este proyecto (sustituye el almacén actual)";
 		else if (litematicaBtn != null && litematicaBtn.isMouseOver(mx, my)) tip = "Cargar el plano en Litematica, ya colocado en su sitio";
 		else if (unitBtn != null && unitBtn.isMouseOver(mx, my)) tip = "Cambiar entre shulkers (SB) y stacks";
-		else if (copyBtn != null && copyBtn.visible && copyBtn.isMouseOver(mx, my)) tip = "Copia al portapapeles la lista de lo que falta";
-		else if (claimSelBtn != null && claimSelBtn.visible && claimSelBtn.isMouseOver(mx, my)) tip = "Te apuntas a traer todos los marcados";
+		else if (copyBtn != null && copyBtn.isVisible() && copyBtn.isMouseOver(mx, my)) tip = "Copia al portapapeles la lista de lo que falta";
+		else if (claimSelBtn != null && claimSelBtn.isVisible() && claimSelBtn.isMouseOver(mx, my)) tip = "Te apuntas a traer todos los marcados";
 		else if (viewBtn != null && viewBtn.isMouseOver(mx, my)) tip = "Cambiar entre cuadrícula y lista";
-		else if (nextFreeBtn != null && nextFreeBtn.visible && nextFreeBtn.isMouseOver(mx, my)) tip = "Te quedas la primera subregión libre y la selecciona";
-		else if (actUnclaimBtn != null && actUnclaimBtn.visible && actUnclaimBtn.isMouseOver(mx, my)) {
+		else if (nextFreeBtn != null && nextFreeBtn.isVisible() && nextFreeBtn.isMouseOver(mx, my)) tip = "Te quedas la primera subregión libre y la selecciona";
+		else if (actUnclaimBtn != null && actUnclaimBtn.isVisible() && actUnclaimBtn.isMouseOver(mx, my)) {
 			String me = player();
 			boolean others = selectedSubs().stream().anyMatch(s -> subClaimed(s) && !me.equals(s.claimedBy));
 			tip = others ? "Quitar quién la lleva (OP)" : "Dejar de llevarla";
@@ -695,7 +698,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 		if (flash != null && System.currentTimeMillis() < flashUntil) foot = flash;
 		else if (missingTotal == 0) foot = "\u2713 Material completo";
 		else foot = "Falta " + formatAmount((int) Math.min(Integer.MAX_VALUE, missingTotal)) + " · Shift+clic marca varios";
-		int footRight = copyBtn.visible ? copyBtn.getX() - 8 : panelX + panelW - 12;
+		int footRight = copyBtn.isVisible() ? copyBtn.getX() - 8 : panelX + panelW - 12;
 		c.text(font, Theme428.ellipsize(font, foot, footRight - panelX - 14), panelX + 14, panelY + panelH - 22, Theme428.TEXT_SECONDARY, false);
 
 		int viewH = lBottom - lTop;

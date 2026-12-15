@@ -64,13 +64,16 @@ public final class UiButton extends AbstractWidget {
 
     @Override
     public void onClick(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        if (this.active && this.visible && this.onPress != null) {
+        if (this.active && this.isVisible() && this.onPress != null) {
             this.onPress.accept(this);
         }
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor c, int mouseX, int mouseY, float delta) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor c) {
+        int mouseX = c.mouseX();
+        int mouseY = c.mouseY();
+        float delta = c.partialTicks();
         float target = (this.active && this.isHovered()) ? 1f : 0f;
         hoverAnim += (target - hoverAnim) * Math.min(1f, delta * 0.45f + 0.2f);
 

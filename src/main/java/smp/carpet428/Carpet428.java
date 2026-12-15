@@ -114,9 +114,6 @@ public class Carpet428 implements ModInitializer {
 			WaypointStore.load(server);
 			CommandAvailabilityRefresher.initialize();
 		});
-		ServerLifecycleEvents.SERVER_STARTED.register(server ->
-			CameraModeCommand.attachAfterModRegistration(server.getCommands().getDispatcher())
-		);
 		ServerLifecycleEvents.SERVER_STARTED.register(SyncmaticaCompat::onServerStarted);
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> smp.carpet428.exploration.ExplorationMapService.onServerStopped());
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {

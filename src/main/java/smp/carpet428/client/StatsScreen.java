@@ -604,17 +604,17 @@ public final class StatsScreen extends UiScreen {
         ScoreboardObjectiveSnapshot sel = playerMode ? null : selectedObjectiveSnapshot();
         boolean view = sbPanelMode == SbPanelMode.VIEW;
         boolean edit = canEdit();
-        if (moreButton != null) moreButton.visible = edit && view && !playerMode && aeCount() > 0;
-        if (sbCreateButton != null) sbCreateButton.visible = !playerMode;
+        if (moreButton != null) moreButton.setVisible(edit && view && !playerMode && aeCount() > 0);
+        if (sbCreateButton != null) sbCreateButton.setVisible(!playerMode);
         if (editButton != null) {
-            editButton.visible = edit && view && sel != null;
+            editButton.setVisible(edit && view && sel != null);
             int right = contentX() + contentW();
-            editButton.setX((moreButton != null && moreButton.visible ? moreButton.getX() - 4 : right) - editButton.getWidth());
+            editButton.setX((moreButton != null && moreButton.isVisible() ? moreButton.getX() - 4 : right) - editButton.getWidth());
         }
         if (scoreSearchField != null) scoreSearchField.setVisible(view && sel != null);
-        if (scoreSortButton != null) scoreSortButton.visible = view && sel != null;
-        if (scoreRefreshButton != null) scoreRefreshButton.visible = view;
-        if (pinButton != null) pinButton.visible = edit && view && sel != null && !inSidebarSlot(sel);
+        if (scoreSortButton != null) scoreSortButton.setVisible(view && sel != null);
+        if (scoreRefreshButton != null) scoreRefreshButton.setVisible(view);
+        if (pinButton != null) pinButton.setVisible(edit && view && sel != null && !inSidebarSlot(sel));
     }
 
     // ------------------------------------------------------------------ acciones
@@ -721,7 +721,10 @@ public final class StatsScreen extends UiScreen {
     // ------------------------------------------------------------------ render
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor c, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor c) {
+        int mouseX = c.mouseX();
+        int mouseY = c.mouseY();
+        float delta = c.partialTicks();
         boolean popupOpen = popupItems != null;
         int mx = popupOpen ? -10000 : mouseX;
         int my = popupOpen ? -10000 : mouseY;
@@ -730,7 +733,7 @@ public final class StatsScreen extends UiScreen {
         }
         updateButtons();
 
-        extractBackground(c, mouseX, mouseY, delta);
+        extractBackground(c);
         drawWindowFrame(c, "Stats · Scoreboards", subtitle());
         drawCloseButton(c, mx, my);
 
@@ -743,7 +746,7 @@ public final class StatsScreen extends UiScreen {
             renderFormFields(c, mx, my, delta);
         }
         drawFooter(c);
-        super.extractRenderState(c, mx, my, delta);
+        super.extractRenderState(c);
 
         if (sbPanelMode != SbPanelMode.VIEW && sbCriterionField != null && sbCriterionField.isFocused()) {
             renderCriterionSuggestions(c, mx, my);
@@ -756,7 +759,7 @@ public final class StatsScreen extends UiScreen {
             c.setTooltipForNextFrame(font, Component.literal("Crear scoreboard"), mx, my);
         } else if (registryButton != null && registryButton.isHovered()) {
             c.setTooltipForNextFrame(font, Component.literal("Registro de jugadores, archivos raros y consultas"), mx, my);
-        } else if (moreButton != null && moreButton.visible && moreButton.isHovered()) {
+        } else if (moreButton != null && moreButton.isVisible() && moreButton.isHovered()) {
             c.setTooltipForNextFrame(font, Component.literal("Más acciones"), mx, my);
         } else if (tooltip != null) {
             c.setTooltipForNextFrame(font, Component.literal(tooltip), mx, my);
@@ -1235,7 +1238,7 @@ public final class StatsScreen extends UiScreen {
         }
 
         // Cabecera del objetivo
-        int titleRight = editButton != null && editButton.visible ? editButton.getX() - 8 : cx + cw;
+        int titleRight = editButton != null && editButton.isVisible() ? editButton.getX() - 8 : cx + cw;
         List<FormattedCharSequence> titleLines = font.split(displayText(sel), Math.max(20, titleRight - cx));
         if (!titleLines.isEmpty()) c.text(font, titleLines.get(0), cx, bodyTop + 7, Theme428.TEXT_PRIMARY);
         StringBuilder meta = new StringBuilder();
@@ -1429,7 +1432,7 @@ public final class StatsScreen extends UiScreen {
         int ty = fy + 12;
         int textRight = panelX + panelW - 14;
         for (UiButton b : new UiButton[] {pinButton, scoreRefreshButton, sbSaveButton, sbCancelButton}) {
-            if (b != null && b.visible) textRight = Math.min(textRight, b.getX() - 10);
+            if (b != null && b.isVisible()) textRight = Math.min(textRight, b.getX() - 10);
         }
         int avail = textRight - (panelX + 14);
         long now = System.currentTimeMillis();
@@ -2173,7 +2176,7 @@ public final class StatsScreen extends UiScreen {
         String currentIdText = sbNameField != null ? sbNameField.getValue() : "";
         String idErr = validateObjectiveId(currentIdText);
         if (sbSaveButton != null) {
-            sbSaveButton.visible = (idErr == null);
+            sbSaveButton.setVisible((idErr == null));
         }
         int idStatusX = contentX + font.width(idLabel) + 6;
         int idStatusAvail = contentX + contentW - idStatusX;

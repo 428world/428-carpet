@@ -10,7 +10,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.commands.arguments.IdentifierArgument;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
@@ -39,44 +39,43 @@ public final class WaypointsCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(literal("waypoints")
-            .requires(source -> Settings428.commandWaypoints)
+            .requires(carpet.utils.CommandHelper.requireCondition(() -> Settings428.commandWaypoints))
             .then(literal("list").executes(WaypointsCommand::list))
             .then(literal("add")
-                .then(argument("nombre", StringArgumentType.word())
+                .then(argument("nombre", net.minecraft.commands.arguments.StringArgument.word())
                     .executes(ctx -> add(ctx, null))
                     .then(argument("pos", BlockPosArgument.blockPos())
                         .executes(ctx -> add(ctx, BlockPosArgument.getBlockPos(ctx, "pos"))))))
             .then(literal("del")
-                .then(argument("nombre", StringArgumentType.word())
-                    .suggests(WaypointsCommand::suggestNames)
+                .then(argument("nombre", net.minecraft.commands.arguments.StringArgument.word())
+                    .suggests(Sugerencias428.servidor(WaypointsCommand::suggestNames))
                     .executes(WaypointsCommand::del)))
             .then(literal("rename")
-                .then(argument("nombre", StringArgumentType.word())
-                    .suggests(WaypointsCommand::suggestNames)
-                    .then(argument("nuevo", StringArgumentType.word())
+                .then(argument("nombre", net.minecraft.commands.arguments.StringArgument.word())
+                    .suggests(Sugerencias428.servidor(WaypointsCommand::suggestNames))
+                    .then(argument("nuevo", net.minecraft.commands.arguments.StringArgument.word())
                         .executes(WaypointsCommand::rename))))
             .then(literal("color")
-                .then(argument("nombre", StringArgumentType.word())
-                    .suggests(WaypointsCommand::suggestNames)
-                    .then(argument("color", StringArgumentType.word())
-                        .suggests((ctx, b) -> SharedSuggestionProvider.suggest(WaypointStore.COLORS, b))
+                .then(argument("nombre", net.minecraft.commands.arguments.StringArgument.word())
+                    .suggests(Sugerencias428.servidor(WaypointsCommand::suggestNames))
+                    .then(argument("color", net.minecraft.commands.arguments.StringArgument.word())
+                        .suggests(Sugerencias428.servidor((ctx, b) -> SuggestionContext.suggest(WaypointStore.COLORS, b)))
                         .executes(WaypointsCommand::color))))
             .then(literal("icon")
-                .then(argument("nombre", StringArgumentType.word())
-                    .suggests(WaypointsCommand::suggestNames)
+                .then(argument("nombre", net.minecraft.commands.arguments.StringArgument.word())
+                    .suggests(Sugerencias428.servidor(WaypointsCommand::suggestNames))
                     .then(argument("bloque", IdentifierArgument.id())
-                        .suggests((ctx, b) -> SharedSuggestionProvider.suggestResource(
-                            BuiltInRegistries.ITEM.keySet().stream(), b))
+                        .suggests(Sugerencias428.servidor((ctx, b) -> SuggestionContext.suggestResource(
+                            BuiltInRegistries.ITEM.keySet().stream(), b)))
                         .executes(WaypointsCommand::icon))))
             .then(literal("tp")
-                .requires(source -> source.getPlayer() == null || source.getPlayer().isCreative() || source.getPlayer().isSpectator())
-                .then(argument("nombre", StringArgumentType.word())
-                    .suggests(WaypointsCommand::suggestNames)
+                .then(argument("nombre", net.minecraft.commands.arguments.StringArgument.word())
+                    .suggests(Sugerencias428.servidor(WaypointsCommand::suggestNames))
                     .executes(WaypointsCommand::tp))));
     }
 
     private static CompletableFuture<Suggestions> suggestNames(CommandContext<CommandSourceStack> ctx, SuggestionsBuilder builder) {
-        return SharedSuggestionProvider.suggest(WaypointStore.all().stream().map(w -> w.name), builder);
+        return SuggestionContext.suggest(WaypointStore.all().stream().map(w -> w.name), builder);
     }
 
     private static int list(CommandContext<CommandSourceStack> ctx) {

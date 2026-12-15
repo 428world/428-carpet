@@ -6,7 +6,7 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import smp.carpet428.Carpet428Settings;
@@ -21,10 +21,10 @@ public final class CarefulBreakCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(literal("carefulbreak")
-            .requires(source -> Carpet428Settings.carefulBreak)
+            .requires(carpet.utils.CommandHelper.requireCondition(() -> Carpet428Settings.carefulBreak))
             .executes(CarefulBreakCommand::show)
-            .then(argument("mode", StringArgumentType.word())
-                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(new String[]{"off", "sneak", "always"}, builder))
+            .then(argument("mode", net.minecraft.commands.arguments.StringArgument.word())
+                .suggests(Sugerencias428.servidor((ctx, builder) -> SuggestionContext.suggest(new String[]{"off", "sneak", "always"}, builder)))
                 .executes(CarefulBreakCommand::set)));
     }
 

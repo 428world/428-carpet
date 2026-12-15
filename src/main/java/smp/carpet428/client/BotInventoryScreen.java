@@ -7,7 +7,7 @@ import java.util.Locale;
 import net.minecraft.util.Util;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.social.EntityPortraitWidget;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
@@ -72,13 +72,18 @@ public final class BotInventoryScreen extends AbstractContainerScreen<BotInvento
     }
 
     @Override
-    protected void extractLabels(GuiGraphicsExtractor context, int mouseX, int mouseY) {
+    protected void extractLabels(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX();
+        int mouseY = context.mouseY();
         // Todo el texto se dibuja en drawBackground.
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor c, int mx, int my, float delta) {
-        super.extractBackground(c, mx, my, delta);
+    public void extractBackground(GuiGraphicsExtractor c) {
+        int mx = c.mouseX();
+        int my = c.mouseY();
+        float delta = c.partialTicks();
+        super.extractBackground(c);
         hits.clear();
         tooltip = null;
         tooltipStack = ItemStack.EMPTY;
@@ -92,7 +97,7 @@ public final class BotInventoryScreen extends AbstractContainerScreen<BotInvento
         Theme428.drawCard(c, x + ENT_X, y + ENT_Y, ENT_W, ENT_H, SLOT_BG, Theme428.BORDER_SUBTLE);
         LivingEntity bot = menu.getClientBot();
         if (bot != null && !bot.isRemoved()) {
-            InventoryScreen.extractEntityInInventoryFollowsMouse(c, x + ENT_X, y + ENT_Y, x + ENT_X + ENT_W, y + ENT_Y + ENT_H, 28, 0.0625f, mx, my, bot);
+            EntityPortraitWidget.extractEntityInInventoryFollowsMouse(c, x + ENT_X, y + ENT_Y, x + ENT_X + ENT_W, y + ENT_Y + ENT_H, 28f, 0.0625f, bot);
         } else {
             String s = isOffline() ? "Offline" : "Lejos";
             c.text(font, s, x + ENT_X + (ENT_W - font.width(s)) / 2, y + ENT_Y + ENT_H / 2 - 4, Theme428.TEXT_MUTED, false);
@@ -290,8 +295,11 @@ public final class BotInventoryScreen extends AbstractContainerScreen<BotInvento
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        super.extractRenderState(context, mouseX, mouseY, delta);
+    public void extractRenderState(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX();
+        int mouseY = context.mouseY();
+        float delta = context.partialTicks();
+        super.extractRenderState(context);
         if (!tooltipStack.isEmpty()) context.setTooltipForNextFrame(font, tooltipStack, mouseX, mouseY);
         else if (tooltip != null) context.setTooltipForNextFrame(font, tooltip, mouseX, mouseY);
     }

@@ -657,9 +657,12 @@ public final class GuideScreen extends UiScreen {
     // ---- Dibujo ----
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float d) {
+    public void extractRenderState(GuiGraphicsExtractor c) {
+        int mx = c.mouseX();
+        int my = c.mouseY();
+        float d = c.partialTicks();
         layoutPanel();
-        extractBackground(c, mx, my, d);
+        extractBackground(c);
 
         String subTitle;
         GuideDocument cur = current();
@@ -736,7 +739,7 @@ public final class GuideScreen extends UiScreen {
         if (searchField != null) searchField.renderBox(c, panelX + 8, panelY + 52, SIDEBAR_W - 16, 18, mx, my, d);
         if (titleField != null) titleField.renderBox(c, titleField.boxX(), titleField.boxY(), contentW() - 24 - 104 - 8, 20, mx, my, d);
         if (folderNameField != null) folderNameField.renderBox(c, folderNameField.boxX(), folderNameField.boxY(), contentW() - 28, 20, mx, my, d);
-        super.extractRenderState(c, mx, my, d);
+        super.extractRenderState(c);
 
         if (editing && canEdit && helpOpen) renderHelp(c);
         if (popup != null) renderPopup(c, mx, my);

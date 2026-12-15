@@ -6,7 +6,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.ClickEvent;
@@ -25,7 +25,7 @@ public final class MaterialsCommand {
 
 	public static void register(CommandDispatcher<CommandSourceStack> d) {
 		d.register(literal("projects")
-			.requires(s -> Settings428.commandProjects)
+			.requires(carpet.utils.CommandHelper.requireCondition(() -> Settings428.commandProjects))
 			.executes(c -> {
 				try {
 					MaterialsNetworking.send(c.getSource().getPlayerOrException());
@@ -36,28 +36,28 @@ public final class MaterialsCommand {
 				}
 			})
 			.then(literal("status")
-				.requires(s -> s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
+				.requires(net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
 				.executes(c -> showStatus(c.getSource(), null))
-				.then(argument("name", StringArgumentType.word())
-					.suggests((c, b) -> SharedSuggestionProvider.suggest(MaterialsStore.all().stream().map(l -> l.name), b))
+				.then(argument("name", net.minecraft.commands.arguments.StringArgument.word())
+					.suggests(Sugerencias428.servidor((c, b) -> SuggestionContext.suggest(MaterialsStore.all().stream().map(l -> l.name), b)))
 					.executes(c -> showStatus(c.getSource(), StringArgumentType.getString(c, "name")))))
 			.then(literal("rescan")
-				.requires(s -> s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
+				.requires(net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
 				.executes(c -> rescan(c.getSource(), null))
-				.then(argument("name", StringArgumentType.word())
-					.suggests((c, b) -> SharedSuggestionProvider.suggest(MaterialsStore.all().stream().map(l -> l.name), b))
+				.then(argument("name", net.minecraft.commands.arguments.StringArgument.word())
+					.suggests(Sugerencias428.servidor((c, b) -> SuggestionContext.suggest(MaterialsStore.all().stream().map(l -> l.name), b)))
 					.executes(c -> rescan(c.getSource(), StringArgumentType.getString(c, "name")))))
 			.then(literal("reload")
-				.requires(s -> s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
+				.requires(net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
 				.executes(c -> reloadProjects(c.getSource())))
 			.then(literal("storage")
-				.requires(s -> s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
+				.requires(net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
 				.then(literal("list").executes(MaterialsCommand::listRegions))
-				.then(literal("del").then(argument("name", StringArgumentType.word())
-					.suggests((c, b) -> SharedSuggestionProvider.suggest(MaterialsStore.all().stream().filter(l -> !MaterialsStore.getRegions(l.name).isEmpty()).map(l -> l.name), b))
-					.then(argument("index", IntegerArgumentType.integer(1)).executes(MaterialsCommand::deleteRegion))))
-				.then(literal("add").then(argument("name", StringArgumentType.word())
-					.suggests((c, b) -> SharedSuggestionProvider.suggest(MaterialsStore.all().stream().map(l -> l.name), b))
+				.then(literal("del").then(argument("name", net.minecraft.commands.arguments.StringArgument.word())
+					.suggests(Sugerencias428.servidor((c, b) -> SuggestionContext.suggest(MaterialsStore.all().stream().filter(l -> !MaterialsStore.getRegions(l.name).isEmpty()).map(l -> l.name), b)))
+					.then(argument("index", net.minecraft.commands.arguments.IntegerArgument.integer(1)).executes(MaterialsCommand::deleteRegion))))
+				.then(literal("add").then(argument("name", net.minecraft.commands.arguments.StringArgument.word())
+					.suggests(Sugerencias428.servidor((c, b) -> SuggestionContext.suggest(MaterialsStore.all().stream().map(l -> l.name), b)))
 					.then(argument("pos1", BlockPosArgument.blockPos())
 						.then(argument("pos2", BlockPosArgument.blockPos())
 							.executes(MaterialsCommand::addRegion)))))));

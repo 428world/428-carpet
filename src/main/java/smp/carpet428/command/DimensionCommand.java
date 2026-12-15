@@ -28,13 +28,13 @@ public final class DimensionCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(literal("nether")
-            .requires(source -> Carpet428Settings.commandDimension)
+            .requires(carpet.utils.CommandHelper.requireCondition(() -> Carpet428Settings.commandDimension))
             .executes(ctx -> teleport(ctx, Level.NETHER, "Nether")));
         dispatcher.register(literal("overworld")
-            .requires(source -> Carpet428Settings.commandDimension)
+            .requires(carpet.utils.CommandHelper.requireCondition(() -> Carpet428Settings.commandDimension))
             .executes(ctx -> teleport(ctx, Level.OVERWORLD, "Overworld")));
         dispatcher.register(literal("end")
-            .requires(source -> Carpet428Settings.commandDimension)
+            .requires(carpet.utils.CommandHelper.requireCondition(() -> Carpet428Settings.commandDimension))
             .executes(ctx -> teleport(ctx, Level.END, "End")));
     }
 
@@ -83,9 +83,9 @@ public final class DimensionCommand {
             }
         } else {
             double scale = DimensionType.getTeleportationScale(fromWorld.dimensionType(), destWorld.dimensionType());
-            destX = Mth.clamp(player.getX() * scale, MIN_WORLD_COORD, MAX_WORLD_COORD);
-            destY = Mth.clamp(player.getY(), destWorld.getMinY(), destWorld.getMaxY() - 1);
-            destZ = Mth.clamp(player.getZ() * scale, MIN_WORLD_COORD, MAX_WORLD_COORD);
+            destX = Math.clamp(player.getX() * scale, MIN_WORLD_COORD, MAX_WORLD_COORD);
+            destY = Math.clamp(player.getY(), destWorld.getMinY(), destWorld.getMaxY() - 1);
+            destZ = Math.clamp(player.getZ() * scale, MIN_WORLD_COORD, MAX_WORLD_COORD);
         }
 
         player.teleportTo(destWorld, destX, destY, destZ, Set.<Relative>of(), yaw, pitch, false);

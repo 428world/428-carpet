@@ -332,8 +332,11 @@ public final class CommandPacksScreen extends MenuSubScreen {
     // ---------------------------------------------------------------- render
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
-        super.extractRenderState(c, mx, my, delta);
+    public void extractRenderState(GuiGraphicsExtractor c) {
+        int mx = c.mouseX();
+        int my = c.mouseY();
+        float delta = c.partialTicks();
+        super.extractRenderState(c);
         hits.clear();
         menuHits.clear();
         layout();

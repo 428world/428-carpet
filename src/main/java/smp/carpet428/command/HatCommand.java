@@ -21,7 +21,7 @@ public final class HatCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(literal("hat")
-            .requires(source -> Carpet428Settings.commandHat)
+            .requires(carpet.utils.CommandHelper.requireCondition(() -> Carpet428Settings.commandHat))
             .executes(HatCommand::equipHat));
     }
 

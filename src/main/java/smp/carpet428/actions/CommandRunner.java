@@ -52,7 +52,10 @@ public final class CommandRunner {
             CommandSourceStack source = job.server.createCommandSourceStack();
             if (job.permissions != null) source = source.withPermission(job.permissions);
             source = source.withSuppressedOutput();
-            success = job.server.getCommands().getDispatcher().execute(command, source) > 0;
+            boolean[] ok = {false};
+            source = source.withCallback((s, result) -> ok[0] = s && result > 0);
+            job.server.getCommands().performPrefixedCommand(source, command);
+            success = ok[0];
         } catch (Exception ignored) {
             success = false;
         }

@@ -93,11 +93,11 @@ public final class GuiScale428 {
 
     public static double hudMouseX(Minecraft client) {
         Window w = client.getWindow();
-        return client.mouseHandler.xpos() * w.getWidth() / Math.max(1, w.getScreenWidth()) / hudScale(client);
+        return client.mouseHandler.getScaledXPos(w) * w.getWidth() / Math.max(1, w.getGuiScaledWidth()) / hudScale(client);
     }
 
     public static double hudMouseY(Minecraft client) {
         Window w = client.getWindow();
-        return client.mouseHandler.ypos() * w.getHeight() / Math.max(1, w.getScreenHeight()) / hudScale(client);
+        return client.mouseHandler.getScaledYPos(w) * w.getHeight() / Math.max(1, w.getGuiScaledHeight()) / hudScale(client);
     }
 }

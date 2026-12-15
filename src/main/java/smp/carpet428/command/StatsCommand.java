@@ -17,7 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -60,8 +60,8 @@ public final class StatsCommand {
 
         for (String cat : STAT_CATEGORIES) {
             scoreboardNode.then(literal(cat)
-                .then(argument("stat", StringArgumentType.word())
-                    .suggests((context, builder) -> suggestStats(cat, builder))
+                .then(argument("stat", net.minecraft.commands.arguments.StringArgument.word())
+                    .suggests(Sugerencias428.servidor((context, builder) -> suggestStats(cat, builder)))
                     .executes(context -> executeQuickScoreboard(
                         context.getSource(),
                         cat,
@@ -70,21 +70,21 @@ public final class StatsCommand {
         }
 
         LiteralArgumentBuilder<CommandSourceStack> apiNode = literal("api")
-            .requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
+            .requires(net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .then(literal("list")
                 .executes(ctx -> executeApiList(ctx.getSource(), false))
-                .then(argument("include_ae", BoolArgumentType.bool())
+                .then(argument("include_ae", net.minecraft.commands.arguments.BooleanArgument.bool())
                     .executes(ctx -> executeApiList(ctx.getSource(), BoolArgumentType.getBool(ctx, "include_ae")))))
             .then(literal("get")
-                .then(argument("objective", StringArgumentType.word())
+                .then(argument("objective", net.minecraft.commands.arguments.StringArgument.word())
                     .executes(ctx -> executeApiGet(ctx.getSource(), StringArgumentType.getString(ctx, "objective"), 1, 15))
-                    .then(argument("page", IntegerArgumentType.integer(1))
+                    .then(argument("page", net.minecraft.commands.arguments.IntegerArgument.integer(1))
                         .executes(ctx -> executeApiGet(
                             ctx.getSource(),
                             StringArgumentType.getString(ctx, "objective"),
                             IntegerArgumentType.getInteger(ctx, "page"),
                             15))
-                        .then(argument("page_size", IntegerArgumentType.integer(1, 25))
+                        .then(argument("page_size", net.minecraft.commands.arguments.IntegerArgument.integer(1, 25))
                             .executes(ctx -> executeApiGet(
                                 ctx.getSource(),
                                 StringArgumentType.getString(ctx, "objective"),
@@ -94,16 +94,16 @@ public final class StatsCommand {
         LiteralArgumentBuilder<CommandSourceStack> apiStatNode = literal("stat");
         for (String cat : STAT_CATEGORIES) {
             apiStatNode.then(literal(cat)
-                .then(argument("stat", StringArgumentType.word())
+                .then(argument("stat", net.minecraft.commands.arguments.StringArgument.word())
                     .executes(ctx -> executeApiStat(ctx.getSource(), cat, StringArgumentType.getString(ctx, "stat"), 1, 15))
-                    .then(argument("page", IntegerArgumentType.integer(1))
+                    .then(argument("page", net.minecraft.commands.arguments.IntegerArgument.integer(1))
                         .executes(ctx -> executeApiStat(
                             ctx.getSource(),
                             cat,
                             StringArgumentType.getString(ctx, "stat"),
                             IntegerArgumentType.getInteger(ctx, "page"),
                             15))
-                        .then(argument("page_size", IntegerArgumentType.integer(1, 25))
+                        .then(argument("page_size", net.minecraft.commands.arguments.IntegerArgument.integer(1, 25))
                             .executes(ctx -> executeApiStat(
                                 ctx.getSource(),
                                 cat,
@@ -114,7 +114,7 @@ public final class StatsCommand {
         apiNode.then(apiStatNode);
 
         dispatcher.register(literal("stats")
-            .requires(source -> Settings428.commandStats)
+            .requires(carpet.utils.CommandHelper.requireCondition(() -> Settings428.commandStats))
             .executes(context -> {
                 if (context.getSource().getEntity() instanceof ServerPlayer player) {
                     StatsNetworking.sendSnapshot(player, true);
@@ -129,13 +129,13 @@ public final class StatsCommand {
 
     private static CompletableFuture<Suggestions> suggestStats(String cat, SuggestionsBuilder builder) {
         return switch (cat) {
-            case "mined" -> SharedSuggestionProvider.suggest(BuiltInRegistries.BLOCK.keySet().stream().map(Identifier::getPath), builder);
+            case "mined" -> SuggestionContext.suggest(BuiltInRegistries.BLOCK.keySet().stream().map(Identifier::getPath), builder);
             case "used", "crafted", "broken", "picked_up", "dropped" ->
-                SharedSuggestionProvider.suggest(BuiltInRegistries.ITEM.keySet().stream().map(Identifier::getPath), builder);
+                SuggestionContext.suggest(BuiltInRegistries.ITEM.keySet().stream().map(Identifier::getPath), builder);
             case "killed", "killed_by" ->
-                SharedSuggestionProvider.suggest(BuiltInRegistries.ENTITY_TYPE.keySet().stream().map(Identifier::getPath), builder);
+                SuggestionContext.suggest(BuiltInRegistries.ENTITY_TYPE.keySet().stream().map(Identifier::getPath), builder);
             case "custom" ->
-                SharedSuggestionProvider.suggest(BuiltInRegistries.CUSTOM_STAT.stream().map(Identifier::getPath), builder);
+                SuggestionContext.suggest(BuiltInRegistries.CUSTOM_STAT.stream().map(Identifier::getPath), builder);
             default -> builder.buildFuture();
         };
     }

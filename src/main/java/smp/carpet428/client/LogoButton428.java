@@ -13,7 +13,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
@@ -37,9 +37,12 @@ public final class LogoButton428 extends AbstractButton {
     }
 
     @Override
-    protected void extractContents(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    protected void extractContents(GuiGraphicsExtractor context) {
+        int mouseX = context.mouseX();
+        int mouseY = context.mouseY();
+        float delta = context.partialTicks();
         extractDefaultSprite(context);
-        context.blit(RenderPipelines.GUI_TEXTURED, LOGO, getX() + 2, getY() + 2, 0f, 0f, SIZE - 4, SIZE - 4, SIZE - 4, SIZE - 4);
+        context.blit(GuiPipeline.TEXTURED, LOGO, getX() + 2, getY() + 2, 0f, 0f, SIZE - 4, SIZE - 4, SIZE - 4, SIZE - 4);
     }
 
     @Override
@@ -55,7 +58,7 @@ public final class LogoButton428 extends AbstractButton {
                 placeNextToInventory(screen, button);
                 Screens.getWidgets(screen).add(button);
                 // La posición del panel cambia al abrir el libro de recetas: se recoloca en cada frame.
-                ScreenEvents.beforeExtract(screen).register((s, ctx, mx, my, d) -> placeNextToInventory(s, button));
+                ScreenEvents.beforeExtract(screen).register((s, ctx) -> placeNextToInventory(s, button));
             } else if (screen instanceof PauseScreen) {
                 AbstractWidget back = findButton(screen, "menu.returnToGame");
                 int x = back != null ? back.getX() + back.getWidth() + 4 : scaledWidth - SIZE - 4;

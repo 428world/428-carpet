@@ -2,7 +2,6 @@ package smp.carpet428.client;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 
-import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.StringReader;
 import java.util.ArrayList;
@@ -17,6 +16,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.CommandSuggestions;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.commands.SuggestionBox;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
@@ -380,17 +381,16 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         return checkCache.computeIfAbsent(cmd, k -> {
             try {
                 ClientPacketListener nh = minecraft.getConnection();
-                return parse(nh.getCommands(), nh.getSuggestionsProvider(), k);
+                return parse(nh.commandSuggestions(), nh.getSuggestionsProvider(), k);
             } catch (RuntimeException e) {
                 return "";
             }
         });
     }
 
-    private static <S> String parse(CommandDispatcher<S> d, S source, String cmd) {
-        String root = cmd.split(" ", 2)[0];
-        if (d.getRoot().getChild(root) == null) return "comando desconocido";
-        ParseResults<S> r = d.parse(new StringReader(cmd), source);
+    private static String parse(SuggestionBox box, SuggestionContext source, String cmd) {
+        ParseResults<SuggestionContext> r = box.parse(new StringReader(cmd), source).parseResults();
+        if (r.getContext().getNodes().isEmpty()) return "comando desconocido";
         if (r.getReader().canRead()) {
             String rest = r.getReader().getRemaining();
             return "no se entiende «" + (rest.length() > 14 ? rest.substring(0, 14) + "…" : rest) + "»";
@@ -402,8 +402,11 @@ final class CommandPackEditorScreen extends MenuSubScreen {
     // ---------------------------------------------------------------- render
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
-        super.extractRenderState(c, mx, my, delta);
+    public void extractRenderState(GuiGraphicsExtractor c) {
+        int mx = c.mouseX();
+        int my = c.mouseY();
+        float delta = c.partialTicks();
+        super.extractRenderState(c);
         hits.clear();
         menuHits.clear();
         layout();
@@ -512,7 +515,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             c.nextStratum();
             c.pose().pushMatrix();
             c.pose().translate(0, suggestOffset);
-            suggestor.extractRenderState(c, mx, my - suggestOffset);
+            suggestor.extractRenderState(c);
             c.pose().popMatrix();
         }
     }

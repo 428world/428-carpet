@@ -328,8 +328,11 @@ final class WaypointsScreen extends MenuSubScreen {
     // ---------------------------------------------------------------- render
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float delta) {
-        super.extractRenderState(c, mx, my, delta);
+    public void extractRenderState(GuiGraphicsExtractor c) {
+        int mx = c.mouseX();
+        int my = c.mouseY();
+        float delta = c.partialTicks();
+        super.extractRenderState(c);
         hits.clear();
         if (minecraft == null || minecraft.player == null) return;
         layout();
@@ -431,7 +434,7 @@ final class WaypointsScreen extends MenuSubScreen {
 
         int total = rows.stream().mapToInt(Row::height).sum();
         int maxScroll = Math.max(0, total - (listBottom - listTop));
-        scroll = Mth.clamp(scroll, 0, maxScroll);
+        scroll = Math.clamp(scroll, 0, maxScroll);
         int rw = w - (maxScroll > 0 ? 8 : 0);
         int firstHit = hits.size();
         boolean renameVisible = false;
@@ -617,7 +620,7 @@ final class WaypointsScreen extends MenuSubScreen {
         int rows = (items.size() + cols - 1) / cols;
         int total = rows * ICON_STRIDE;
         int maxScroll = Math.max(0, total - gh);
-        iconScroll = Mth.clamp(iconScroll, 0, maxScroll);
+        iconScroll = Math.clamp(iconScroll, 0, maxScroll);
         String tip = null;
         c.enableScissor(gx, gy, gx + gw, gy + gh);
         for (int r = iconScroll / ICON_STRIDE; r < rows; r++) {

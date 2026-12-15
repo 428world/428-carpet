@@ -24,7 +24,8 @@
 		"ScreenHandlerMixin",
 		"ServerScoreboardMixin",
 		"LithiumHopperHelperMixin",
-		"SyncmaticaServerCommMixin"
+		"SyncmaticaServerCommMixin",
+		"CommandsMixin"
 	],
 	"client": [
 		"client.ClientPlayNetworkHandlerMixin",

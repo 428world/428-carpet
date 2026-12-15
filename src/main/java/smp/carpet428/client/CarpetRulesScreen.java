@@ -542,7 +542,10 @@ public final class CarpetRulesScreen extends UiScreen {
     // ------------------------------------------------------------------ render
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor c, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(GuiGraphicsExtractor c) {
+        int mouseX = c.mouseX();
+        int mouseY = c.mouseY();
+        float delta = c.partialTicks();
         layoutPanel();
         boolean popupOpen = popup != Popup.NONE;
         int mx = popupOpen ? -10000 : mouseX;
@@ -564,7 +567,7 @@ public final class CarpetRulesScreen extends UiScreen {
         listScroll = Math.max(0, Math.min(listScroll, maxL));
         placeRows(rows);
 
-        extractBackground(c, mouseX, mouseY, delta);
+        extractBackground(c);
         long modCount = rules.stream().filter(r -> !r.isDefault).count();
         drawWindowFrame(c, "Reglas", rules.size() + " reglas  ·  " + modCount + " modificadas");
         drawCloseButton(c, mx, my);
@@ -596,7 +599,7 @@ public final class CarpetRulesScreen extends UiScreen {
         }
 
         drawFooter(c);
-        super.extractRenderState(c, mouseX, mouseY, delta);
+        super.extractRenderState(c);
 
         if (popupOpen) {
             drawPopup(c, mouseX, mouseY);

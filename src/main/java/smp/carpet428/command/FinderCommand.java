@@ -20,7 +20,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -43,27 +43,27 @@ public final class FinderCommand {
     private static final int NEAR_ME_RADIUS = 20;
     private FinderCommand() { }
     public static void register(CommandDispatcher<CommandSourceStack> d) {
-        d.register(literal("find").requires(s -> Settings428.commandFinder)
-            .then(argument("lugar", StringArgumentType.word()).suggests(FinderCommand::suggestQueryPlaces)
-                .then(argument("texto", StringArgumentType.greedyString()).suggests((c, b) -> FinderItemNames.suggest(b.getRemaining(), b)).executes(c -> query(c, false)))));
-        d.register(literal("count").requires(s -> Settings428.commandFinder)
-            .then(argument("lugar", StringArgumentType.word()).suggests(FinderCommand::suggestQueryPlaces)
-                .then(argument("texto", StringArgumentType.greedyString()).suggests((c, b) -> FinderItemNames.suggest(b.getRemaining(), b)).executes(c -> query(c, true)))));
-        d.register(literal("findmark").requires(s -> Settings428.commandFinder)
+        d.register(literal("find").requires(carpet.utils.CommandHelper.requireCondition(() -> Settings428.commandFinder))
+            .then(argument("lugar", net.minecraft.commands.arguments.StringArgument.word()).suggests(Sugerencias428.servidor(FinderCommand::suggestQueryPlaces))
+                .then(argument("texto", net.minecraft.commands.arguments.StringArgument.greedyString()).suggests(Sugerencias428.servidor((c, b) -> FinderItemNames.suggest(b.getRemaining(), b))).executes(c -> query(c, false)))));
+        d.register(literal("count").requires(carpet.utils.CommandHelper.requireCondition(() -> Settings428.commandFinder))
+            .then(argument("lugar", net.minecraft.commands.arguments.StringArgument.word()).suggests(Sugerencias428.servidor(FinderCommand::suggestQueryPlaces))
+                .then(argument("texto", net.minecraft.commands.arguments.StringArgument.greedyString()).suggests(Sugerencias428.servidor((c, b) -> FinderItemNames.suggest(b.getRemaining(), b))).executes(c -> query(c, true)))));
+        d.register(literal("findmark").requires(carpet.utils.CommandHelper.requireCondition(() -> Settings428.commandFinder))
             .then(argument("pos", BlockPosArgument.blockPos()).executes(FinderCommand::markOne)));
-        d.register(literal("finder").requires(s -> Settings428.commandFinder && s.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
+        d.register(literal("finder").requires(carpet.utils.CommandHelper.andRequirements(carpet.utils.CommandHelper.requireCondition(() -> Settings428.commandFinder), net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS)))
             .then(literal("help").executes(FinderCommand::help))
             .then(literal("list").executes(FinderCommand::list))
-            .then(literal("remove").then(argument("name",StringArgumentType.word()).suggests(FinderCommand::suggestStoredPlaces).executes(FinderCommand::remove)))
+            .then(literal("remove").then(argument("name",net.minecraft.commands.arguments.StringArgument.word()).suggests(Sugerencias428.servidor(FinderCommand::suggestStoredPlaces)).executes(FinderCommand::remove)))
             .then(literal("check").executes(c -> check(c,null)).then(argument("pos",BlockPosArgument.blockPos()).executes(c -> check(c,BlockPosArgument.getBlockPos(c,"pos")))))
             .then(literal("toggle-block").executes(c -> toggle(c,null)).then(argument("pos",BlockPosArgument.blockPos()).executes(c -> toggle(c,BlockPosArgument.getBlockPos(c,"pos")))))
             .then(literal("show_excludes").executes(FinderCommand::excludes))
             .then(literal("clean").executes(FinderCommand::clean))
             .then(literal("scan")
-                .then(argument("coord1",BlockPosArgument.blockPos()).then(argument("coord2",BlockPosArgument.blockPos()).then(argument("name",StringArgumentType.word()).executes(FinderCommand::scan))))));
+                .then(argument("coord1",BlockPosArgument.blockPos()).then(argument("coord2",BlockPosArgument.blockPos()).then(argument("name",net.minecraft.commands.arguments.StringArgument.word()).executes(FinderCommand::scan))))));
     }
-    private static CompletableFuture<Suggestions> suggestQueryPlaces(CommandContext<CommandSourceStack> c, SuggestionsBuilder b){return SharedSuggestionProvider.suggest(Stream.concat(Stream.of(NEAR_ME),FinderStore.all().stream().map(p->p.name)),b);}
-    private static CompletableFuture<Suggestions> suggestStoredPlaces(CommandContext<CommandSourceStack> c, SuggestionsBuilder b){return SharedSuggestionProvider.suggest(FinderStore.all().stream().map(p->p.name),b);}
+    private static CompletableFuture<Suggestions> suggestQueryPlaces(CommandContext<CommandSourceStack> c, SuggestionsBuilder b){return SuggestionContext.suggest(Stream.concat(Stream.of(NEAR_ME),FinderStore.all().stream().map(p->p.name)),b);}
+    private static CompletableFuture<Suggestions> suggestStoredPlaces(CommandContext<CommandSourceStack> c, SuggestionsBuilder b){return SuggestionContext.suggest(FinderStore.all().stream().map(p->p.name),b);}
     private static int help(CommandContext<CommandSourceStack> c){feedback(c,"/finder scan <coord1> <coord2> <nombre>: crea o actualiza un área.",ChatFormatting.GRAY);feedback(c,"/finder list: muestra las áreas registradas.",ChatFormatting.GRAY);feedback(c,"/finder check, toggle-block, show_excludes, clean y remove <nombre>: inspección y mantenimiento.",ChatFormatting.GRAY);feedback(c,"/find <lugar|near_me> <texto> y /count <lugar|near_me> <texto>: buscan en un área o a 20 bloques.",ChatFormatting.GRAY);return 1;}
     private static int scan(CommandContext<CommandSourceStack> c)throws CommandSyntaxException {
         String name=StringArgumentType.getString(c,"name"); if(!FinderStore.isValidName(name)){error(c,"Nombre inválido: usa solo letras (a-z, A-Z) y números (0-9), sin espacios ni símbolos.");return 0;}

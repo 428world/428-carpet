@@ -275,7 +275,10 @@ public final class MaterialsScreen extends UiScreen {
 	// ---- Dibujo ----
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float d) {
+	public void extractRenderState(GuiGraphicsExtractor c) {
+		int mx = c.mouseX();
+		int my = c.mouseY();
+		float d = c.partialTicks();
 		layoutPanel();
 		List<Card> cards = visibleCards();
 		boolean op = isOp();
@@ -286,7 +289,7 @@ public final class MaterialsScreen extends UiScreen {
 		scroll += (targetScroll - scroll) * Math.min(1.0, d * 0.45 + 0.25);
 		clampScroll();
 
-		extractBackground(c, mx, my, d);
+		extractBackground(c);
 		drawWindowFrame(c, "PROYECTOS", subtitle());
 		drawCloseButton(c, mx, my);
 
@@ -321,7 +324,7 @@ public final class MaterialsScreen extends UiScreen {
 		Theme428.drawFooter(c, panelX, panelY + panelH - 36, panelW, panelY + panelH);
 		c.text(font, "HUD", panelX + 14, panelY + panelH - 22, Theme428.TEXT_SECONDARY, false);
 		searchField.renderBox(c, searchField.boxX(), searchField.boxY(), searchField.getWidth(), 18, mx, my, d);
-		super.extractRenderState(c, mx, my, d);
+		super.extractRenderState(c);
 
 		if (menuFor != null) renderMenu(c, mx, my);
 		else if (confirmDelete != null) renderConfirm(c, mx, my);

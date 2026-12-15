@@ -1,7 +1,7 @@
 package smp.carpet428.client;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
@@ -31,6 +31,6 @@ final class WaypointArrow {
 
     /** Dibuja la flecha con la esquina superior izquierda en (x, y): a la altura de una línea de texto. */
     static void draw(GuiGraphicsExtractor c, int index, int x, int y, int color) {
-        c.blit(RenderPipelines.GUI_TEXTURED, TEX, x, y, index * SIZE, 0f, SIZE, SIZE, SIZE * 8, SIZE, color);
+        c.blit(GuiPipeline.TEXTURED, TEX, x, y, index * SIZE, 0f, SIZE, SIZE, SIZE * 8, SIZE, color);
     }
 }

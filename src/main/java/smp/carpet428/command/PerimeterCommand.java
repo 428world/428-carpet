@@ -33,7 +33,7 @@ public final class PerimeterCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(literal("perimeter")
-            .requires(src -> Settings428.commandPerimeters)
+            .requires(carpet.utils.CommandHelper.requireCondition(() -> Settings428.commandPerimeters))
             .executes(ctx -> {
                 if (ctx.getSource().getEntity() instanceof ServerPlayer player) {
                     PerimeterNetworking.sendSnapshot(player, true);
@@ -42,7 +42,7 @@ public final class PerimeterCommand {
                 }
                 return 1;
             })
-            .then(argument("name", StringArgumentType.word())
+            .then(argument("name", net.minecraft.commands.arguments.StringArgument.word())
                 .then(argument("pos1", BlockPosArgument.blockPos())
                     .then(argument("pos2", BlockPosArgument.blockPos())
                         .executes(PerimeterCommand::define)))));

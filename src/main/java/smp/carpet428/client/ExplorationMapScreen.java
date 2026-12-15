@@ -8,7 +8,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -383,24 +383,26 @@ final class ExplorationMapScreen extends UiScreen {
             UiButton tab = dimTabs[i];
             tab.setX(tx + i * (tabW + 4));
             tab.setY(panelY + 12);
-            tab.visible = bar;
+            tab.setVisible(bar);
             tab.setVariant(DIMS[i].equals(dimension) ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
         }
 
         int x = mapL + 6;
         int y = mapT + 6;
-        chunkGridButton.visible = regionGridButton.visible = labelsButton.visible = bar;
-        waypointsButton.visible = bar && !mapWaypoints().isEmpty();
-        roofButton.visible = bar && "minecraft:the_nether".equals(dimension) && DockOverlay428.state().mapFromServer();
-        perimetersButton.visible = bar && hasOverlays(MapOverlaysPayload.PERIMETER);
-        storagesButton.visible = bar && hasOverlays(MapOverlaysPayload.STORAGE);
+        chunkGridButton.setVisible(bar);
+        regionGridButton.setVisible(bar);
+        labelsButton.setVisible(bar);
+        waypointsButton.setVisible(bar && !mapWaypoints().isEmpty());
+        roofButton.setVisible(bar && "minecraft:the_nether".equals(dimension) && DockOverlay428.state().mapFromServer());
+        perimetersButton.setVisible(bar && hasOverlays(MapOverlaysPayload.PERIMETER));
+        storagesButton.setVisible(bar && hasOverlays(MapOverlaysPayload.STORAGE));
         perimetersButton.setVariant(showPerimeters ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
         storagesButton.setVariant(showStorages ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
         // Si no caben en una fila (mapa estrecho o panel de zonas abierto), siguen en la de debajo.
         int rowLimit = mapR - 6 - sideToggle.getWidth() - 6;
         int rowY = y;
         for (UiButton b : new UiButton[]{chunkGridButton, regionGridButton, labelsButton, waypointsButton, perimetersButton, storagesButton, roofButton}) {
-            if (!b.visible) continue;
+            if (!b.isVisible()) continue;
             if (x > mapL + 6 && x + b.getWidth() > rowLimit) {
                 x = mapL + 6;
                 rowY += 19;
@@ -420,7 +422,7 @@ final class ExplorationMapScreen extends UiScreen {
         sideToggle.setLabel(sideOpen ? "Zonas ▸" : "◂ Zonas");
         sideToggle.setX(mapR - 6 - sideToggle.getWidth());
         sideToggle.setY(y);
-        sideToggle.visible = bar;
+        sideToggle.setVisible(bar);
 
         zoomLabelButton.setLabel(String.format(Locale.ROOT, zoom < 1 ? "%.2f×" : "%.1f×", zoom));
         boolean playerHere = playerInDimension();
@@ -431,7 +433,7 @@ final class ExplorationMapScreen extends UiScreen {
         int by = mapB - 6 - 16;
         for (UiButton b : new UiButton[]{settingsButton, meButton, zoomInButton, zoomLabelButton, zoomOutButton}) {
             boolean show = bar && (b != meButton || playerHere) && (b != settingsButton || fromServer);
-            b.visible = show;
+            b.setVisible(show);
             if (!show) continue;
             bx -= b.getWidth();
             b.setX(bx);
@@ -445,14 +447,14 @@ final class ExplorationMapScreen extends UiScreen {
         for (UiButton b : new UiButton[]{maxReqButton, reloadButton, clearAllButton}) {
             b.setX(popX + 8);
             b.setY(py);
-            b.visible = pop;
+            b.setVisible(pop);
             py += 22;
         }
         clearAllButton.setLabel(clearArmed ? "Pulsa otra vez para vaciar" : "Vaciar caché del mapa");
 
         boolean side = bar && sideOpen;
         searchField.setBoxBounds(sideX + 6, sideY + 6, SIDE_W - 12, 18);
-        searchField.visible = side;
+        searchField.setVisible(side);
         var sel = selected();
         boolean showSel = side && sel != null;
         int selY = sideB - SEL_H;
@@ -473,26 +475,26 @@ final class ExplorationMapScreen extends UiScreen {
         goButton.setY(btnY);
         editButton.setY(btnY);
         deleteButton.setY(btnY);
-        goButton.visible = showSel;
-        editButton.visible = showSel && op;
-        deleteButton.visible = showSel && op;
+        goButton.setVisible(showSel);
+        editButton.setVisible(showSel && op);
+        deleteButton.setVisible(showSel && op);
         deleteButton.setLabel(deleteArmed ? "¿Seguro?" : "Borrar");
         deleteButton.setTooltip(Tooltip.create(Component.literal(deleteArmed ? "Pulsa otra vez para borrar la zona" : "Borrar la zona")));
 
         nameField.setBoxBounds(formX + 12, formY + 40 + snapRowH(), formW - 24, 19);
-        nameField.visible = formOpen && (formKind == Kind.ZONE || formKind == Kind.PERIMETER);
+        nameField.setVisible(formOpen && (formKind == Kind.ZONE || formKind == Kind.PERIMETER));
         boolean yRow = formOpen && (formKind == Kind.PERIMETER || formKind == Kind.STORAGE);
         int yRowY = yRowY();
         yMinField.setBoxBounds(formX + 62, yRowY, 52, 19);
         yMaxField.setBoxBounds(formX + 136, yRowY, 52, 19);
-        yMinField.visible = yRow;
-        yMaxField.visible = yRow;
+        yMinField.setVisible(yRow);
+        yMaxField.setVisible(yRow);
         boolean chooser = formOpen && formKind == null;
         int oy = formY + 40 + snapRowH();
         for (Kind k : Kind.values()) {
             UiButton choice = choiceButton(k);
             boolean show = chooser && allowedKinds().contains(k);
-            choice.visible = show;
+            choice.setVisible(show);
             if (!show) continue;
             choice.setX(formX + 12);
             choice.setY(oy);
@@ -501,11 +503,11 @@ final class ExplorationMapScreen extends UiScreen {
         }
         submitButton.setX(formX + formW - 116);
         submitButton.setY(formY + formH - 28);
-        submitButton.visible = formOpen && formKind != null;
+        submitButton.setVisible(formOpen && formKind != null);
         submitButton.setLabel(submitLabel());
         cancelButton.setX(formX + formW - 28);
         cancelButton.setY(formY + 6);
-        cancelButton.visible = formOpen;
+        cancelButton.setVisible(formOpen);
     }
 
     // ---------------------------------------------------------------- state helpers
@@ -615,7 +617,7 @@ final class ExplorationMapScreen extends UiScreen {
         int y = inForm ? formY + 38 : mapB - 6 - 16;
         for (Snap mode : Snap.values()) {
             UiButton b = snapButtons[mode.ordinal()];
-            b.visible = show;
+            b.setVisible(show);
             b.setX(x);
             b.setY(y);
             b.setVariant(mode == snapMode ? UiButton.Variant.PRIMARY : UiButton.Variant.SECONDARY);
@@ -952,7 +954,10 @@ final class ExplorationMapScreen extends UiScreen {
     // ---------------------------------------------------------------- render
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor c, int mx, int my, float d) {
+    public void extractRenderState(GuiGraphicsExtractor c) {
+        int mx = c.mouseX();
+        int my = c.mouseY();
+        float d = c.partialTicks();
         if (awaitingSince != 0 && System.currentTimeMillis() - awaitingSince > 6000) {
             awaitingSince = 0;
             formError = "El servidor no ha respondido. Prueba otra vez.";
@@ -964,7 +969,7 @@ final class ExplorationMapScreen extends UiScreen {
         int cy = (t + b) / 2;
         boolean inMap = !formOpen && mx >= l && mx < r && my >= t && my < b && !overWidget(mx, my) && !inPopover(mx, my);
 
-        extractBackground(c, mx, my, d);
+        extractBackground(c);
         int px = inMap ? mx : cx;
         int pz = inMap ? my : cy;
         int wx = (int) Math.floor(centerX + (px - cx) / zoom);
@@ -1048,7 +1053,7 @@ final class ExplorationMapScreen extends UiScreen {
             drawFormPanel(c, mx, my, d);
         }
 
-        super.extractRenderState(c, mx, my, d);
+        super.extractRenderState(c);
 
         if (!formOpen && isCloseButtonHit(mx, my)) {
             c.setTooltipForNextFrame(font, Component.literal("Cerrar"), mx, my);
@@ -1083,7 +1088,7 @@ final class ExplorationMapScreen extends UiScreen {
 
     private boolean overWidget(double mx, double my) {
         for (GuiEventListener e : children()) {
-            if (e instanceof AbstractWidget w && w.visible && w.isMouseOver(mx, my)) return true;
+            if (e instanceof AbstractWidget w && w.isVisible() && w.isMouseOver(mx, my)) return true;
         }
         return false;
     }
@@ -1539,7 +1544,7 @@ final class ExplorationMapScreen extends UiScreen {
         var chunk = playerInDimension() ? minecraft.level.getChunkSource().getChunk(wx >> 4, wz >> 4, net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false) : null;
         if (chunk != null && !(chunk instanceof net.minecraft.world.level.chunk.EmptyLevelChunk)) {
             int y = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, wx & 15, wz & 15) - 1;
-            id = chunk.getNoiseBiome(wx >> 2, y >> 2, wz >> 2).unwrapKey().map(k -> k.identifier().toString()).orElse("");
+            id = chunk.getBiome(wx, y, wz).unwrapKey().map(k -> k.identifier().toString()).orElse("");
         } else {
             List<String> area = BIOME_AREAS.get(areaKey(dimension, wx, wz));
             if (area == null) return lastBiome; // Aún no ha llegado: se queda el último.
@@ -1922,7 +1927,7 @@ final class ExplorationMapScreen extends UiScreen {
             clearArmed = false;
             return true;
         }
-        if (key == InputConstants.KEY_G && snapButtons[0].visible) {
+        if (key == InputConstants.KEY_G && snapButtons[0].isVisible()) {
             setSnap(snapMode.next());
             return true;
         }
