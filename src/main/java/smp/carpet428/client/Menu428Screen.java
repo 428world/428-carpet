@@ -177,7 +177,7 @@ public final class Menu428Screen extends UiScreen {
     }
 
     static boolean tableroReady(DockState s) {
-        return s.tablero && s.trelloKey != null && !s.trelloKey.isEmpty() && s.tableroBoard != null && !s.tableroBoard.isEmpty();
+        return s.tablero && s.tableroListo;
     }
 
     private static void add(List<Section> out, DockState s, boolean on, String rule, String title, String desc, String id,

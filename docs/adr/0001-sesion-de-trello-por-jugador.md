@@ -1,5 +1,7 @@
 # Cada jugador lee Trello con su propia Sesión de Trello
 
+> Sustituida por la [ADR 0003](0003-el-servidor-lee-y-cambia-el-tablero.md): ahora el servidor lee y cambia el Tablero con la Cuenta del servidor.
+
 El **Tablero** es privado. Decidimos que cada jugador inicia sesión con su cuenta de Trello y que su token se guarda solo en su cliente. Es el cliente el que lee Trello, así que quién ve el Tablero lo decide el acceso que dé Trello. El servidor guarda únicamente qué tablero mostrar, nunca tokens ni credenciales.
 
 ## Considered Options

@@ -86,6 +86,7 @@ public class Carpet428 implements ModInitializer {
 		MaterialsNetworking.registerPayloads();
 		smp.carpet428.network.MapSelectionNetworking.registerPayloads();
 		ScreenOpenNetworking.registerPayloads();
+		smp.carpet428.network.TableroNetworking.registerPayloads();
 		CarpetRulesNetworking.registerPayloads();
 		StatsNetworking.registerPayloads();
 		smp.carpet428.network.FinderNetworking.registerPayloads();
@@ -93,6 +94,7 @@ public class Carpet428 implements ModInitializer {
 		CarpetServer.manageExtension(new Carpet428Extension());
 		ServerLifecycleEvents.SERVER_STARTING.register(server -> {
 			Carpet428Config.load();
+			smp.carpet428.network.TableroNetworking.load();
 			ExplorationPregenerator.load(server);
 			TodoListStore.load(server);
 			PerimeterPresetStore.load(server);
@@ -120,6 +122,7 @@ public class Carpet428 implements ModInitializer {
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			FakePlayerReloadManager.onServerStopping(server);
 			SyncmaticaCompat.onServerStopping();
+			smp.carpet428.network.TableroNetworking.onServerStopping();
 			MaterialsStore.onServerStopping();
 			smp.carpet428.perimeters.PerimeterStore.save();
 			ProtocolHandshake.onServerStopping();

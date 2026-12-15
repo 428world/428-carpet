@@ -12,11 +12,16 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jetbrains.annotations.Nullable;
 
 /** Convierte la respuesta de GET /1/boards/{id} en un {@link Tablero}. */
 public final class TableroParser {
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("d/M/yyyy");
+
+    /** "[nick] " al principio de un comentario: el jugador por el que lo escribió el servidor. */
+    private static final Pattern NICK = Pattern.compile("^\\[([A-Za-z0-9_]{1,16})\\] ");
 
     private TableroParser() {}
 
@@ -47,8 +52,15 @@ public final class TableroParser {
             if (!"commentCard".equals(str(a, "type"))) continue;
             JsonObject data = obj(a, "data");
             String autor = str(obj(a, "memberCreator"), "fullName");
+            String texto = str(data, "text");
+            // Los que escribe la Cuenta del servidor por un jugador llevan "[nick] " delante (ADR 0003).
+            Matcher nick = NICK.matcher(texto);
+            if (nick.find()) {
+                autor = nick.group(1);
+                texto = texto.substring(nick.end());
+            }
             comentarios.computeIfAbsent(str(obj(data, "card"), "id"), id -> new ArrayList<>())
-                .add(new Tablero.Comentario(autor, instant(a, "date"), str(data, "text")));
+                .add(new Tablero.Comentario(autor, instant(a, "date"), texto));
         }
         // Del más nuevo al más viejo, como en Trello.
         Comparator<Tablero.Comentario> nuevo = Comparator.comparing(Tablero.Comentario::fecha, Comparator.nullsLast(Comparator.reverseOrder()));

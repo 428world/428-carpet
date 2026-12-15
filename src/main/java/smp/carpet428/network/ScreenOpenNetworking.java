@@ -137,8 +137,9 @@ public final class ScreenOpenNetworking {
         }
         state.viewInv = Settings428.commandViewInventory && state.isOp;
         state.tablero = Settings428.tablero;
-        // La API key de Trello es pública por diseño (va en cada petición del navegador); nunca hay tokens aquí.
-        state.trelloKey = smp.carpet428.config.Carpet428Config.getTrelloApiKey();
+        // Nunca hay tokens aquí: el servidor lee y cambia el Tablero por los jugadores (ADR 0003).
+        state.tableroListo = smp.carpet428.config.Carpet428Config.tableroListo();
+        state.tableroCambios = TableroNetworking.puedeCambiar(player);
         state.tableroBoard = smp.carpet428.config.Carpet428Config.getTableroBoardId();
         if (state.projects && state.isOp) {
             // Para elegir proyecto al marcar un almacén en el mapa (solo OP puede asignarlos).
@@ -188,7 +189,10 @@ public final class ScreenOpenNetworking {
         public boolean finder;
         public boolean viewInv;
         public boolean tablero;
-        public String trelloKey = "";
+        /** El servidor tiene API key, token y Tablero: puede leerlo. */
+        public boolean tableroListo;
+        /** Este jugador puede cambiar el Tablero (regla tableroCambios). */
+        public boolean tableroCambios;
         public String tableroBoard = "";
         public List<WaypointInfo> waypointList = List.of();
         public List<String> finderPlaces = List.of();
