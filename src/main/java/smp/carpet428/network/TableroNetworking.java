@@ -38,6 +38,8 @@ public final class TableroNetworking {
     private static final Gson GSON = new Gson();
     /** Cambios sin contestar por jugador: más que esto es abuso, no uso normal. */
     private static final int MAX_PENDIENTES = 20;
+    /** Lecturas sin contestar por jugador: la pantalla pide una cada vez, así que con pocas basta. */
+    private static final int MAX_LECTURAS = 3;
 
     private static final ExecutorService HILO = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "428-trello");
@@ -56,8 +58,16 @@ public final class TableroNetworking {
         public void apply(Cambio cambio) throws TrelloException {
             http().apply(cambio, Carpet428Config.getTrelloToken());
         }
+
+        @Override
+        public String idBoard(String tipo, String id) throws TrelloException {
+            return http().idBoard(tipo, id, Carpet428Config.getTrelloToken());
+        }
     }, HILO, System::currentTimeMillis);
     private static final Map<UUID, AtomicInteger> PENDIENTES = new ConcurrentHashMap<>();
+    private static final Map<UUID, AtomicInteger> LECTURAS = new ConcurrentHashMap<>();
+    /** Sube con cada petición de Vínculo de un jugador: una respuesta vieja de Trello no pisa una más nueva. */
+    private static final Map<UUID, Integer> VINCULO_SEQ = new ConcurrentHashMap<>();
     private static @Nullable Vinculos vinculos;
 
     private TableroNetworking() {}
@@ -123,7 +133,15 @@ public final class TableroNetworking {
                 return;
             }
             String nick = player.getGameProfile().name();
-            SERVICIO.cambiar(Carpet428Config.getTableroBoardId(), payload.cambio(), nick).whenComplete((cambio, error) -> {
+            String json;
+            try {
+                json = payload.json();
+            } catch (java.io.IOException e) {
+                pendientes.decrementAndGet();
+                ServerPlayNetworking.send(player, new TableroHechoPayload(req, TrelloException.Kind.RECHAZADO.name()));
+                return;
+            }
+            SERVICIO.cambiar(Carpet428Config.getTableroBoardId(), json, nick).whenComplete((cambio, error) -> {
                 pendientes.decrementAndGet();
                 String kind = "";
                 if (error instanceof TrelloException e) {
@@ -150,25 +168,54 @@ public final class TableroNetworking {
         ServerPlayNetworking.registerGlobalReceiver(TableroVincularPayload.ID, (payload, context) -> context.server().execute(() -> {
             ServerPlayer player = context.player();
             MinecraftServer server = context.server();
-            if (!esOp(player) || !Settings428.tablero || !Carpet428Config.tableroListo()) return;
+            UUID op = player.getUUID();
+            int req = payload.req();
+            if (!esOp(player) || !Settings428.tablero || !Carpet428Config.tableroListo()) {
+                ServerPlayNetworking.send(player, new TableroHechoPayload(req, TrelloException.Kind.RECHAZADO.name()));
+                return;
+            }
+            UUID jugador = payload.jugador();
             String miembro = payload.miembro();
-            ServerPlayer objetivo = server.getPlayerList().getPlayer(payload.jugador());
-            Vinculos.Vinculo antes = vinculos().de(payload.jugador());
+            ServerPlayer objetivo = server.getPlayerList().getPlayer(jugador);
+            Vinculos.Vinculo antes = vinculos().de(jugador);
             String nombre = objetivo != null ? objetivo.getGameProfile().name() : antes != null ? antes.nombre() : "";
             // Solo se vincula a quien está conectado; desvincular vale también para quien no está.
-            if (nombre.isEmpty() || (!miembro.isEmpty() && objetivo == null)) return;
+            if (nombre.isEmpty() || (!miembro.isEmpty() && objetivo == null)) {
+                ServerPlayNetworking.send(player, new TableroHechoPayload(req, TrelloException.Kind.RECHAZADO.name()));
+                return;
+            }
             String quien = player.getGameProfile().name();
+            int seq = VINCULO_SEQ.merge(jugador, 1, Integer::sum);
             if (miembro.isEmpty()) {
-                vinculos().poner(payload.jugador(), nombre, "");
-                Carpet428.LOGGER.info("[Tablero] {} desvinculó a {}", quien, nombre);
+                responder(server, op, req, poner(jugador, nombre, "", quien));
                 return;
             }
             SERVICIO.leer(Carpet428Config.getTableroBoardId()).whenComplete((lectura, error) -> server.execute(() -> {
-                if (error != null || lectura.tablero().miembros().stream().noneMatch(m -> m.id().equals(miembro))) return;
-                vinculos().poner(payload.jugador(), nombre, miembro);
-                Carpet428.LOGGER.info("[Tablero] {} vinculó a {} con un miembro de Trello", quien, nombre);
+                if (VINCULO_SEQ.getOrDefault(jugador, 0) != seq) {
+                    // Mientras se leía Trello llegó otra petición para este jugador: manda la última.
+                    responder(server, op, req, TrelloException.Kind.FALLO.name());
+                } else if (error != null) {
+                    responder(server, op, req, error instanceof TrelloException e ? e.kind().name() : TrelloException.Kind.FALLO.name());
+                } else if (lectura.tablero().miembros().stream().noneMatch(m -> m.id().equals(miembro))) {
+                    responder(server, op, req, TrelloException.Kind.RECHAZADO.name());
+                } else {
+                    responder(server, op, req, poner(jugador, nombre, miembro, quien));
+                }
             }));
         }));
+    }
+
+    /** Guarda el Vínculo y da "" si se guardó, o el fallo para el OP. */
+    private static String poner(UUID jugador, String nombre, String miembro, String quien) {
+        if (!vinculos().poner(jugador, nombre, miembro)) return TrelloException.Kind.FALLO.name();
+        if (miembro.isEmpty()) Carpet428.LOGGER.info("[Tablero] {} desvinculó a {}", quien, nombre);
+        else Carpet428.LOGGER.info("[Tablero] {} vinculó a {} con un miembro de Trello", quien, nombre);
+        return "";
+    }
+
+    private static void responder(MinecraftServer server, UUID uuid, int req, String error) {
+        ServerPlayer p = server.getPlayerList().getPlayer(uuid);
+        if (p != null) ServerPlayNetworking.send(p, new TableroHechoPayload(req, error));
     }
 
     /** Lee el Tablero (o su copia reciente) y se lo manda al jugador. */
@@ -178,7 +225,14 @@ public final class TableroNetworking {
             enviar(server, uuid, req, TrelloException.Kind.SIN_ACCESO.name(), new byte[0]);
             return;
         }
-        SERVICIO.leer(Carpet428Config.getTableroBoardId()).whenCompleteAsync((lectura, error) -> {
+        // Las lecturas de todos comparten la copia del servicio, pero se limita cuántas espera cada uno.
+        AtomicInteger lecturas = LECTURAS.computeIfAbsent(uuid, u -> new AtomicInteger());
+        if (lecturas.incrementAndGet() > MAX_LECTURAS) {
+            lecturas.decrementAndGet();
+            enviar(server, uuid, req, TrelloException.Kind.FALLO.name(), new byte[0]);
+            return;
+        }
+        SERVICIO.leer(Carpet428Config.getTableroBoardId()).whenComplete((l, e) -> lecturas.decrementAndGet()).whenCompleteAsync((lectura, error) -> {
             if (error != null) {
                 String kind = error instanceof TrelloException e ? e.kind().name() : TrelloException.Kind.FALLO.name();
                 if (error instanceof TrelloException e && e.kind() != TrelloException.Kind.FALLO)
@@ -210,7 +264,9 @@ public final class TableroNetworking {
         List<Map<String, String>> out = new ArrayList<>();
         vinculos().todos().forEach((u, v) -> out.add(Map.of("uuid", u.toString(), "nombre", v.nombre(), "trello", v.trello())));
         String json = GSON.toJson(out);
-        return json.length() > 30_000 ? "[]" : json;
+        if (json.length() <= TableroDatosPayload.MAX_VINCULOS) return json;
+        Carpet428.LOGGER.warn("[Tablero] Hay demasiados Vínculos para mandarlos ({} caracteres)", json.length());
+        return "[]";
     }
 
     private static byte[] gzip(String s) {
@@ -225,6 +281,8 @@ public final class TableroNetworking {
 
     public static void onServerStopping() {
         PENDIENTES.clear();
+        LECTURAS.clear();
+        VINCULO_SEQ.clear();
         SERVICIO.olvidar();
     }
 }

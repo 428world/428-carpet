@@ -83,6 +83,7 @@ class CambioJsonTest {
         TableroServicio s = new TableroServicio(new TableroServicio.Trello() {
             @Override public String fetchRaw(String boardId) { lecturas[0]++; return raw; }
             @Override public void apply(Cambio cambio) { aplicados.add(cambio); }
+            @Override public String idBoard(String tipo, String id) { return id.equals("C3") ? "OTRO" : "5f0a1b2c3d4e5f6a7b8c9d0e"; }
         }, Runnable::run, () -> ahora[0]);
 
         s.leer("B").get();
@@ -100,5 +101,26 @@ class CambioJsonTest {
         var fallo = s.cambiar("B", CambioJson.toJson(new Cambio.Archivar("CX")), "Steve");
         assertThrows(java.util.concurrent.ExecutionException.class, fallo::get);
         assertEquals(1, aplicados.size(), "lo que no es del Tablero no llega a Trello");
+
+        var movida = s.cambiar("B", CambioJson.toJson(new Cambio.Archivar("C3")), "Steve");
+        assertThrows(java.util.concurrent.ExecutionException.class, movida::get);
+        assertEquals(1, aplicados.size(), "una tarjeta que se fue a otro tablero no se toca");
+    }
+
+    @Test
+    void elServicioNoInsisteTrasUnFallo() {
+        int[] lecturas = {0};
+        long[] ahora = {0};
+        TableroServicio s = new TableroServicio(new TableroServicio.Trello() {
+            @Override public String fetchRaw(String boardId) throws TrelloException { lecturas[0]++; throw new TrelloException(TrelloException.Kind.FALLO, "429"); }
+            @Override public void apply(Cambio cambio) { }
+            @Override public String idBoard(String tipo, String id) { return ""; }
+        }, Runnable::run, () -> ahora[0]);
+        assertThrows(java.util.concurrent.ExecutionException.class, () -> s.leer("B").get());
+        assertThrows(java.util.concurrent.ExecutionException.class, () -> s.leer("B").get());
+        assertEquals(1, lecturas[0], "el fallo se recuerda un rato");
+        ahora[0] = TableroServicio.FALLO_MS;
+        assertThrows(java.util.concurrent.ExecutionException.class, () -> s.leer("B").get());
+        assertEquals(2, lecturas[0], "pasado el rato se vuelve a probar");
     }
 }

@@ -30,7 +30,6 @@ import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiTextField;
 import smp.carpet428.network.ScreenOpenNetworking.DockState;
 import smp.carpet428.network.TableroBoardSetPayload;
-import smp.carpet428.network.TableroVincularPayload;
 import smp.carpet428.tablero.Cambio;
 import smp.carpet428.tablero.Tablero;
 import smp.carpet428.tablero.TableroCache;
@@ -108,6 +107,7 @@ final class TableroScreen extends MenuSubScreen {
     private @Nullable Function<Tablero, @Nullable List<Opcion>> menu;
     private String menuTitle = "";
     private int menuAnchorX, menuAnchorY, menuX, menuY, menuW, menuH;
+    private int menuScroll;
 
     /** Dónde quedó cada tarjeta visible en el último frame: para cogerla y para saber dónde se suelta. */
     private record Ranura(String lista, int indice, Tablero.Tarjeta card, int x, int y, int w, int h, int hy, int hb) {}
@@ -154,12 +154,13 @@ final class TableroScreen extends MenuSubScreen {
         String id = board();
         if (id.equals(openedFor)) return;
         openedFor = id;
-        cache().open(board(), TableroCliente428.SESION);
+        cache().open(board(), TableroCliente428.sesion());
     }
 
     private void openChangeBoard() {
         changingBoard = true;
         jugadores = false;
+        ranuras.clear();
         modal = null;
         prompt = null;
         field.setMaxLength(512);
@@ -211,7 +212,7 @@ final class TableroScreen extends MenuSubScreen {
             return;
         }
         setFooter(null, false);
-        cache().aplicar(board(), TableroCliente428.SESION, cambio, err -> Minecraft.getInstance().execute(() -> onCambio(err)));
+        cache().aplicar(board(), TableroCliente428.sesion(), cambio, err -> Minecraft.getInstance().execute(() -> onCambio(err)));
     }
 
     private void onCambio(@Nullable TrelloException err) {
@@ -308,6 +309,8 @@ final class TableroScreen extends MenuSubScreen {
         int bx = panelX + panelW - 36;
         if (s.isOp && s.tablero && s.tableroListo) bx = headerButton(c, bx, jugadores ? "Ver el Tablero" : "Jugadores", mx, my, () -> {
             jugadores = !jugadores;
+            ranuras.clear();
+            cogida = null;
             modal = null;
             menu = null;
             prompt = null;
@@ -463,12 +466,18 @@ final class TableroScreen extends MenuSubScreen {
     }
 
     private void vincular(java.util.UUID jugador, String nick, String miembro) {
-        if (!ClientPlayNetworking.canSend(TableroVincularPayload.ID)) return;
-        ClientPlayNetworking.send(new TableroVincularPayload(jugador, nick.length() > 16 ? nick.substring(0, 16) : nick, miembro));
-        setFooter(miembro.isEmpty() ? nick + " ya no está vinculado." : nick + " vinculado.", false);
-        // Se relee: el servidor guarda el Vínculo antes de contestar a la lectura.
-        cache().clear();
-        openedFor = null;
+        setFooter(miembro.isEmpty() ? "Desvinculando a " + nick + "…" : "Vinculando a " + nick + "…", false);
+        TableroCliente428.vincular(jugador, nick.length() > 16 ? nick.substring(0, 16) : nick, miembro).thenAccept(error ->
+            Minecraft.getInstance().execute(() -> {
+                if (!error.isEmpty()) {
+                    setFooter("No se pudo cambiar el Vínculo de " + nick + (error.equals("RECHAZADO") ? ": no está conectado o ese miembro no es del Tablero." : "."), true);
+                    return;
+                }
+                setFooter(miembro.isEmpty() ? nick + " ya no está vinculado." : nick + " vinculado.", false);
+                // Se relee para ver los Vínculos al día.
+                cache().clear();
+                openedFor = null;
+            }));
     }
 
     private void primaryAt(GuiGraphicsExtractor c, int x, int y, int w, String label, int mx, int my, Runnable action) {
@@ -1375,6 +1384,7 @@ final class TableroScreen extends MenuSubScreen {
 
     private void openMenu(String title, int x, int y, Function<Tablero, @Nullable List<Opcion>> fn) {
         menu = fn;
+        menuScroll = 0;
         menuTitle = title;
         menuAnchorX = x;
         menuAnchorY = y;
@@ -1499,7 +1509,11 @@ final class TableroScreen extends MenuSubScreen {
         int w = font.width(menuTitle) + 16;
         for (Opcion o : ops) w = Math.max(w, font.width(o.label()) + (o.color() != 0 ? 22 : 8) + 22);
         menuW = Math.max(120, Math.min(w, 240));
-        menuH = 20 + Math.max(1, ops.size()) * rowH + 4;
+        // Si no caben todas, se ven las que caben y la rueda mueve la lista.
+        int caben = Math.max(1, (bodyBottom() - bodyTop() - 8 - 24) / rowH);
+        int filas = Math.min(Math.max(1, ops.size()), caben);
+        menuScroll = Math.max(0, Math.min(menuScroll, ops.size() - filas));
+        menuH = 20 + filas * rowH + 4;
         menuX = Math.max(panelX + 6, Math.min(menuAnchorX, panelX + panelW - 6 - menuW));
         menuY = menuAnchorY + menuH > bodyBottom() - 4 ? Math.max(bodyTop() + 4, menuAnchorY - menuH - 18) : menuAnchorY;
         c.fill(menuX + 3, menuY + 3, menuX + menuW + 3, menuY + menuH + 3, 0x60000000);
@@ -1508,7 +1522,9 @@ final class TableroScreen extends MenuSubScreen {
         button(c, menuX + menuW - 16, menuY + 3, 13, 13, "×", false, mx, my, () -> menu = null);
         if (ops.isEmpty()) c.text(font, "Nada que elegir.", menuX + 8, menuY + 22, Theme428.TEXT_MUTED, false);
         int y = menuY + 20;
-        for (Opcion o : ops) {
+        if (menuScroll > 0) c.text(font, "▲", menuX + menuW - 30, menuY + 6, Theme428.TEXT_MUTED, false);
+        if (menuScroll + filas < ops.size()) c.text(font, "▼", menuX + menuW - 42, menuY + 6, Theme428.TEXT_MUTED, false);
+        for (Opcion o : ops.subList(menuScroll, Math.min(ops.size(), menuScroll + filas))) {
             boolean hover = over(menuX + 2, y, menuW - 4, rowH, mx, my);
             if (hover) c.fill(menuX + 2, y, menuX + menuW - 2, y + rowH, 0x28FFFFFF);
             int tx = menuX + 8;
@@ -1960,7 +1976,11 @@ final class TableroScreen extends MenuSubScreen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double h, double v) {
-        if (prompt != null || menu != null) return true;
+        if (menu != null) {
+            menuScroll -= (int) Math.signum(v);
+            return true;
+        }
+        if (prompt != null) return true;
         if (modal != null && (ampliada || mx >= modalX)) {
             if (sideX >= 0 && mx >= sideX) sideScroll -= (int) Math.signum(v) * 24;
             else modalScroll -= (int) Math.signum(v) * 24;
@@ -2014,7 +2034,7 @@ final class TableroScreen extends MenuSubScreen {
             if (prompt != null) { prompt = null; return true; }
             if (modal != null) { closeModal(); return true; }
             if (changingBoard) { changingBoard = false; return true; }
-            if (jugadores) { jugadores = false; return true; }
+            if (jugadores) { jugadores = false; ranuras.clear(); return true; }
         }
         if (enter && field.isFocused()) {
             if (prompt != null) submitPrompt();

@@ -37,11 +37,16 @@ public final class Vinculos {
 
     public synchronized Map<UUID, Vinculo> todos() { return Map.copyOf(vinculos); }
 
-    /** Vincula al jugador con un miembro de Trello, o lo desvincula con {@code trello} vacío. */
-    public synchronized void poner(UUID jugador, String nombre, String trello) {
-        if (trello.isEmpty()) vinculos.remove(jugador);
-        else vinculos.put(jugador, new Vinculo(nombre, trello));
-        save();
+    /**
+     * Vincula al jugador con un miembro de Trello, o lo desvincula con {@code trello} vacío. Da false si
+     * no se pudo guardar; entonces todo queda como estaba.
+     */
+    public synchronized boolean poner(UUID jugador, String nombre, String trello) {
+        Vinculo antes = trello.isEmpty() ? vinculos.remove(jugador) : vinculos.put(jugador, new Vinculo(nombre, trello));
+        if (save()) return true;
+        if (antes == null) vinculos.remove(jugador);
+        else vinculos.put(jugador, antes);
+        return false;
     }
 
     private void load() {
@@ -60,14 +65,16 @@ public final class Vinculos {
         }
     }
 
-    private void save() {
+    private boolean save() {
         Map<String, Vinculo> raw = new LinkedHashMap<>();
         vinculos.forEach((k, v) -> raw.put(k.toString(), v));
         try {
             Files.createDirectories(file.getParent());
             Files.writeString(file, GSON.toJson(raw), StandardCharsets.UTF_8);
+            return true;
         } catch (IOException e) {
             LOG.error("No se pudieron guardar los Vínculos del Tablero en {}", file, e);
+            return false;
         }
     }
 }

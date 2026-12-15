@@ -49,6 +49,20 @@ public final class TrelloHttp implements TableroCache.Fetcher {
         return res.body();
     }
 
+    /** El tablero en el que está ahora una tarjeta o lista ({@code tipo} "cards" o "lists"); "" si ya no existe. */
+    public String idBoard(String tipo, String id, String token) throws TrelloException {
+        if (!(tipo.equals("cards") || tipo.equals("lists")) || !id.matches("[A-Za-z0-9]+"))
+            throw new TrelloException(TrelloException.Kind.RECHAZADO, "id no válido");
+        HttpResponse<String> res = send(HttpRequest.newBuilder(URI.create(API + "/" + tipo + "/" + id + "?fields=idBoard")).GET(), token);
+        if (res.statusCode() == 404) return "";
+        if (res.statusCode() != 200) throw TrelloException.fromResponse(res.statusCode(), res.body());
+        try {
+            return GSON.fromJson(res.body(), com.google.gson.JsonObject.class).get("idBoard").getAsString();
+        } catch (RuntimeException e) {
+            throw new TrelloException(TrelloException.Kind.FALLO, "respuesta no esperada de Trello");
+        }
+    }
+
     @Override
     public void apply(Cambio cambio, String token) throws TrelloException {
         HttpRequest.BodyPublisher body = cambio.params().isEmpty()

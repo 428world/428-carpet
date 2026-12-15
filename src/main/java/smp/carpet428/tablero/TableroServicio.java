@@ -13,22 +13,29 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class TableroServicio {
     public static final long FRESCO_MS = 10_000;
+    /** Tras un fallo al leer, se contesta con ese fallo este rato sin volver a preguntar a Trello. */
+    public static final long FALLO_MS = 5_000;
 
     /** Habla con Trello; se llama siempre en el hilo del servicio. */
     public interface Trello {
         String fetchRaw(String boardId) throws TrelloException;
 
         void apply(Cambio cambio) throws TrelloException;
+
+        /** El tablero al que pertenece ahora la tarjeta o lista {@code id} ({@code tipo} es "cards" o "lists"). */
+        String idBoard(String tipo, String id) throws TrelloException;
     }
 
     /** Una lectura del Tablero: la respuesta de Trello tal cual (para los clientes) y ya leída (para validar). */
-    public record Lectura(String raw, Tablero tablero, long cuando) {}
+    public record Lectura(String raw, Tablero tablero, String id, long cuando) {}
 
     private final Trello trello;
     private final Executor hilo;
     private final LongSupplier clock;
     private @Nullable Lectura ultima;
     private String ultimaDe = "";
+    private @Nullable TrelloException fallo;
+    private long falloCuando;
 
     public TableroServicio(Trello trello, Executor hilo, LongSupplier clock) {
         this.trello = trello;
@@ -52,16 +59,21 @@ public final class TableroServicio {
     }
 
     /**
-     * Rehace y aplica en Trello el cambio que pide {@code nick}. Se valida contra una copia de hace
-     * menos de un minuto (si no, se relee), y después la copia se tira para que la siguiente lectura lo tenga.
+     * Rehace y aplica en Trello el cambio que pide {@code nick}. Se valida contra una copia reciente y,
+     * como una tarjeta puede haberse ido a otro tablero desde entonces, se pregunta a Trello de qué
+     * tablero es antes de tocarla. Después la copia se tira para que la siguiente lectura lo tenga.
      * Falla con {@link IllegalArgumentException} si el cambio no es de este Tablero.
      */
     public CompletableFuture<Cambio> cambiar(String boardId, String json, String nick) {
         CompletableFuture<Cambio> out = new CompletableFuture<>();
         hilo.execute(() -> {
             try {
-                Lectura l = leerAqui(boardId, 60_000);
+                Lectura l = leerAqui(boardId, FRESCO_MS);
                 Cambio c = CambioJson.fromJson(json, l.tablero(), nick);
+                for (String[] objetivo : objetivos(c)) {
+                    if (!l.id().equals(trello.idBoard(objetivo[0], objetivo[1])))
+                        throw new IllegalArgumentException("ya no está en este Tablero");
+                }
                 try {
                     trello.apply(c);
                 } finally {
@@ -81,24 +93,62 @@ public final class TableroServicio {
     public synchronized void olvidar() {
         ultima = null;
         ultimaDe = "";
+        fallo = null;
+    }
+
+    /** Lo que toca el cambio en Trello: {tipo, id}. */
+    private static String[][] objetivos(Cambio c) {
+        return switch (c) {
+            case Cambio.Crear x -> new String[][] {{"lists", x.lista()}};
+            case Cambio.Mover x -> new String[][] {{"cards", x.tarjeta()}, {"lists", x.lista()}};
+            case Cambio.MarcarItem x -> new String[][] {{"cards", x.tarjeta()}};
+            case Cambio.NuevoItem x -> new String[][] {{"cards", x.tarjeta()}};
+            case Cambio.NuevaChecklist x -> new String[][] {{"cards", x.tarjeta()}};
+            case Cambio.Completar x -> new String[][] {{"cards", x.tarjeta()}};
+            case Cambio.Vencer x -> new String[][] {{"cards", x.tarjeta()}};
+            case Cambio.Renombrar x -> new String[][] {{"cards", x.tarjeta()}};
+            case Cambio.Describir x -> new String[][] {{"cards", x.tarjeta()}};
+            case Cambio.Archivar x -> new String[][] {{"cards", x.tarjeta()}};
+            case Cambio.Comentar x -> new String[][] {{"cards", x.tarjeta()}};
+            case Cambio.Asignar x -> new String[][] {{"cards", x.tarjeta()}};
+            case Cambio.Etiquetar x -> new String[][] {{"cards", x.tarjeta()}};
+        };
     }
 
     private Lectura leerAqui(String boardId, long fresco) throws TrelloException {
         synchronized (this) {
-            if (ultima != null && Objects.equals(ultimaDe, boardId) && clock.getAsLong() - ultima.cuando() < fresco) return ultima;
+            long ahora = clock.getAsLong();
+            if (Objects.equals(ultimaDe, boardId)) {
+                if (ultima != null && ahora - ultima.cuando() < fresco) return ultima;
+                // Si Trello acaba de fallar (o limita con un 429), no se le insiste por cada jugador.
+                if (fallo != null && ahora - falloCuando < FALLO_MS) throw fallo;
+            }
         }
-        String raw = trello.fetchRaw(boardId);
-        Tablero t;
         try {
-            t = TableroParser.parse(raw);
-        } catch (RuntimeException e) {
-            throw new TrelloException(TrelloException.Kind.FALLO, "respuesta no esperada de Trello");
+            String raw = trello.fetchRaw(boardId);
+            Tablero t;
+            String id;
+            try {
+                t = TableroParser.parse(raw);
+                id = com.google.gson.JsonParser.parseString(raw).getAsJsonObject().get("id").getAsString();
+            } catch (RuntimeException e) {
+                throw new TrelloException(TrelloException.Kind.FALLO, "respuesta no esperada de Trello");
+            }
+            Lectura l = new Lectura(raw, t, id, clock.getAsLong());
+            synchronized (this) {
+                ultima = l;
+                ultimaDe = boardId;
+                fallo = null;
+            }
+            return l;
+        } catch (TrelloException e) {
+            synchronized (this) {
+                ultima = null;
+                ultimaDe = boardId;
+                fallo = e;
+                falloCuando = clock.getAsLong();
+            }
+            throw e;
         }
-        Lectura l = new Lectura(raw, t, clock.getAsLong());
-        synchronized (this) {
-            ultima = l;
-            ultimaDe = boardId;
-        }
-        return l;
     }
 }

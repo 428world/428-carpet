@@ -21,6 +21,7 @@ import smp.carpet428.network.TableroCambioPayload;
 import smp.carpet428.network.TableroDatosPayload;
 import smp.carpet428.network.TableroHechoPayload;
 import smp.carpet428.network.TableroPedirPayload;
+import smp.carpet428.network.TableroVincularPayload;
 import smp.carpet428.tablero.Cambio;
 import smp.carpet428.tablero.CambioJson;
 import smp.carpet428.tablero.Tablero;
@@ -34,8 +35,8 @@ import smp.carpet428.tablero.TrelloException;
  * los cambios optimistas: se ven al momento y se deshacen si el servidor no los acepta.
  */
 public final class TableroCliente428 {
-    /** La caché pide un "token" para separar sesiones; aquí la sesión es el servidor. */
-    public static final String SESION = "servidor";
+    /** Sube cada vez que se sale de un servidor: lo que quedaba en cola de la conexión anterior no se manda. */
+    private static final AtomicInteger CONEXION = new AtomicInteger();
     private static final Gson GSON = new Gson();
     private static final long ESPERA_S = 30;
 
@@ -50,11 +51,13 @@ public final class TableroCliente428 {
     private static final TableroCache CACHE = new TableroCache(new TableroCache.Fetcher() {
         @Override
         public Tablero fetch(String boardId, String token) throws TrelloException {
+            vigente(token);
             return leer();
         }
 
         @Override
         public void apply(Cambio cambio, String token) throws TrelloException {
+            vigente(token);
             cambiar(cambio);
         }
     }, LECTOR, WRITER, System::currentTimeMillis);
@@ -85,6 +88,31 @@ public final class TableroCliente428 {
 
     public static TableroCache cache() { return CACHE; }
 
+    /**
+     * Lo que la caché usa como "token": no hay token en el cliente, pero separa una conexión de la
+     * siguiente para que un cambio hecho en un servidor nunca llegue a otro.
+     */
+    public static String sesion() { return "servidor-" + CONEXION.get(); }
+
+    private static void vigente(String sesion) throws TrelloException {
+        if (!sesion.equals(sesion())) throw new TrelloException(TrelloException.Kind.FALLO, "de una conexión anterior");
+    }
+
+    /** Pide al servidor cambiar un Vínculo; da "" si lo hizo, o el motivo si no. */
+    public static CompletableFuture<String> vincular(java.util.UUID jugador, String nombre, String miembro) {
+        int req = nuevoReq();
+        CompletableFuture<String> f = new CompletableFuture<>();
+        HECHOS.put(req, f);
+        if (!ClientPlayNetworking.canSend(TableroVincularPayload.ID)) {
+            HECHOS.remove(req);
+            return CompletableFuture.completedFuture(TrelloException.Kind.FALLO.name());
+        }
+        ClientPlayNetworking.send(new TableroVincularPayload(req, jugador, nombre, miembro));
+        return f.completeOnTimeout(TrelloException.Kind.FALLO.name(), ESPERA_S, TimeUnit.SECONDS)
+            .exceptionally(e -> TrelloException.Kind.FALLO.name())
+            .whenComplete((r, e) -> HECHOS.remove(req));
+    }
+
     /** El miembro de Trello vinculado a este jugador, o "" si no tiene Vínculo. */
     public static String yo() { return yo; }
 
@@ -92,6 +120,7 @@ public final class TableroCliente428 {
 
     /** Al salir de un servidor: se olvida la copia y lo que quedaba por contestar. */
     public static void clear() {
+        CONEXION.incrementAndGet();
         CACHE.clear();
         yo = "";
         vinculos = List.of();
@@ -126,12 +155,12 @@ public final class TableroCliente428 {
     }
 
     private static void cambiar(Cambio cambio) throws TrelloException {
-        String json = CambioJson.toJson(cambio);
-        if (json.length() > TableroCambioPayload.MAX_CHARS) throw new TrelloException(TrelloException.Kind.RECHAZADO, "texto demasiado largo");
+        byte[] gz = TableroCambioPayload.comprimir(CambioJson.toJson(cambio));
+        if (gz.length > TableroCambioPayload.MAX_BYTES) throw new TrelloException(TrelloException.Kind.RECHAZADO, "texto demasiado largo");
         int req = nuevoReq();
         CompletableFuture<String> f = new CompletableFuture<>();
         HECHOS.put(req, f);
-        if (!enviar(new TableroCambioPayload(req, json))) {
+        if (!enviar(new TableroCambioPayload(req, gz))) {
             HECHOS.remove(req);
             throw new TrelloException(TrelloException.Kind.FALLO, "sin conexión con el servidor");
         }
