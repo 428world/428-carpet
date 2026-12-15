@@ -43,6 +43,8 @@ public final class Carpet428Config {
     private static String trelloApiKey = "";
     /** Id del Tablero que enseña la Sección Tablero; lo cambia un OP desde el menú. */
     private static String tableroBoardId = "";
+    /** Token de la Cuenta del servidor (ADR 0003). Secreto: lo pone a mano un admin y nunca sale del servidor. */
+    private static String trelloToken = "";
 
     private Carpet428Config() {
     }
@@ -53,6 +55,7 @@ public final class Carpet428Config {
             mapMaxRequests = DEFAULT_MAP_MAX_REQUESTS;
             trelloApiKey = "";
             tableroBoardId = "";
+            trelloToken = "";
             save();
             exportSelections();
             return;
@@ -66,8 +69,9 @@ public final class Carpet428Config {
             mapMaxRequests = clampMapMaxRequests(configData == null || configData.mapMaxRequests == 2 ? DEFAULT_MAP_MAX_REQUESTS : configData.mapMaxRequests);
             trelloApiKey = configData == null || configData.trelloApiKey == null ? "" : configData.trelloApiKey.strip();
             tableroBoardId = configData == null || configData.tableroBoardId == null ? "" : configData.tableroBoardId.strip();
-            // Escribe las claves nuevas en archivos antiguos para que el admin vea dónde va la API key.
-            if (configData != null && (configData.trelloApiKey == null || configData.tableroBoardId == null)) save();
+            trelloToken = configData == null || configData.trelloToken == null ? "" : configData.trelloToken.strip();
+            // Escribe las claves nuevas en archivos antiguos para que el admin vea dónde van la API key y el token.
+            if (configData != null && (configData.trelloApiKey == null || configData.tableroBoardId == null || configData.trelloToken == null)) save();
             exportSelections();
             if (migrated && !allowedGenerationAreas.isEmpty()) { save(); Carpet428.LOGGER.info("Configuración de áreas migrada al nuevo formato (minChunk/maxChunk)."); }
         } catch (IOException | JsonParseException exception) {
@@ -90,6 +94,12 @@ public final class Carpet428Config {
     public static String getTrelloApiKey() { return trelloApiKey; }
 
     public static String getTableroBoardId() { return tableroBoardId; }
+
+    /** El token de la Cuenta del servidor. Solo para {@link smp.carpet428.tablero.TableroServicio}: nunca se manda ni se escribe en logs. */
+    public static String getTrelloToken() { return trelloToken; }
+
+    /** Si el servidor puede leer el Tablero: API key, token y Tablero puestos. */
+    public static boolean tableroListo() { return !trelloApiKey.isEmpty() && !trelloToken.isEmpty() && !tableroBoardId.isEmpty(); }
 
     public static void setTableroBoardId(String boardId) {
         tableroBoardId = boardId == null ? "" : boardId.strip();
@@ -175,7 +185,7 @@ public final class Carpet428Config {
     }
 
     public static void save() {
-        writeConfig(new ConfigData(allowedGenerationAreas, mapMaxRequests, trelloApiKey, tableroBoardId));
+        writeConfig(new ConfigData(allowedGenerationAreas, mapMaxRequests, trelloApiKey, trelloToken, tableroBoardId));
         exportSelections();
     }
 
@@ -239,13 +249,16 @@ public final class Carpet428Config {
         private final int mapMaxRequests;
         @SerializedName("trelloApiKey")
         private final String trelloApiKey;
+        @SerializedName("trelloToken")
+        private final String trelloToken;
         @SerializedName("tableroBoardId")
         private final String tableroBoardId;
 
-        private ConfigData(List<AllowedGenerationArea> allowedGenerationAreas, int mapMaxRequests, String trelloApiKey, String tableroBoardId) {
+        private ConfigData(List<AllowedGenerationArea> allowedGenerationAreas, int mapMaxRequests, String trelloApiKey, String trelloToken, String tableroBoardId) {
             this.allowedGenerationAreas = allowedGenerationAreas == null ? List.of() : List.copyOf(allowedGenerationAreas);
             this.mapMaxRequests = clampMapMaxRequests(mapMaxRequests);
             this.trelloApiKey = trelloApiKey;
+            this.trelloToken = trelloToken;
             this.tableroBoardId = tableroBoardId;
         }
     }

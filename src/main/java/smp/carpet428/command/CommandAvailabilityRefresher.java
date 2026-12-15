@@ -28,6 +28,7 @@ public final class CommandAvailabilityRefresher {
     private static boolean lastStatsEnabled;
     private static boolean lastWaypointsEnabled;
     private static String lastMapSource;
+    private static String lastTablero;
 
     private CommandAvailabilityRefresher() {
     }
@@ -52,6 +53,12 @@ public final class CommandAvailabilityRefresher {
         lastStatsEnabled = Settings428.commandStats;
         lastWaypointsEnabled = Settings428.commandWaypoints;
         lastMapSource = Settings428.mapSource;
+        lastTablero = tableroRules();
+    }
+
+    /** Las reglas del Tablero juntas: cualquier cambio reenvía el DockState. */
+    private static String tableroRules() {
+        return Settings428.tablero + "/" + Settings428.tableroCambios;
     }
 
     public static void tick(MinecraftServer server) {
@@ -74,7 +81,8 @@ public final class CommandAvailabilityRefresher {
         boolean statsEnabled = Settings428.commandStats;
         boolean waypointsEnabled = Settings428.commandWaypoints;
         String mapSource = Settings428.mapSource;
-        if (todoEnabled == lastTodoEnabled
+        String tablero = tableroRules();
+        if (Objects.equals(tablero, lastTablero) && todoEnabled == lastTodoEnabled
             && explorationManagerEnabled == lastExplorationManagerEnabled
             && explorationGuardEnabled == lastExplorationGuardEnabled
             && perimetersEnabled == lastPerimetersEnabled && finderEnabled == lastFinderEnabled && actionsEnabled == lastActionsEnabled && joinMotdEnabled == lastJoinMotdEnabled && quickDockEnabled == lastQuickDockEnabled && guideEnabled == lastGuideEnabled && projectsEnabled == lastProjectsEnabled && dimensionEnabled == lastDimensionEnabled && botInventoryEnabled == lastBotInventoryEnabled && Objects.equals(cameraMode, lastCameraMode) && hatEnabled == lastHatEnabled && carefulBreakEnabled == lastCarefulBreakEnabled && viewInventoryEnabled == lastViewInventoryEnabled && statsEnabled == lastStatsEnabled && waypointsEnabled == lastWaypointsEnabled && Objects.equals(mapSource, lastMapSource)) {
@@ -101,6 +109,7 @@ public final class CommandAvailabilityRefresher {
         lastStatsEnabled = statsEnabled;
         lastWaypointsEnabled = waypointsEnabled;
         lastMapSource = mapSource;
+        lastTablero = tablero;
         if (statsTurnedOn) {
             PlayerRegistryStore.scanFull(server);
         }

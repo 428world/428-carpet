@@ -11,11 +11,15 @@ _Avoid_: pestaña, tab, tile
 ## Tablero
 
 **Tablero**:
-El tablero de Trello del servidor, que cada jugador ve y cambia desde su **Sección** del menú con su **Sesión de Trello**. Hay uno solo, y lo elige un OP.
-_Avoid_: Trello, kanban, board
+El tablero de Trello del servidor, que cada jugador ve y cambia desde su **Sección** del menú. El servidor lo lee y lo cambia con la **Cuenta del servidor**. Hay uno solo, y lo elige un O**Cuenta del servidor**:
+La cuenta de Trello de los admins con la que el servidor lee y cambia el **Tablero** por todos. Su token solo lo tiene el servidor.
+_Avoid_: bot, token, sesión
 
-**Sesión de Trello**:
-La autorización que da un jugador, con su propia cuenta de Trello, para que su cliente lea y cambie el **Tablero**. Es de cada jugador y no se comparte. Las iniciadas antes de la escritura son de solo lectura hasta que se vuelve a iniciar sesión.
+**Vínculo**:
+Qué miembro de Trello es cada jugador. Lo pone un OP desde el juego y sirve para asignar **Tarjetas**.
+_Avoid_: mapeo, enlace
+
+ón.
 _Avoid_: login, token, cuenta
 
 **Lista**:

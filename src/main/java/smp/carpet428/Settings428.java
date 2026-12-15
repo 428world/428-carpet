@@ -38,9 +38,13 @@ public class Settings428 {
     @Rule(categories = {"428", RuleCategory.COMMAND})
     public static boolean commandViewInventory = true;
 
-    /** Sección Tablero: el Tablero de Trello del servidor (trelloApiKey y tableroBoardId en carpet428.json). */
+    /** Sección Tablero: el Tablero de Trello del servidor (trelloApiKey, trelloToken y tableroBoardId en carpet428.json). */
     @Rule(categories = {"428", RuleCategory.FEATURE})
     public static boolean tablero = true;
+
+    /** Quién puede cambiar el Tablero desde el juego; en Trello lo hace la Cuenta del servidor (ADR 0003). */
+    @Rule(categories = {"428", RuleCategory.FEATURE}, options = {"all", "op", "off"})
+    public static String tableroCambios = "all";
 
     @Rule(categories = {"428", RuleCategory.COMMAND})
     public static boolean commandWaypoints = true;

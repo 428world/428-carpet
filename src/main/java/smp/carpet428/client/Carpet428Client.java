@@ -48,6 +48,7 @@ public final class Carpet428Client implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        TableroCliente428.register();
         ClientPlayNetworking.registerGlobalReceiver(BotOpenPayload.ID, (payload, context) ->
             setPendingBotOpen(payload.syncId(), payload.data())
         );
@@ -172,8 +173,7 @@ public final class Carpet428Client implements ClientModInitializer {
     private static void clearClientSession(net.minecraft.client.Minecraft client, boolean refreshDock) {
         PerimeterGuide.clear();
         if (!refreshDock) {
-            TrelloSession428.clearCache();
-            TrelloLogin428.cancel();
+            TableroCliente428.clear();
         }
         PerimeterHudOverlay.clear();
         MaterialsHudOverlay.clear();

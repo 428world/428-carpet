@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 /** Separacion entre reglas del mod (428) y reglas de juego (AECarpet). */
 class SettingsSplitTest {
     private static final Set<String> DEL_MOD = Set.of(
-        "syncmaticaSync", "tablero", "quickDock", "todoList", "joinMotd",
+        "syncmaticaSync", "tablero", "tableroCambios", "quickDock", "todoList", "joinMotd",
         "commandStats", "commandPerimeters", "commandProjects", "commandFinder", "commandActions",
         "commandGuide", "commandViewInventory", "commandWaypoints",
         "explorationManager", "mapShowAllPlayers", "mapSource");

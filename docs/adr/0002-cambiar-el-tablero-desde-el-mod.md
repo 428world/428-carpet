@@ -1,5 +1,7 @@
 # Cada jugador cambia el Tablero con su propia Sesión de Trello
 
+> Sustituida por la [ADR 0003](0003-el-servidor-lee-y-cambia-el-tablero.md): ahora el servidor lee y cambia el Tablero con la Cuenta del servidor.
+
 Desde el mod se puede cambiar el **Tablero**, no solo verlo: arrastrar tarjetas entre Listas o dentro de una, poner y quitar etiquetas y miembros, poner, cambiar o quitar el vencimiento, marcarlo como completado, crear checklists, marcar y añadir sus elementos, cambiar el título y la descripción, comentar, archivar y crear tarjetas. Como en Trello, se hace con gestos (arrastrar, clic derecho sobre una tarjeta) y con desplegables en la tarjeta abierta. Cada cambio lo manda el cliente del jugador directamente a la API de Trello con su **Sesión de Trello**, así que en Trello queda hecho por su cuenta y Trello decide si puede hacerlo. El servidor no interviene ni se entera.
 
 ## Considered Options
