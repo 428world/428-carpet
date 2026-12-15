@@ -25,4 +25,21 @@ public record TableroDatosPayload(int req, String error, byte[] tablero, String 
         buffer -> new TableroDatosPayload(buffer.readVarInt(), buffer.readUtf(64), buffer.readByteArray(MAX_BYTES),
             buffer.readUtf(64), buffer.readUtf(32_000)));
     @Override public Type<? extends CustomPacketPayload> type() { return ID; }
+
+    // Un record compara los arrays por referencia: se comparan por contenido.
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof TableroDatosPayload p && req == p.req && error.equals(p.error)
+            && java.util.Arrays.equals(tablero, p.tablero) && yo.equals(p.yo) && vinculos.equals(p.vinculos);
+    }
+
+    @Override
+    public int hashCode() {
+        return java.util.Objects.hash(req, error, java.util.Arrays.hashCode(tablero), yo, vinculos);
+    }
+
+    @Override
+    public String toString() {
+        return "TableroDatosPayload[req=" + req + ", error=" + error + ", tablero=" + tablero.length + " bytes, yo=" + yo + "]";
+    }
 }
