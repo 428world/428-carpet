@@ -31,6 +31,10 @@ Nombres de Mojang (sin mappings), Java 25, Loom sin remapeo. Trampas que convien
 - **Widgets:** `visible` es protegido: `isVisible()` / `setVisible(...)`.
 - **Texturas:** sin `DynamicTexture`; `TextureResources.from2dImage` + `ExternalTextureProvider`, y la textura se cierra a mano (`MapTileLayer`). Los blits usan `GuiPipeline.TEXTURED`.
 - **Comandos:** `SharedSuggestionProvider` pasa a `SuggestionContext`; `Commands` ya no da el dispatcher y copia el árbol al construirse, así que los parches al árbol van en `CommandsMixin`. Para ejecutar: `performPrefixedCommand` con `withCallback`.
+- **Registro de comandos:** Fabric rechaza al registrar (y el mundo no carga, con "datos corruptos") todo lo que no sea de vanilla:
+  - `requires(...)`: `CommandHelper.requireCondition(() -> regla)` de Carpet para reglas, `Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS)` para op, `CommandHelper.andRequirements` para las dos. Nada de lambdas propias.
+  - Argumentos: `IntegerArgument.integer`, `StringArgument.word`/`greedyString`, `BooleanArgument.bool` en vez de los `*ArgumentType` de Brigadier (los `get*` de Brigadier siguen valiendo).
+  - `suggests(...)`: envolver con `Sugerencias428.servidor(...)`.
 - **Biomas por bloque:** `getBiome(x, y, z)` va en coordenadas de bloque y en disco cada sección guarda 16³ biomas (los chunks sin convertir aún traen 4³; `MapPainter` lee los dos).
 - **Slots** piden su `Slot.Section`; el muñeco del inventario está en `EntityPortraitWidget`.
 
