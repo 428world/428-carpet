@@ -117,6 +117,21 @@ public final class DockConfigScreen extends UiScreen {
         int chrome = 44 + 12 + 12 + 22;
         rowH = 20;
         while (rowH > 14 && chrome + Math.max(columnH(left), columnH(right)) > height - 16) rowH--;
+        // Si ni con filas de 14 cabe, pasa grupos de la columna más alta a la otra mientras baje la altura:
+        // así el pie no tapa (ni recibe los clics de) las últimas filas.
+        while (chrome + Math.max(columnH(left), columnH(right)) > height - 16) {
+            List<Group> tall = columnH(left) >= columnH(right) ? left : right;
+            List<Group> other = tall == left ? right : left;
+            if (tall.size() < 2) break;
+            int before = Math.max(columnH(left), columnH(right));
+            Group g = tall.remove(tall.size() - 1);
+            other.add(g);
+            if (Math.max(columnH(left), columnH(right)) >= before) {
+                other.remove(other.size() - 1);
+                tall.add(g);
+                break;
+            }
+        }
         computePanel(500, chrome + Math.max(columnH(left), columnH(right)));
         drawWindowFrame(c, "Dock de Tab", "Elige qué quieres ver al mantener Tab");
         drawCloseButton(c, mx, my);
