@@ -35,6 +35,9 @@ public class Carpet428Settings {
     @Rule(categories = {"CARPET428", RuleCategory.COMMAND})
     public static boolean commandHat = true;
 
+    @Rule(categories = {"CARPET428", RuleCategory.COMMAND})
+    public static boolean commandHere = true;
+
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE, RuleCategory.COMMAND})
     public static boolean carefulBreak = true;
 

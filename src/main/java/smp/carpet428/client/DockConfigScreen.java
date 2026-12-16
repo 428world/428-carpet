@@ -76,6 +76,7 @@ public final class DockConfigScreen extends UiScreen {
         if (s.dimension) quick.add(new Option("dims", "Dimensiones", "Overworld, Nether y End (en creativo o espectador)", new ItemStack(Items.GRASS_BLOCK)));
         if (s.cameraMode != null && !"off".equals(s.cameraMode)) quick.add(new Option("cs", "Cámara (/cs)", "Modo cámara", new ItemStack(Items.ENDER_EYE)));
         if (s.carefulBreak) quick.add(new Option("cb", "Rotura cuidadosa", "Interruptor de Careful break", new ItemStack(Items.DIAMOND_PICKAXE)));
+        if (s.here) quick.add(new Option("here", "Brillar (/here)", "Brillas 20 segundos para que te encuentren", new ItemStack(Items.GLOWSTONE_DUST)));
         if (!quick.isEmpty()) out.add(new Group("FILA RÁPIDA", quick));
 
         List<Option> panels = new ArrayList<>();

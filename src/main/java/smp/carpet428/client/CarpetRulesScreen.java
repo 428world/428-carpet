@@ -70,6 +70,7 @@ public final class CarpetRulesScreen extends UiScreen {
         Map.entry("commandProjects", "Comandos"),
         Map.entry("commandDimension", "Comandos"),
         Map.entry("commandHat", "Comandos"),
+        Map.entry("commandHere", "Comandos"),
         Map.entry("commandViewInventory", "Comandos"),
         Map.entry("commandStats", "Comandos"),
         Map.entry("commandWaypoints", "Comandos"),

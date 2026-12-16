@@ -65,6 +65,8 @@ public class Carpet428Extension implements CarpetExtension {
             Map.entry("carpet.rule.cameraMode.desc", "Enables /cs survival-friendly spectator mode: off, on, or restrictive (blocks entering in danger)."),
             Map.entry("carpet.rule.commandHat.name", "Command Hat"),
             Map.entry("carpet.rule.commandHat.desc", "Allows equipping the held item onto the head slot using /hat."),
+            Map.entry("carpet.rule.commandHere.name", "Command Here"),
+            Map.entry("carpet.rule.commandHere.desc", "Enables /here, which makes the player glow for 20 seconds so others can find them. It does not share coordinates."),
             Map.entry("carpet.rule.carefulBreak.name", "Careful Break"),
             Map.entry("carpet.rule.carefulBreak.desc", "Enables /carefulbreak <off|sneak|always> so players can choose to collect mined block drops directly into their inventory."),
             Map.entry("carpet.rule.reloadFakePlayers.name", "Reload Fake Players"),
