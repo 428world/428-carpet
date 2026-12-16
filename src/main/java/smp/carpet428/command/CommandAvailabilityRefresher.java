@@ -23,6 +23,7 @@ public final class CommandAvailabilityRefresher {
     private static boolean lastBotInventoryEnabled;
     private static String lastCameraMode;
     private static boolean lastHatEnabled;
+    private static boolean lastHereEnabled;
     private static boolean lastCarefulBreakEnabled;
     private static boolean lastViewInventoryEnabled;
     private static boolean lastStatsEnabled;
@@ -48,6 +49,7 @@ public final class CommandAvailabilityRefresher {
         lastBotInventoryEnabled = Carpet428Settings.editBotInventory;
         lastCameraMode = Carpet428Settings.cameraMode;
         lastHatEnabled = Carpet428Settings.commandHat;
+        lastHereEnabled = Carpet428Settings.commandHere;
         lastCarefulBreakEnabled = Carpet428Settings.carefulBreak;
         lastViewInventoryEnabled = Settings428.commandViewInventory;
         lastStatsEnabled = Settings428.commandStats;
@@ -76,6 +78,7 @@ public final class CommandAvailabilityRefresher {
         boolean botInventoryEnabled = Carpet428Settings.editBotInventory;
         String cameraMode = Carpet428Settings.cameraMode;
         boolean hatEnabled = Carpet428Settings.commandHat;
+        boolean hereEnabled = Carpet428Settings.commandHere;
         boolean carefulBreakEnabled = Carpet428Settings.carefulBreak;
         boolean viewInventoryEnabled = Settings428.commandViewInventory;
         boolean statsEnabled = Settings428.commandStats;
@@ -85,7 +88,7 @@ public final class CommandAvailabilityRefresher {
         if (Objects.equals(tablero, lastTablero) && todoEnabled == lastTodoEnabled
             && explorationManagerEnabled == lastExplorationManagerEnabled
             && explorationGuardEnabled == lastExplorationGuardEnabled
-            && perimetersEnabled == lastPerimetersEnabled && finderEnabled == lastFinderEnabled && actionsEnabled == lastActionsEnabled && joinMotdEnabled == lastJoinMotdEnabled && quickDockEnabled == lastQuickDockEnabled && guideEnabled == lastGuideEnabled && projectsEnabled == lastProjectsEnabled && dimensionEnabled == lastDimensionEnabled && botInventoryEnabled == lastBotInventoryEnabled && Objects.equals(cameraMode, lastCameraMode) && hatEnabled == lastHatEnabled && carefulBreakEnabled == lastCarefulBreakEnabled && viewInventoryEnabled == lastViewInventoryEnabled && statsEnabled == lastStatsEnabled && waypointsEnabled == lastWaypointsEnabled && Objects.equals(mapSource, lastMapSource)) {
+            && perimetersEnabled == lastPerimetersEnabled && finderEnabled == lastFinderEnabled && actionsEnabled == lastActionsEnabled && joinMotdEnabled == lastJoinMotdEnabled && quickDockEnabled == lastQuickDockEnabled && guideEnabled == lastGuideEnabled && projectsEnabled == lastProjectsEnabled && dimensionEnabled == lastDimensionEnabled && botInventoryEnabled == lastBotInventoryEnabled && Objects.equals(cameraMode, lastCameraMode) && hatEnabled == lastHatEnabled && hereEnabled == lastHereEnabled && carefulBreakEnabled == lastCarefulBreakEnabled && viewInventoryEnabled == lastViewInventoryEnabled && statsEnabled == lastStatsEnabled && waypointsEnabled == lastWaypointsEnabled && Objects.equals(mapSource, lastMapSource)) {
             return;
         }
 
@@ -104,6 +107,7 @@ public final class CommandAvailabilityRefresher {
         lastBotInventoryEnabled = botInventoryEnabled;
         lastCameraMode = cameraMode;
         lastHatEnabled = hatEnabled;
+        lastHereEnabled = hereEnabled;
         lastCarefulBreakEnabled = carefulBreakEnabled;
         lastViewInventoryEnabled = viewInventoryEnabled;
         lastStatsEnabled = statsEnabled;

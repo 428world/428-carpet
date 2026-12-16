@@ -105,6 +105,7 @@ public final class ScreenOpenNetworking {
         state.cameraMode = Carpet428Settings.cameraMode;
         state.carefulBreak = Carpet428Settings.carefulBreak;
         state.carefulBreakMode = Carpet428Settings.carefulBreak ? CarefulBreakStore.getMode(player.getUUID()) : "off";
+        state.here = Carpet428Settings.commandHere;
         state.showJoinBanner = showJoinBanner && Settings428.joinMotd;
         state.projects = Settings428.commandProjects;
         state.guide = Settings428.commandGuide;
@@ -174,6 +175,7 @@ public final class ScreenOpenNetworking {
         public String cameraMode = "off";
         public boolean carefulBreak;
         public String carefulBreakMode = "off";
+        public boolean here;
         public boolean showJoinBanner;
         public boolean projects;
         public boolean guide;

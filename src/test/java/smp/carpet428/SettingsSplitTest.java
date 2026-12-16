@@ -23,7 +23,7 @@ class SettingsSplitTest {
         "instamineDeepslate", "allowUnlimitedPlayerSpeed", "naturalIceFormation", "phantomSpawning",
         "endermanGriefing", "updateSuppressionCrashFix", "aeStackableShulkersFixes",
         "reloadFakePlayers", "editBotInventory", "allowPlayerExploration",
-        "commandHat", "commandDimension", "cameraMode", "carefulBreak");
+        "commandHat", "commandHere", "commandDimension", "cameraMode", "carefulBreak");
 
     private static Set<String> rules(Class<?> cls, String category) {
         Set<String> names = new TreeSet<>();

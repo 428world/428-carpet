@@ -11,6 +11,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.Item;
@@ -73,6 +74,8 @@ public final class DockOverlay428 {
 
     /** Se crean al primer uso: un ItemStack en un campo estático revienta si la clase carga antes que los registros. */
     private static ItemStack csIcon, cbIcon;
+    /** Personaje con contorno blanco, como el efecto de brillo. */
+    private static final Identifier HERE_TEX = Carpet428.id("textures/gui/here.png");
     private static final DimButton[] DIMENSIONS = {
         new DimButton("Overworld", "minecraft:overworld", "overworld", Carpet428.id("textures/gui/dim_overworld.png"), Theme428.TEXT_PRIMARY),
         new DimButton("Nether", "minecraft:the_nether", "nether", Carpet428.id("textures/gui/dim_nether.png"), 0xFFD452FF),
@@ -169,6 +172,10 @@ public final class DockOverlay428 {
         return client != null && client.player != null && cachedState.carefulBreak;
     }
 
+    private static boolean canShowHere(Minecraft client) {
+        return client != null && client.player != null && cachedState.here && !client.player.isSpectator();
+    }
+
     private static boolean canShowDimensions(Minecraft client) {
         return cachedState.dimension
             && client != null
@@ -182,6 +189,7 @@ public final class DockOverlay428 {
             || cachedState.todoList
             || canShowCamera(client)
             || canShowCarefulBreak(client)
+            || canShowHere(client)
             || canShowDimensions(client);
     }
 
@@ -302,6 +310,7 @@ public final class DockOverlay428 {
     private static List<MicroItem> buildMicroToolbar(Minecraft client) {
         boolean showCs = canShowCamera(client) && DockConfig428.shows("cs");
         boolean showCb = canShowCarefulBreak(client) && DockConfig428.shows("cb");
+        boolean showHere = canShowHere(client) && DockConfig428.shows("here");
         boolean showDim = canShowDimensions(client) && DockConfig428.shows("dims");
         List<MicroItem> items = new ArrayList<>();
         int cursor = 0;
@@ -354,6 +363,21 @@ public final class DockOverlay428 {
             };
             items.add(new MicroItem(false, cursor, DIM_TILE_W, "cb:" + nextMode, null, null, cbIcon(), accent, active,
                 "Rotura cuidadosa: " + modeName));
+            cursor += DIM_TILE_W;
+        }
+
+        // Al lado de Rotura cuidadosa (y de la cámara); separador solo si va justo tras las dimensiones.
+        if (showHere) {
+            if (!items.isEmpty()) {
+                if (showCs || showCb) cursor += DIM_TILE_GAP;
+                else {
+                    items.add(new MicroItem(true, cursor, MICRO_SEP_W, null, null, null, ItemStack.EMPTY, 0, false, null));
+                    cursor += MICRO_SEP_W;
+                }
+            }
+            boolean active = client.player != null && client.player.hasEffect(MobEffects.GLOWING);
+            items.add(new MicroItem(false, cursor, DIM_TILE_W, "here", null, HERE_TEX, ItemStack.EMPTY, 0xFFFFFFFF, active,
+                "Brillar 20 s (/here)"));
             cursor += DIM_TILE_W;
         }
         return items;
@@ -1087,6 +1111,8 @@ public final class DockOverlay428 {
         if ("cs".equals(item.action)) {
             client.player.connection.sendCommand("cs");
             closeAfterAction(client, true);
+        } else if ("here".equals(item.action)) {
+            client.player.connection.sendCommand("here");
         } else if (item.action.startsWith("cb:")) {
             String nextMode = item.action.substring(3);
             cachedState.carefulBreakMode = nextMode;

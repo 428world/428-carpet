@@ -186,6 +186,7 @@ public class Carpet428 implements ModInitializer {
 			DimensionCommand.register(dispatcher);
 			CameraModeCommand.register(dispatcher);
 			HatCommand.register(dispatcher);
+			smp.carpet428.command.HereCommand.register(dispatcher);
 			CarefulBreakCommand.register(dispatcher);
 			ViewInventoryCommand.register(dispatcher);
 			StatsCommand.register(dispatcher);
