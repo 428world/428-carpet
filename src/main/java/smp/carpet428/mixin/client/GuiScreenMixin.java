@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import smp.carpet428.client.GuiScale428;
 import smp.carpet428.client.Menu428Screen;
 
-/** En 26.x la pantalla abierta vive en {@link Gui}: escala fija del mod y vuelta al menú 428 con Esc. */
+/** En 26.x la pantalla abierta vive en {@link Gui}: escala del mod y vuelta al menú 428 con Esc. */
 @Mixin(Gui.class)
 public abstract class GuiScreenMixin {
     @Shadow @Final private Minecraft minecraft;

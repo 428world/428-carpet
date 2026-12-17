@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import smp.carpet428.client.GuiScale428;
 
-/** Mantiene la escala fija del mod al cambiar el tamaño de la ventana con una pantalla suya abierta. */
+/** Mantiene la escala del mod al cambiar el tamaño de la ventana con una pantalla suya abierta. */
 @Mixin(Minecraft.class)
 public abstract class MinecraftClientMixin {
     @Shadow @Final private Window window;
