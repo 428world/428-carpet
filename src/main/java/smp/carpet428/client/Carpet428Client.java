@@ -55,7 +55,6 @@ public final class Carpet428Client implements ClientModInitializer {
         MaterialsHudOverlay.load();
         PerimeterGuide.register();
         ChestGuide.register();
-        GuiScale428.load();
         LogoButton428.register();
         ScreenKeybinds.register();
         // Guides and list selections belong to this connection only, never to the next /server target.

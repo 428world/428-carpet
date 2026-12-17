@@ -663,7 +663,7 @@ public final class DockOverlay428 {
 
     /** Alto que ocupan la hotbar, la vida y la armadura de Minecraft, en unidades de la escala del mod. */
     static int hudReserve(Minecraft client) {
-        int vanilla = client.getWindow().getGuiScale(), mod = GuiScale428.hudScale(client);
+        int vanilla = client.getWindow().getGuiScale(), mod = GuiScale428.modScale(client);
         return Math.max(48, (int) Math.ceil(52.0 * vanilla / mod));
     }
 
