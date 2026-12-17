@@ -52,4 +52,16 @@ class GuiScale428Test {
     void conUnicodeForzadaUnaEscalaImparSeRedondeaALaParDeAbajo() {
         assertEquals(2, GuiScale428.effectiveScale(1920, 1080, 3, true));
     }
+
+    @Test
+    void conUnicodeForzadaUnaEscalaParNoCambia() {
+        assertEquals(2, GuiScale428.effectiveScale(1920, 1080, 2, true));
+        assertEquals(4, GuiScale428.effectiveScale(2560, 1440, 4, true));
+    }
+
+    @Test
+    void conUnicodeForzadaLaEscala1SeQuedaEn1() {
+        assertEquals(1, GuiScale428.effectiveScale(1920, 1080, 1, true));
+        assertEquals(1, GuiScale428.effectiveScale(800, 500, AUTO, true));
+    }
 }
