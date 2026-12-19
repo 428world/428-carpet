@@ -1,5 +1,7 @@
 # El servidor lee y cambia el Tablero con la Cuenta del servidor
 
+> Sustituida por la [ADR 0004](0004-sesion-por-jugador-y-solo-lectura-por-el-servidor.md): cada jugador cambia el Tablero con su Sesión de Trello y el servidor solo lo lee para quien no la tiene.
+
 Sustituye a las ADR 0001 y 0002. Ya no hay Sesión de Trello por jugador: el servidor guarda el token de una cuenta de Trello de los admins (la **Cuenta del servidor**), lee el **Tablero** y hace los cambios por todos. Quien entra al servidor ve y cambia el Tablero sin tener cuenta de Trello ni iniciar sesión. Para poder asignar Tarjetas, un OP vincula desde el juego cada jugador con su miembro de Trello (**Vínculo**).
 
 ## Por qué

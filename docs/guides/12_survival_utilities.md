@@ -17,6 +17,7 @@ Conjunto de herramientas QoL para movilidad, construcción técnica y administra
 ```
 
 - **`add`:** Si omites `[pos]`, guarda tu posición y dimensión actuales.
+- **Desde el mapa:** Clic derecho en cualquier punto del mapa de exploración → **Waypoint**.
 - **`list`:** Lista todos los waypoints globales con botones clicables `[TP]` (solo en creativo) y `[X]`.
 - **`tp`:** Solo disponible en modo creativo.
 

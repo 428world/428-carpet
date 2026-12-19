@@ -43,7 +43,7 @@ public final class Carpet428Config {
     private static String trelloApiKey = "";
     /** Id del Tablero que enseña la Sección Tablero; lo cambia un OP desde el menú. */
     private static String tableroBoardId = "";
-    /** Token de la Cuenta del servidor (ADR 0003). Secreto: lo pone a mano un admin y nunca sale del servidor. */
+    /** Token de la Cuenta del servidor (ADR 0004): lee el Tablero para quien no inicia sesión. Secreto: lo pone a mano un admin y nunca sale del servidor. */
     private static String trelloToken = "";
 
     private Carpet428Config() {

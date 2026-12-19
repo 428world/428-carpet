@@ -91,6 +91,14 @@ public final class WaypointStore {
         save();
     }
 
+    /** Guarda el waypoint; si sustituye a otro con el mismo nombre, conserva su color y su icono. */
+    public static synchronized void putKeepingLook(Waypoint wp) {
+        Waypoint previous = wp == null ? null : get(wp.name);
+        if (previous != null && previous.color != null) wp.color = previous.color;
+        if (previous != null && previous.icon != null) wp.icon = previous.icon;
+        put(wp);
+    }
+
     public static synchronized boolean remove(String name) {
         if (name == null) return false;
         Waypoint removed = waypoints.remove(name.trim().toLowerCase(Locale.ROOT));

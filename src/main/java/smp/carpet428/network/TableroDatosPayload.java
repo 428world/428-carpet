@@ -8,7 +8,7 @@ import smp.carpet428.Carpet428;
 /**
  * El Tablero para un jugador: la respuesta de Trello comprimida con gzip, o el error.
  * {@code yo} es el miembro de Trello vinculado a este jugador ("" si no tiene Vínculo) y
- * {@code vinculos} todos los Vínculos en JSON, para la lista de "Jugadores".
+ * {@code vinculos} todos los Vínculos en JSON, para enseñar la cara y el nick de cada miembro.
  */
 public record TableroDatosPayload(int req, String error, byte[] tablero, String yo, String vinculos) implements CustomPacketPayload {
     /** Lo más grande que cabe en un paquete al cliente, con margen. */

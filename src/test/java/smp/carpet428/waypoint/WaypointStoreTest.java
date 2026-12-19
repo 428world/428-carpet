@@ -61,6 +61,21 @@ class WaypointStoreTest {
     }
 
     @Test
+    void moverUnWaypointConservaSuColorYSuIcono() {
+        WaypointStore.Waypoint a = wp("TestMover");
+        a.color = "verde";
+        a.icon = "minecraft:stone";
+        WaypointStore.put(a);
+        WaypointStore.Waypoint b = wp("testmover");
+        b.x = 9;
+        WaypointStore.putKeepingLook(b);
+        WaypointStore.Waypoint now = WaypointStore.get("TestMover");
+        assertEquals(9, now.x);
+        assertEquals("verde", now.color);
+        assertEquals("minecraft:stone", now.icon);
+    }
+
+    @Test
     void noSeGuardanWaypointsConNombreInvalido() {
         WaypointStore.put(wp("con espacio"));
         WaypointStore.put(null);

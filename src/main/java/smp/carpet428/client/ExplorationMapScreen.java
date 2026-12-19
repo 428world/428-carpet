@@ -100,15 +100,19 @@ final class ExplorationMapScreen extends UiScreen {
     private ExplorationMapOpenPayload.Area editingArea;
 
     /** Qué se crea con el área marcada con clic derecho. */
-    enum Kind { ZONE, PERIMETER, STORAGE }
+    enum Kind { WAYPOINT, ZONE, PERIMETER, STORAGE }
     private static final int PROJECT_ROW_H = 14;
     private static final int PROJECT_ROWS = 5;
     /** Tipo del formulario abierto; null con el formulario abierto es el menú para elegir qué crear. */
     private Kind formKind = Kind.ZONE;
     /** Selección en bloques; las de chunk (selStartChunkX…) se sacan de aquí para las zonas. */
     private int selStartX, selStartZ, selEndX, selEndZ;
-    private UiTextField yMinField, yMaxField;
-    private UiButton zoneChoice, perimeterChoice, storageChoice;
+    private UiTextField yMinField, yMaxField, wpYField;
+    /** Zona ya creada sobre la que se ha hecho clic derecho sin arrastrar: el menú ofrece editarla. */
+    private ExplorationMapOpenPayload.Area clickedArea;
+    /** Nombre de un waypoint que ya existe y que se moverá si se confirma otra vez. */
+    private String moveArmed;
+    private UiButton waypointChoice, zoneChoice, perimeterChoice, storageChoice;
     private String storageProject;
     private double projectScroll;
     private String formError = "";
@@ -357,7 +361,19 @@ final class ExplorationMapScreen extends UiScreen {
         }
         yMinField.setValue(oldYMin);
         yMaxField.setValue(oldYMax);
-        zoneChoice = UiButton.secondary(0, 0, 100, 20, "Zona de exploración", b -> openKind(Kind.ZONE));
+        String oldWpY = wpYField != null ? wpYField.getValue() : "";
+        wpYField = new UiTextField(font, 0, 0, 50, 19, "auto");
+        wpYField.setMaxLength(5);
+        wpYField.setFilter(v -> v.matches("-?\\d{0,4}"));
+        wpYField.setValue(oldWpY);
+        addWidget(wpYField);
+        waypointChoice = UiButton.secondary(0, 0, 100, 20, "Waypoint", b -> openKind(Kind.WAYPOINT));
+        waypointChoice.setTooltip(Tooltip.create(Component.literal("Punto con nombre que ven todos, en el sitio del clic")));
+        addRenderableWidget(waypointChoice);
+        zoneChoice = UiButton.secondary(0, 0, 100, 20, "Zona de exploración", b -> {
+            if (clickedArea == null) openKind(Kind.ZONE);
+            else editClickedArea();
+        });
         zoneChoice.setTooltip(Tooltip.create(Component.literal("Zona donde se puede generar terreno nuevo (se ajusta a chunks)")));
         perimeterChoice = UiButton.secondary(0, 0, 100, 20, "Perímetro", b -> openKind(Kind.PERIMETER));
         perimeterChoice.setTooltip(Tooltip.create(Component.literal("Área para contar y buscar bloques, con precisión de bloque")));
@@ -482,7 +498,10 @@ final class ExplorationMapScreen extends UiScreen {
         deleteButton.setTooltip(Tooltip.create(Component.literal(deleteArmed ? "Pulsa otra vez para borrar la zona" : "Borrar la zona")));
 
         nameField.setBoxBounds(formX + 12, formY + 40 + snapRowH(), formW - 24, 19);
-        nameField.setVisible(formOpen && (formKind == Kind.ZONE || formKind == Kind.PERIMETER));
+        nameField.setVisible(formOpen && formKind != null && formKind != Kind.STORAGE);
+        wpYField.setBoxBounds(formX + 62, formY + 66, 52, 19);
+        wpYField.setVisible(formOpen && formKind == Kind.WAYPOINT);
+        zoneChoice.setLabel(clickedArea == null ? "Zona de exploración" : Theme428.ellipsize(font, "Editar la zona " + clickedArea.name(), formW - 36));
         boolean yRow = formOpen && (formKind == Kind.PERIMETER || formKind == Kind.STORAGE);
         int yRowY = yRowY();
         yMinField.setBoxBounds(formX + 62, yRowY, 52, 19);
@@ -607,12 +626,12 @@ final class ExplorationMapScreen extends UiScreen {
 
     /** El selector de precisión va dentro del formulario si hay una selección nueva; si no, abajo a la izquierda del mapa. */
     private boolean snapInForm() {
-        return formOpen && formKind != null && editingArea == null;
+        return formOpen && formKind != null && formKind != Kind.WAYPOINT && editingArea == null;
     }
 
     private void layoutSnapButtons(boolean bar) {
         boolean inForm = snapInForm();
-        boolean show = inForm || (bar && (pickKind != null || !allowedKinds().isEmpty()));
+        boolean show = inForm || (bar && (pickKind != null || marksAreas()));
         int x = inForm ? formX + 12 + font.width("Precisión") + 8 : mapL + 6;
         int y = inForm ? formY + 38 : mapB - 6 - 16;
         for (Snap mode : Snap.values()) {
@@ -632,6 +651,7 @@ final class ExplorationMapScreen extends UiScreen {
 
     private UiButton choiceButton(Kind k) {
         return switch (k) {
+            case WAYPOINT -> waypointChoice;
             case ZONE -> zoneChoice;
             case PERIMETER -> perimeterChoice;
             case STORAGE -> storageChoice;
@@ -640,18 +660,26 @@ final class ExplorationMapScreen extends UiScreen {
 
     /** Lo que este jugador puede crear con una selección, según sus permisos y las reglas del servidor. */
     private List<Kind> allowedKinds() {
-        List<Kind> out = new ArrayList<>(3);
+        List<Kind> out = new ArrayList<>(4);
         var state = DockOverlay428.state();
         boolean canSelection = ClientPlayNetworking.canSend(MapSelectionPayload.ID);
+        if (state.waypoints && state.waypointsFromMap && canSelection) out.add(Kind.WAYPOINT);
         if (isOp()) out.add(Kind.ZONE);
         if (state.perimeters && canSelection) out.add(Kind.PERIMETER);
         if (state.projects && isOp() && canSelection) out.add(Kind.STORAGE);
         return out;
     }
 
+    /** Si puede crear algo que ocupe un área; un waypoint es solo un punto. */
+    private boolean marksAreas() {
+        for (Kind k : allowedKinds()) if (k != Kind.WAYPOINT) return true;
+        return false;
+    }
+
     private int formHeight() {
         if (!formOpen || formKind == null) return 44 + 24 * Math.max(1, allowedKinds().size()) + 6;
         return snapRowH() + switch (formKind) {
+            case WAYPOINT -> 130;
             case ZONE -> 96;
             case PERIMETER -> 124;
             case STORAGE -> 38 + PROJECT_ROWS * PROJECT_ROW_H + 6 + 19 + 8 + 36;
@@ -678,6 +706,7 @@ final class ExplorationMapScreen extends UiScreen {
         if (awaitingSince != 0) return "Enviando…";
         if (formKind == null) return "";
         return switch (formKind) {
+            case WAYPOINT -> moveArmed != null && moveArmed.equalsIgnoreCase(nameField.getValue().trim()) ? "Moverlo aquí" : "Crear waypoint";
             case ZONE -> editingArea == null ? "Crear zona" : "Guardar";
             case PERIMETER -> "Crear perímetro";
             case STORAGE -> projectHasStorage(storageProject) ? "Reemplazar" : "Asignar almacén";
@@ -692,12 +721,20 @@ final class ExplorationMapScreen extends UiScreen {
 
     /** Selección en bloques ajustada a la precisión elegida, ordenada: {minX, minZ, maxX, maxZ}. */
     private int[] blockBounds() {
+        if (formOpen && formKind == Kind.WAYPOINT) {
+            int px = waypointX(), pz = waypointZ();
+            return new int[]{px, pz, px, pz};
+        }
         int u = snapSize();
         int minX = Math.min(selStartX, selEndX), minZ = Math.min(selStartZ, selEndZ);
         int maxX = Math.max(selStartX, selEndX), maxZ = Math.max(selStartZ, selEndZ);
         if (u == 1) return new int[]{minX, minZ, maxX, maxZ};
         return new int[]{Math.floorDiv(minX, u) * u, Math.floorDiv(minZ, u) * u, Math.floorDiv(maxX, u) * u + u - 1, Math.floorDiv(maxZ, u) * u + u - 1};
     }
+
+    /** El bloque del waypoint: el del clic o, si se ha arrastrado, el centro de lo marcado. */
+    private int waypointX() { return Math.floorDiv(selStartX + selEndX, 2); }
+    private int waypointZ() { return Math.floorDiv(selStartZ + selEndZ, 2); }
 
     /** Las coordenadas de chunk (las que usan las zonas) salen de la selección ya ajustada. */
     private void syncChunks() {
@@ -765,9 +802,25 @@ final class ExplorationMapScreen extends UiScreen {
         setFocused(null);
     }
 
+    private void editClickedArea() {
+        var area = clickedArea;
+        clickedArea = null;
+        select(area);
+        openEdit(area);
+    }
+
     private void openKind(Kind kind) {
         formError = "";
         awaitingSince = 0;
+        if (kind == Kind.WAYPOINT) {
+            formKind = kind;
+            editingArea = null;
+            moveArmed = null;
+            nameField.setValue("");
+            wpYField.setValue("");
+            openForm();
+            return;
+        }
         if (kind == Kind.ZONE) {
             formKind = Kind.ZONE;
             int minCX = Math.min(selStartChunkX, selEndChunkX), maxCX = Math.max(selStartChunkX, selEndChunkX);
@@ -804,6 +857,8 @@ final class ExplorationMapScreen extends UiScreen {
 
     private void closeForm() {
         formOpen = false;
+        clickedArea = null;
+        moveArmed = null;
         awaitingSince = 0;
         formError = "";
     }
@@ -815,6 +870,7 @@ final class ExplorationMapScreen extends UiScreen {
             formError = p.message();
             return;
         }
+        if (p.action().startsWith("waypoint")) showWaypoints = true;
         closeForm();
         toast = p.message();
         toastUntil = System.currentTimeMillis() + 5000;
@@ -830,6 +886,38 @@ final class ExplorationMapScreen extends UiScreen {
         clear();
         minecraft.gui.setScreen(back);
         if (refresh != null) ClientPlayNetworking.send(new ScreenOpenRequestPayload(refresh));
+    }
+
+    private void submitWaypoint() {
+        String name = nameField.getValue().trim();
+        if (!smp.carpet428.waypoint.WaypointStore.isValidName(name)) {
+            formError = name.isEmpty() ? "Ponle un nombre al waypoint." : "Nombre: letras, números, _ o - (máx. 32, sin espacios).";
+            return;
+        }
+        int y = MapSelectionPayload.SURFACE;
+        String yText = wpYField.getValue().trim();
+        if (!yText.isEmpty()) {
+            try {
+                y = Integer.parseInt(yText);
+            } catch (NumberFormatException e) {
+                formError = "Pon la altura con números o déjala vacía.";
+                return;
+            }
+        }
+        boolean move = name.equalsIgnoreCase(moveArmed);
+        if (!move) {
+            for (var wp : DockOverlay428.state().waypointList) {
+                if (!wp.name.equalsIgnoreCase(name)) continue;
+                moveArmed = name;
+                formError = "Ya existe " + wp.name + ": pulsa otra vez para moverlo aquí.";
+                return;
+            }
+        }
+        boolean roof = "minecraft:the_nether".equals(dimension) && netherRoof && DockOverlay428.state().mapFromServer();
+        int x = waypointX(), z = waypointZ();
+        formError = "";
+        awaitingSince = System.currentTimeMillis();
+        ClientPlayNetworking.send(new MapSelectionPayload(move ? "waypoint_move" : "waypoint", name, dimension, x, y, z, x, roof ? 1 : 0, z));
     }
 
     private void submitSelection() {
@@ -900,6 +988,10 @@ final class ExplorationMapScreen extends UiScreen {
 
     private void submit() {
         if (!formOpen || formKind == null || awaitingSince != 0) return;
+        if (formKind == Kind.WAYPOINT) {
+            submitWaypoint();
+            return;
+        }
         if (formKind != Kind.ZONE) {
             submitSelection();
             return;
@@ -1003,6 +1095,7 @@ final class ExplorationMapScreen extends UiScreen {
         if (hoveredOverlay != null && !formOpen) drawOverlayTip(c, hoveredOverlay, mx, my, l, t, r, b);
         if (pickKind != null && !formOpen) {
             String what = switch (pickKind) {
+                case WAYPOINT -> "el waypoint";
                 case ZONE -> "la zona";
                 case PERIMETER -> "el perímetro";
                 case STORAGE -> "el almacén" + (pickTarget != null ? " de " + pickTarget : "");
@@ -1044,7 +1137,7 @@ final class ExplorationMapScreen extends UiScreen {
             c.text(font, done, sx, fy + 4, 0xFF7BD88F, false);
             sx += font.width(done);
         }
-        String hint = "Arrastrar mueve · rueda zoom · clic selecciona" + (!allowedKinds().isEmpty() ? " · clic der. y arrastrar marca un área · G precisión" : "") + " · Espacio tu pos · F 0,0";
+        String hint = "Arrastrar mueve · rueda zoom · clic selecciona" + (marksAreas() ? " · clic der. y arrastrar marca un área · G precisión" : allowedKinds().isEmpty() ? "" : " · clic der. pone un waypoint") + " · Espacio tu pos · F 0,0";
         hint = Theme428.ellipsize(font, hint, Math.max(0, panelX + panelW - 12 - sx - 16));
         c.text(font, hint, panelX + panelW - 12 - font.width(hint), fy + 4, Theme428.TEXT_MUTED, false);
 
@@ -1172,6 +1265,7 @@ final class ExplorationMapScreen extends UiScreen {
         String title;
         if (formKind == null) title = "¿Qué quieres marcar?";
         else title = switch (formKind) {
+            case WAYPOINT -> "Nuevo waypoint";
             case ZONE -> editingArea == null ? "Nueva zona de exploración" : ("Editar · " + editingArea.name());
             case PERIMETER -> "Nuevo perímetro";
             case STORAGE -> pickKind == Kind.STORAGE && pickTarget != null ? "Almacén de " + pickTarget : "Almacén de proyecto";
@@ -1184,6 +1278,8 @@ final class ExplorationMapScreen extends UiScreen {
             int minCZ = Math.min(selStartChunkZ, selEndChunkZ);
             int maxCZ = Math.max(selStartChunkZ, selEndChunkZ);
             bounds = minCX + "," + minCZ + " → " + maxCX + "," + maxCZ + " (" + (maxCX - minCX + 1) + "×" + (maxCZ - minCZ + 1) + " chunks)";
+        } else if (formKind == Kind.WAYPOINT) {
+            bounds = "X " + waypointX() + " · Z " + waypointZ() + " · " + shortDim();
         } else {
             int[] bb = blockBounds();
             bounds = bb[0] + "," + bb[1] + " → " + bb[2] + "," + bb[3] + " (" + (bb[2] - bb[0] + 1) + "×" + (bb[3] - bb[1] + 1) + " bloques)";
@@ -1191,7 +1287,12 @@ final class ExplorationMapScreen extends UiScreen {
         c.text(font, Theme428.ellipsize(font, bounds, formW - 24), formX + 12, formY + 19, Theme428.TEXT_SECONDARY, false);
         if (formKind == null) return;
         if (snapInForm()) c.text(font, "Precisión", formX + 12, formY + 42, Theme428.TEXT_SECONDARY, false);
-        if (formKind == Kind.ZONE || formKind == Kind.PERIMETER) nameField.renderBox(c, formX + 12, formY + 40 + snapRowH(), formW - 24, 19, mx, my, d);
+        if (formKind == Kind.WAYPOINT) {
+            c.text(font, "Altura Y", formX + 12, formY + 72, Theme428.TEXT_SECONDARY, false);
+            wpYField.renderBox(c, formX + 62, formY + 66, 52, 19, mx, my, d);
+            c.text(font, Theme428.ellipsize(font, "vacía = sobre el suelo", formW - 134), formX + 122, formY + 72, Theme428.TEXT_MUTED, false);
+        }
+        if (formKind != Kind.STORAGE) nameField.renderBox(c, formX + 12, formY + 40 + snapRowH(), formW - 24, 19, mx, my, d);
         if (formKind == Kind.STORAGE) drawProjectList(c, mx, my);
         if (formKind == Kind.PERIMETER || formKind == Kind.STORAGE) {
             int yy = yRowY();
@@ -1204,7 +1305,8 @@ final class ExplorationMapScreen extends UiScreen {
         Theme428.drawFooter(c, formX, formY + formH - 36, formW, formY + formH);
         String note = !formError.isEmpty() ? formError
             : formKind == Kind.STORAGE && projectHasStorage(storageProject) ? "Sustituye el almacén que tiene ahora."
-            : formKind == Kind.PERIMETER ? "Minúsculas, números, _ o -" : "";
+            : formKind == Kind.PERIMETER ? "Minúsculas, números, _ o -"
+            : formKind == Kind.WAYPOINT ? "Letras, números, _ o -" : "";
         if (!note.isEmpty()) {
             int color = !formError.isEmpty() ? 0xFFE05A5A : Theme428.TEXT_MUTED;
             int noteW = formW - 24 - 112;
@@ -1843,12 +1945,13 @@ final class ExplorationMapScreen extends UiScreen {
         }
         if (selecting && button == 1) {
             selecting = false;
-            // Un clic derecho sin arrastrar sobre una zona la abre para editarla (solo OP).
+            // Un clic derecho sin arrastrar sobre una zona la abre para editarla (solo OP), o da a elegir si ahí se
+            // puede poner también un waypoint.
             if (pickKind == null && isOp() && selStartX == selEndX && selStartZ == selEndZ) {
                 var area = areaAt(x, y);
-                if (area != null) {
-                    select(area);
-                    openEdit(area);
+                clickedArea = area;
+                if (area != null && !allowedKinds().contains(Kind.WAYPOINT)) {
+                    editClickedArea();
                     return true;
                 }
             }
