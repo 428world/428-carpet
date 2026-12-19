@@ -23,7 +23,7 @@ import net.minecraft.world.level.material.MapColor;
  */
 public final class MapPainter {
     /** Sube esto cuando cambie cómo se pinta una columna: invalida los resúmenes guardados en servidor y cliente. */
-    public static final int FORMAT = 8;
+    public static final int FORMAT = 9;
     public static final byte PRESENT = 1, WATER = 2;
 
     private MapPainter() { }
