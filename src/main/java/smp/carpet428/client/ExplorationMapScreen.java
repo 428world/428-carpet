@@ -645,7 +645,7 @@ final class ExplorationMapScreen extends UiScreen {
         boolean canSelection = ClientPlayNetworking.canSend(MapSelectionPayload.ID);
         if (isOp()) out.add(Kind.ZONE);
         if (state.perimeters && canSelection) out.add(Kind.PERIMETER);
-        if (state.projects && isOp() && canSelection) out.add(Kind.STORAGE);
+        if (state.projects && canSelection && (isOp() || !projectNames().isEmpty())) out.add(Kind.STORAGE);
         return out;
     }
 
@@ -664,9 +664,11 @@ final class ExplorationMapScreen extends UiScreen {
 
     private int projectListTop() { return formY + 38 + snapRowH(); }
 
+    /** Proyectos a los que este jugador puede poner almacén: sin ser OP, solo los que aún no tienen. */
     private List<String> projectNames() {
         List<String> names = DockOverlay428.state().projectNames;
-        return names != null ? names : List.of();
+        if (names == null) return List.of();
+        return isOp() ? names : names.stream().filter(n -> !projectHasStorage(n)).toList();
     }
 
     private boolean projectHasStorage(String name) {

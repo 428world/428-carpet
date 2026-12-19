@@ -14,6 +14,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import smp.carpet428.Settings428;
 import smp.carpet428.materials.MaterialsStore;
+import smp.carpet428.materials.StorageRules;
 import smp.carpet428.perimeters.Perimeter;
 import smp.carpet428.perimeters.PerimeterStore;
 
@@ -24,8 +25,6 @@ import smp.carpet428.perimeters.PerimeterStore;
 public final class MapSelectionNetworking {
     private static final Pattern PERIMETER_ID = Pattern.compile("[a-z0-9_-]{1,48}");
     private static final long MAX_PERIMETER_VOLUME = 200_000_000L;
-    /** Lado máximo de un almacén: de sobra para cualquier sala de cofres y sin recorrer medio mundo. */
-    private static final int MAX_STORAGE_SIDE = 1024;
 
     private MapSelectionNetworking() {}
 
@@ -52,7 +51,7 @@ public final class MapSelectionNetworking {
 
     /**
      * Manda al jugador lo que el mapa dibuja encima: los perímetros (los ve quien ve la pestaña Perímetros)
-     * y los almacenes de proyecto (solo OP, igual que su gestión).
+     * y los almacenes de proyecto (los ve quien ve Proyectos).
      */
     public static void sendOverlays(ServerPlayer player) {
         if (!ServerPlayNetworking.canSend(player, MapOverlaysPayload.ID)) return;
@@ -66,7 +65,7 @@ public final class MapSelectionNetworking {
                     p.minX, p.minY, p.minZ, p.maxX, p.maxY, p.maxZ));
             }
         }
-        if (Settings428.commandProjects && isOp(player)) {
+        if (Settings428.commandProjects) {
             int n = 0;
             outer:
             for (var list : MaterialsStore.all()) {
@@ -130,16 +129,18 @@ public final class MapSelectionNetworking {
 
     private static String assignStorage(MinecraftServer server, ServerPlayer player, MapSelectionPayload p) {
         if (!Settings428.commandProjects) return "Proyectos está desactivado en este servidor.";
-        if (!isOp(player)) return "Solo un OP puede asignar almacenes.";
         String name = p.target();
         if (MaterialsStore.get(name) == null) return "No existe el proyecto " + name + ".";
+        if (!StorageRules.canAssign(!MaterialsStore.getRegions(name).isEmpty(), isOp(player)))
+            return name + " ya tiene almacén: solo un OP puede cambiarlo.";
         ServerLevel world = level(server, p.dimension());
         if (world == null) return "No existe la dimensión " + p.dimension() + ".";
         BlockPos[] c = corners(world, p);
-        if (c[1].getX() - c[0].getX() >= MAX_STORAGE_SIDE || c[1].getZ() - c[0].getZ() >= MAX_STORAGE_SIDE)
-            return "El almacén no puede medir más de " + MAX_STORAGE_SIDE + " bloques de lado.";
+        String sizeError = StorageRules.sizeError(c[0], c[1]);
+        if (sizeError != null) return sizeError;
         MaterialsStore.replaceStorageRegion(name, world.dimension().identifier().toString(), c[0], c[1]);
-        ScreenOpenNetworking.sendDockState(player);
+        // A todos: así nadie ve como libre un proyecto que ya tiene almacén.
+        ScreenOpenNetworking.broadcastDockState(server);
         return null;
     }
 }
