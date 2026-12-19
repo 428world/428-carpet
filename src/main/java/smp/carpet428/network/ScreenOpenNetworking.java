@@ -115,6 +115,7 @@ public final class ScreenOpenNetworking {
         state.mapSource = Settings428.mapSource;
         state.stats = Settings428.commandStats;
         state.waypoints = Settings428.commandWaypoints;
+        state.waypointsFromMap = state.waypoints;
         if (state.waypoints) {
             List<WaypointInfo> wps = new java.util.ArrayList<>();
             for (smp.carpet428.waypoint.WaypointStore.Waypoint wp : smp.carpet428.waypoint.WaypointStore.all()) {
@@ -138,9 +139,9 @@ public final class ScreenOpenNetworking {
         }
         state.viewInv = Settings428.commandViewInventory && state.isOp;
         state.tablero = Settings428.tablero;
-        // Nunca hay tokens aquí: el servidor lee y cambia el Tablero por los jugadores (ADR 0003).
+        // Nunca hay tokens aquí; la API key es pública y la necesita cada jugador para iniciar sesión (ADR 0004).
         state.tableroListo = smp.carpet428.config.Carpet428Config.tableroListo();
-        state.tableroCambios = TableroNetworking.puedeCambiar(player);
+        state.trelloKey = Settings428.tablero ? smp.carpet428.config.Carpet428Config.getTrelloApiKey() : "";
         state.tableroBoard = smp.carpet428.config.Carpet428Config.getTableroBoardId();
         if (state.projects) {
             // Para elegir proyecto al marcar un almacén en el mapa (cambiar el que ya hay es solo de OP).
@@ -188,13 +189,15 @@ public final class ScreenOpenNetworking {
         public boolean mapFromServer() { return !"client".equals(mapSource); }
         public boolean stats;
         public boolean waypoints;
+        /** Este servidor deja poner waypoints desde el mapa (uno con el mod más viejo no lo manda). */
+        public boolean waypointsFromMap;
         public boolean finder;
         public boolean viewInv;
         public boolean tablero;
-        /** El servidor tiene API key, token y Tablero: puede leerlo. */
+        /** El servidor tiene API key, token y Tablero: puede leerlo para quien no tiene sesión. */
         public boolean tableroListo;
-        /** Este jugador puede cambiar el Tablero (regla tableroCambios). */
-        public boolean tableroCambios;
+        /** La API key de Trello del servidor, para que cada jugador inicie sesión; "" si no hay. */
+        public String trelloKey = "";
         public String tableroBoard = "";
         public List<WaypointInfo> waypointList = List.of();
         public List<String> finderPlaces = List.of();

@@ -23,7 +23,8 @@ Mapa interactivo **1 píxel por bloque** gestionado por el servidor para visuali
 ### Navegación en el Canvas
 - **Arrastrar clic izquierdo:** Mover el mapa.
 - **Rueda del mouse:** Hacer zoom.
-- **Clic derecho + arrastrar (OP):** Seleccionar o crear una nueva área permitida.
+- **Clic derecho + arrastrar:** Marca un área y elige qué crear con ella (zona de exploración, perímetro o almacén), según tus permisos.
+- **Clic derecho → Waypoint:** Pone un waypoint en ese punto de la dimensión que estás viendo. Lo puede hacer cualquier jugador si la regla `commandWaypoints` está activa. Si dejas la altura vacía, queda sobre el suelo.
 - **Espacio:** Centrar el mapa en tu posición actual.
 - **Cabecera superior:** Muestra la dimensión actual, el **MSPT** del servidor en tiempo real, tiles pendientes (`Cargando N`), coordenadas de bloque, chunk, región `.mca` y nivel de zoom.
 

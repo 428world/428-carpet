@@ -135,11 +135,8 @@ public final class WaypointsCommand {
             wp.pitch = player.getXRot();
         }
         wp.createdBy = player.getName().getString();
-        Waypoint previous = WaypointStore.get(name);
-        boolean existed = previous != null;
-        if (previous != null && previous.color != null) wp.color = previous.color;
-        if (previous != null && previous.icon != null) wp.icon = previous.icon;
-        WaypointStore.put(wp);
+        boolean existed = WaypointStore.get(name) != null;
+        WaypointStore.putKeepingLook(wp);
 
         String coords = String.format("%d, %d, %d", Math.round(wp.x), Math.round(wp.y), Math.round(wp.z));
         feedback(ctx, (existed ? "Waypoint actualizado: §b" : "Waypoint guardado: §b") + wp.name + " §7[" + shortDim(wp.dimension) + " · " + coords + "]", ChatFormatting.GREEN);

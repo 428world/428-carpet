@@ -12,11 +12,15 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import smp.carpet428.Settings428;
 import smp.carpet428.materials.MaterialsStore;
 import smp.carpet428.materials.StorageRules;
 import smp.carpet428.perimeters.Perimeter;
 import smp.carpet428.perimeters.PerimeterStore;
+import smp.carpet428.waypoint.WaypointStore;
+import smp.carpet428.waypoint.WaypointSurface;
 
 /**
  * Áreas elegidas en el mapa: perímetros nuevos y almacenes de proyecto. Comprueba lo mismo que
@@ -34,6 +38,10 @@ public final class MapSelectionNetworking {
         PayloadTypeRegistry.clientboundPlay().register(MapOverlaysPayload.ID, MapOverlaysPayload.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(MapSelectionPayload.ID, (payload, context) -> context.server().execute(() -> {
             ServerPlayer player = context.player();
+            if (payload.action().startsWith("waypoint")) {
+                createWaypoint(context.server(), player, payload);
+                return;
+            }
             String error = switch (payload.action()) {
                 case "perimeter" -> createPerimeter(context.server(), player, payload);
                 case "storage" -> assignStorage(context.server(), player, payload);
@@ -43,8 +51,7 @@ public final class MapSelectionNetworking {
                 case "perimeter" -> "Perímetro creado: " + payload.target().toLowerCase(Locale.ROOT);
                 default -> "Almacén asignado a " + payload.target();
             };
-            if (ServerPlayNetworking.canSend(player, MapSelectionResultPayload.ID))
-                ServerPlayNetworking.send(player, new MapSelectionResultPayload(payload.action(), payload.target(), error == null, message));
+            reply(player, payload, error == null, message);
             if (error == null) sendOverlays(player);
         }));
     }
@@ -104,6 +111,63 @@ public final class MapSelectionNetworking {
             new BlockPos(Math.min(p.x1(), p.x2()), y1, Math.min(p.z1(), p.z2())),
             new BlockPos(Math.max(p.x1(), p.x2()), y2, Math.max(p.z1(), p.z2()))
         };
+    }
+
+    private static void reply(ServerPlayer player, MapSelectionPayload p, boolean ok, String message) {
+        if (ServerPlayNetworking.canSend(player, MapSelectionResultPayload.ID))
+            ServerPlayNetworking.send(player, new MapSelectionResultPayload(p.action(), p.target(), ok, message));
+    }
+
+    private static String waypointError(ServerLevel world, MapSelectionPayload p) {
+        if (!Settings428.commandWaypoints) return "Los waypoints están desactivados en este servidor.";
+        if (!WaypointStore.isValidName(p.target())) return "Nombre: letras, números, _ o - (máx. 32, sin espacios).";
+        if (world == null) return "No existe la dimensión " + p.dimension() + ".";
+        if (Math.abs((long) p.x1()) >= Level.MAX_LEVEL_SIZE || Math.abs((long) p.z1()) >= Level.MAX_LEVEL_SIZE) return "Ese punto está fuera del mundo.";
+        if (!p.action().equals("waypoint_move") && WaypointStore.get(p.target()) != null) return "Ya existe un waypoint llamado " + p.target() + ".";
+        return null;
+    }
+
+    /**
+     * Pone un waypoint como /waypoints add, para cualquier jugador. Sin altura, lo deja sobre el suelo: el chunk se lee
+     * del disco sin esperarlo en el hilo del servidor y sin generar terreno nuevo.
+     */
+    private static void createWaypoint(MinecraftServer server, ServerPlayer player, MapSelectionPayload p) {
+        ServerLevel world = level(server, p.dimension());
+        String error = waypointError(world, p);
+        if (error != null) {
+            reply(player, p, false, error);
+            return;
+        }
+        if (p.y1() != MapSelectionPayload.SURFACE) {
+            saveWaypoint(server, player, world, p, Math.clamp(p.y1(), world.getMinY(), world.getMaxY()));
+            return;
+        }
+        world.getChunkSource().getChunkFuture(p.x1() >> 4, p.z1() >> 4, ChunkStatus.EMPTY, true).whenCompleteAsync((result, failure) -> {
+            ChunkAccess chunk = failure == null && result != null ? result.orElse(null) : null;
+            Integer y = chunk == null ? null : WaypointSurface.standY(chunk, p.x1(), p.z1(), world.dimension() == Level.NETHER && p.y2() != 1);
+            if (y == null) reply(player, p, false, "Ahí no hay suelo: pon la altura Y.");
+            else saveWaypoint(server, player, world, p, y);
+        }, server);
+    }
+
+    private static void saveWaypoint(MinecraftServer server, ServerPlayer player, ServerLevel world, MapSelectionPayload p, int y) {
+        // Se vuelve a mirar: mientras se leía el chunk otro jugador ha podido usar el nombre.
+        String error = waypointError(world, p);
+        if (error != null) {
+            reply(player, p, false, error);
+            return;
+        }
+        boolean existed = WaypointStore.get(p.target()) != null;
+        WaypointStore.Waypoint wp = new WaypointStore.Waypoint();
+        wp.name = p.target();
+        wp.dimension = world.dimension().identifier().toString();
+        wp.x = p.x1() + 0.5;
+        wp.y = y;
+        wp.z = p.z1() + 0.5;
+        wp.createdBy = player.getName().getString();
+        WaypointStore.putKeepingLook(wp);
+        reply(player, p, true, (existed ? "Waypoint movido: " : "Waypoint creado: ") + wp.name + " (" + p.x1() + ", " + y + ", " + p.z1() + ")");
+        ScreenOpenNetworking.broadcastDockState(server);
     }
 
     private static String createPerimeter(MinecraftServer server, ServerPlayer player, MapSelectionPayload p) {

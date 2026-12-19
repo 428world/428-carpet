@@ -5,14 +5,12 @@ import java.util.Locale;
 /** Un error al leer el Tablero. El mensaje nunca lleva el token. */
 public final class TrelloException extends Exception {
     public enum Kind {
-        /** El token de la Cuenta del servidor ya no vale (anulado o revocado): lo tiene que cambiar un admin. */
+        /** El token ya no vale (anulado o revocado): el jugador inicia sesión otra vez, o un admin cambia el del servidor. */
         SESION_INVALIDA,
-        /** La Cuenta del servidor no ve este Tablero, el Tablero no existe o falta configurarlo. */
+        /** La cuenta no tiene acceso a este Tablero, el Tablero no existe o falta configurarlo. */
         SIN_ACCESO,
         /** Red, límite de peticiones o error de Trello: se reintenta al volver a abrir. */
-        FALLO,
-        /** El servidor no aceptó el cambio: la regla tableroCambios no lo deja o no es de este Tablero. */
-        RECHAZADO
+        FALLO
     }
 
     private final Kind kind;

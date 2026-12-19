@@ -53,7 +53,7 @@ public final class TableroParser {
             JsonObject data = obj(a, "data");
             String autor = str(obj(a, "memberCreator"), "fullName");
             String texto = str(data, "text");
-            // Los que escribe la Cuenta del servidor por un jugador llevan "[nick] " delante (ADR 0003).
+            // Los antiguos que escribió la Cuenta del servidor por un jugador llevan "[nick] " delante (ADR 0003).
             Matcher nick = NICK.matcher(texto);
             if (nick.find()) {
                 autor = nick.group(1);

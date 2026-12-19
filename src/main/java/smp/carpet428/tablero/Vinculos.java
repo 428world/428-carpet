@@ -15,12 +15,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Los Vínculos: qué miembro de Trello es cada jugador, por UUID. Los pone un OP desde el juego y se
- * guardan en config/carpet428/tablero-vinculos.json del servidor.
+ * Los Vínculos: qué miembro de Trello es cada jugador, por UUID. Cada uno se vincula solo al leer el
+ * Tablero con su Sesión de Trello (ADR 0004), y el Vínculo se queda aunque la cierre. Se guardan en config/carpet428/tablero-vinculos.json del servidor.
  */
 public final class Vinculos {
     private static final Logger LOG = LoggerFactory.getLogger("carpet428");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final String ID_MIEMBRO = "[A-Za-z0-9]{1,64}";
 
     /** {@code nombre} es el nick con el que se vinculó, para enseñarlo aunque el jugador no esté. */
     public record Vinculo(String nombre, String trello) {}
@@ -38,11 +39,15 @@ public final class Vinculos {
     public synchronized Map<UUID, Vinculo> todos() { return Map.copyOf(vinculos); }
 
     /**
-     * Vincula al jugador con un miembro de Trello, o lo desvincula con {@code trello} vacío. Da false si
-     * no se pudo guardar; entonces todo queda como estaba.
+     * Vincula al jugador con un miembro de Trello. Da true solo si cambió algo y se guardó: no hace nada si
+     * ya estaba así o el id no es válido, y si no se puede guardar todo queda como estaba.
      */
-    public synchronized boolean poner(UUID jugador, String nombre, String trello) {
-        Vinculo antes = trello.isEmpty() ? vinculos.remove(jugador) : vinculos.put(jugador, new Vinculo(nombre, trello));
+    public synchronized boolean vincular(UUID jugador, String nombre, String trello) {
+        if (!trello.matches(ID_MIEMBRO)) return false;
+        Vinculo nuevo = new Vinculo(nombre, trello);
+        Vinculo antes = vinculos.get(jugador);
+        if (nuevo.equals(antes)) return false;
+        vinculos.put(jugador, nuevo);
         if (save()) return true;
         if (antes == null) vinculos.remove(jugador);
         else vinculos.put(jugador, antes);
@@ -56,7 +61,7 @@ public final class Vinculos {
             if (raw == null) return;
             raw.forEach((k, v) -> {
                 try {
-                    if (v != null && v.trello() != null && v.trello().matches("[A-Za-z0-9]+"))
+                    if (v != null && v.trello() != null && v.trello().matches(ID_MIEMBRO))
                         vinculos.put(UUID.fromString(k), new Vinculo(v.nombre() == null ? "" : v.nombre(), v.trello()));
                 } catch (IllegalArgumentException ignored) { }
             });

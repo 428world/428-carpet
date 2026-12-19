@@ -37,8 +37,8 @@ import smp.carpet428.tablero.TableroUrl;
 import smp.carpet428.tablero.TrelloException;
 
 /**
- * Sección Tablero: el Tablero de Trello del servidor. Cada jugador lo lee y lo cambia con su
- * propia Sesión de Trello; el servidor solo dice qué Tablero es y con qué API key.
+ * Sección Tablero: el Tablero de Trello del servidor. Cada jugador lo lee y lo cambia con su propia
+ * Sesión de Trello; quien no la ha iniciado ve el que lee el servidor, sin poder cambiarlo (ADR 0004).
  */
 final class TableroScreen extends MenuSubScreen {
     private static final int COL_W = 180;
@@ -67,9 +67,6 @@ final class TableroScreen extends MenuSubScreen {
     private @Nullable List<Pieza> modalBody;
     private int modalBodyW = -1, modalBodyH;
     private boolean changingBoard;
-    /** La vista "Jugadores" (solo OP) en vez del Tablero. */
-    private boolean jugadores;
-    private int jugadoresScroll;
     private boolean modalBodyWrite;
     /** Ratón mientras se pinta el cuerpo de la tarjeta (las piezas no lo reciben). */
     private int pmx, pmy;
@@ -149,26 +146,60 @@ final class TableroScreen extends MenuSubScreen {
 
     private String board() { return state().tableroBoard == null ? "" : state().tableroBoard; }
 
-    /** Si el servidor puede enseñar el Tablero (tiene API key, token y Tablero). */
-    private boolean listo() { return state().tablero && state().tableroListo && !board().isEmpty(); }
+    /** La API key del servidor, con la que se inicia sesión; "" si no hay. */
+    private String key() { return state().trelloKey == null ? "" : state().trelloKey; }
+
+    /** Si este jugador ha iniciado sesión en Trello. */
+    private boolean conSesion() { return !TrelloSession428.token(key()).isEmpty(); }
+
+    /** Si el Tablero se puede ver: con la sesión del jugador o porque lo lee el servidor. */
+    private boolean listo() { return state().tablero && !board().isEmpty() && (state().tableroListo || conSesion()); }
 
     private TableroCache cache() { return TableroCliente428.cache(); }
 
-    /** Pide el Tablero al abrir y lo tiene al día mientras se ve (la caché decide cuándo toca). */
+    /** Pide el Tablero al abrir, o al iniciar o cerrar sesión, y lo tiene al día mientras se ve (la caché decide cuándo toca). */
     private void ensureOpened() {
         if (!listo()) return;
-        String id = board();
+        String sesion = TableroCliente428.sesion(key());
+        String id = board() + "|" + sesion.hashCode();
         if (id.equals(openedFor)) {
-            cache().refrescar(id, TableroCliente428.sesion());
+            cache().refrescar(board(), sesion);
             return;
         }
         openedFor = id;
-        cache().open(id, TableroCliente428.sesion());
+        cache().open(board(), sesion);
+    }
+
+    private void onToken(String token) {
+        TrelloSession428.setToken(key(), token);
+        openedFor = null;
+        field.setValue("");
+        setFooter("Sesión de Trello iniciada.", false);
+    }
+
+    private void login() {
+        setFooter(null, false);
+        field.setValue("");
+        TrelloLogin428.start(key(), this::onToken);
+    }
+
+    private void logout() {
+        TrelloLogin428.cancel();
+        TrelloSession428.logout(key());
+        openedFor = null;
+        modal = null;
+        menu = null;
+        prompt = null;
+        edit = null;
+        setFooter("Sesión cerrada: el permiso se ha anulado en Trello.", false);
+    }
+
+    private void submitPasted() {
+        if (!TrelloLogin428.submitPasted(field.getValue(), this::onToken)) setFooter("Eso no parece un token de Trello.", true);
     }
 
     private void openChangeBoard() {
         changingBoard = true;
-        jugadores = false;
         ranuras.clear();
         modal = null;
         prompt = null;
@@ -208,10 +239,10 @@ final class TableroScreen extends MenuSubScreen {
 
     // ---------------------------------------------------------------- cambios
 
-    /** Si este jugador puede cambiar el Tablero (regla tableroCambios). */
-    private boolean canWrite() { return listo() && state().tableroCambios; }
+    /** Solo cambia el Tablero quien ha iniciado sesión con una cuenta que entra en él. */
+    private boolean canWrite() { return listo() && conSesion() && !TableroCliente428.sinAcceso(); }
 
-    /** Manda el cambio al servidor, que lo hace en Trello; se ve al momento y se corrige al releer. */
+    /** Hace el cambio en Trello con la cuenta del jugador; se ve al momento y se corrige al releer. */
     private void cambiar(Cambio cambio) {
         if (!canWrite()) return;
         try {
@@ -221,15 +252,14 @@ final class TableroScreen extends MenuSubScreen {
             return;
         }
         setFooter(null, false);
-        cache().aplicar(board(), TableroCliente428.sesion(), cambio, err -> Minecraft.getInstance().execute(() -> onCambio(err)));
+        cache().aplicar(board(), TableroCliente428.sesion(key()), cambio, err -> Minecraft.getInstance().execute(() -> onCambio(err)));
     }
 
     private void onCambio(@Nullable TrelloException err) {
         if (err == null) return;
         switch (err.kind()) {
-            case SESION_INVALIDA -> setFooter("La cuenta de Trello del servidor ya no vale: avisa a un admin.", true);
-            case SIN_ACCESO -> setFooter("La cuenta del servidor no puede cambiar este Tablero: avisa a un admin.", true);
-            case RECHAZADO -> setFooter("El servidor no ha aceptado ese cambio; se ha deshecho.", true);
+            case SESION_INVALIDA -> setFooter("Tu sesión de Trello ha caducado: inicia sesión otra vez.", true);
+            case SIN_ACCESO -> setFooter("Trello no te deja cambiar eso: ¿eres miembro del tablero?", true);
             default -> setFooter("No se pudo guardar en Trello; se ha deshecho. Inténtalo otra vez.", true);
         }
     }
@@ -313,22 +343,16 @@ final class TableroScreen extends MenuSubScreen {
         boolean configured = listo();
         if (configured) ensureOpened();
         TableroCache.State st = configured ? cache().state() : null;
-        if (!s.isOp) jugadores = false;
 
         String title = st != null && st.tablero() != null ? st.tablero().name() : "Trello";
         drawFrame(c, "TABLERO", title, hint(st), mx, my);
 
         // Botones de la cabecera, a la izquierda de la ×.
         int bx = panelX + panelW - 36;
-        if (s.isOp && s.tablero && s.tableroListo) bx = headerButton(c, bx, jugadores ? "Ver el Tablero" : "Jugadores", mx, my, () -> {
-            jugadores = !jugadores;
-            ranuras.clear();
-            cogida = null;
-            modal = null;
-            menu = null;
-            prompt = null;
-            changingBoard = false;
-        });
+        if (s.tablero && !key().isEmpty() && !board().isEmpty()) {
+            if (conSesion()) bx = headerButton(c, bx, "Cerrar sesión", mx, my, this::logout);
+            else if (s.tableroListo && TrelloLogin428.phase() == TrelloLogin428.Phase.IDLE) bx = headerButton(c, bx, "Iniciar sesión", mx, my, this::login);
+        }
         if (s.isOp && s.tablero) headerButton(c, bx, "Cambiar tablero", mx, my, this::openChangeBoard);
 
         boolean fieldVisible = false;
@@ -341,20 +365,22 @@ final class TableroScreen extends MenuSubScreen {
             } else {
                 centered(c, "El Tablero no está configurado.", "Pide a un admin que lo configure.");
             }
+        } else if (s.tablero && !key().isEmpty() && (!configured || !conSesion() && TrelloLogin428.phase() != TrelloLogin428.Phase.IDLE)) {
+            fieldVisible = drawLogin(c, mx, my, delta);
         } else if (!configured) {
-            centered(c, s.isOp ? "Falta la cuenta de Trello del servidor." : "El Tablero no está configurado.",
-                s.isOp ? "Pon trelloApiKey y trelloToken en config/carpet428.json del servidor y reinícialo." : "Pide a un admin que lo configure.");
+            centered(c, s.isOp ? "Falta conectar el servidor con Trello." : "El Tablero no está configurado.",
+                s.isOp ? "Pon trelloApiKey (y trelloToken, para quien no inicie sesión) en config/carpet428.json del servidor y reinícialo." : "Pide a un admin que lo configure.");
         } else if (st.tablero() == null && st.problema() == TrelloException.Kind.SESION_INVALIDA) {
-            centered(c, "La cuenta de Trello del servidor ya no vale.", s.isOp ? "Pon un token nuevo en trelloToken de config/carpet428.json y reinicia." : "Avisa a un admin.");
+            int y = centered(c, "La cuenta de Trello del servidor ya no vale.", s.isOp ? "Pon un token nuevo en trelloToken de config/carpet428.json y reinicia." : "Avisa a un admin o inicia sesión con la tuya.");
+            if (!key().isEmpty()) primary(c, "Iniciar sesión con Trello", y, mx, my, this::login);
+        } else if (st.tablero() == null && st.problema() == TrelloException.Kind.SIN_ACCESO && conSesion()) {
+            centered(c, "Tu cuenta de Trello no tiene acceso a este Tablero.", "Pide a un admin que te añada como miembro del tablero en Trello.");
         } else if (st.tablero() == null && st.problema() == TrelloException.Kind.SIN_ACCESO) {
-            centered(c, "La cuenta del servidor no tiene acceso a este Tablero.", s.isOp ? "Añádela como miembro del tablero en Trello, o cambia de tablero." : "Avisa a un admin.");
+            int y = centered(c, "La cuenta del servidor no tiene acceso a este Tablero.", s.isOp ? "Añádela como miembro del tablero en Trello, o cambia de tablero." : "Avisa a un admin o inicia sesión con la tuya.");
+            if (!key().isEmpty()) primary(c, "Iniciar sesión con Trello", y, mx, my, this::login);
         } else if (st.tablero() == null) {
             if (st.cargando()) centered(c, "Cargando el Tablero…", "");
             else centered(c, "No se pudo cargar el Tablero.", "Se reintenta solo cada 10 segundos.");
-        } else if (jugadores) {
-            Tablero t = st.tablero();
-            drawJugadores(c, t, mx, my);
-            if (menu != null) drawMenu(c, t, mx, my);
         } else {
             Tablero t = st.tablero();
             syncModal(t);
@@ -392,6 +418,8 @@ final class TableroScreen extends MenuSubScreen {
             ? "Ctrl+Enter para guardar  ·  Enter: otra línea  ·  Esc para cancelar" : "Enter para guardar  ·  Esc para cancelar";
         if (modal != null) return canWrite() ? "Esc o clic fuera para cerrar  ·  Pulsa el título, la descripción o la Lista para cambiarlos"
             : "Esc o clic fuera para cerrar la tarjeta";
+        if (st != null && st.tablero() != null && !canWrite() && !key().isEmpty())
+            return (conSesion() ? "Solo lectura: tu cuenta no es miembro del tablero" : "Solo lectura: inicia sesión con Trello para cambiarlo") + "  ·  Clic en una tarjeta para abrirla";
         return "Rueda: bajar en una Lista  ·  Shift+rueda o arrastrar: moverse entre Listas  ·  Clic en una tarjeta para abrirla";
     }
 
@@ -422,80 +450,37 @@ final class TableroScreen extends MenuSubScreen {
         hits.add(new Hit(x, y, w, 20, action));
     }
 
-    /**
-     * "Jugadores" (solo OP): cada jugador conectado y su Vínculo con un miembro de Trello. Con el Vínculo
-     * puede "Unirse" a tarjetas y se le puede asignar; sin él ve y cambia el Tablero igual.
-     */
-    private void drawJugadores(GuiGraphicsExtractor c, Tablero t, int mx, int my) {
-        int left = panelX + 20, w = Math.min(520, panelW - 40);
-        left = panelX + (panelW - w) / 2;
-        int y = bodyTop() + 12;
-        c.text(font, "Vínculos: qué miembro de Trello es cada jugador", left, y, Theme428.TEXT_PRIMARY, false);
-        y += 12;
-        c.text(font, Theme428.ellipsize(font, "Sin Vínculo se puede ver y cambiar el Tablero, pero no unirse a tarjetas.", w), left, y, Theme428.TEXT_MUTED, false);
-        y += 18;
-        Map<String, TableroCliente428.Vinculo> porUuid = new HashMap<>();
-        for (TableroCliente428.Vinculo v : TableroCliente428.vinculos()) porUuid.put(v.uuid(), v);
-        List<String[]> filas = new ArrayList<>();
-        java.util.Set<String> vistos = new java.util.HashSet<>();
-        if (minecraft != null && minecraft.getConnection() != null) {
-            for (var info : minecraft.getConnection().getOnlinePlayers()) {
-                String uuid = info.getProfile().id().toString();
-                if (vistos.add(uuid)) filas.add(new String[] {uuid, info.getProfile().name()});
+    private boolean drawLogin(GuiGraphicsExtractor c, int mx, int my, float delta) {
+        switch (TrelloLogin428.phase()) {
+            case ESPERANDO -> {
+                int y = centered(c, "Esperando a que autorices en el navegador…", "Al aceptar en Trello, vuelve aquí: se conecta solo.");
+                int w1 = font.width("Pegar el token a mano") + 16, w2 = font.width("Cancelar") + 16;
+                int x = panelX + (panelW - w1 - w2 - 6) / 2;
+                button(c, x, y, w1, 18, "Pegar el token a mano", false, mx, my, () -> TrelloLogin428.paste(key()));
+                button(c, x + w1 + 6, y, w2, 18, "Cancelar", false, mx, my, TrelloLogin428::cancel);
+                return false;
+            }
+            case PEGAR -> {
+                int y = centered(c, "Copia el token que te enseña Trello y pégalo aquí.", "Se guarda solo en este PC. Si cerraste la pestaña, ábrela otra vez.");
+                int fw = Math.min(360, panelW - 160);
+                int gw = font.width("Guardar") + 20, ow = font.width("Abrir Trello") + 16;
+                int x = panelX + (panelW - fw - gw - ow - 12) / 2;
+                field.setBoxBounds(x, y, fw, 20);
+                field.renderBox(c, x, y, fw, 20, mx, my, delta);
+                if (!field.isFocused()) { setFocused(field); field.setFocused(true); }
+                primaryAt(c, x + fw + 6, y, gw, "Guardar", mx, my, this::submitPasted);
+                button(c, x + fw + gw + 12, y, ow, 20, "Abrir Trello", false, mx, my, () -> TrelloLogin428.paste(key()));
+                int cw = font.width("Cancelar") + 16;
+                button(c, panelX + (panelW - cw) / 2, y + 28, cw, 16, "Cancelar", false, mx, my, TrelloLogin428::cancel);
+                return true;
+            }
+            default -> {
+                int y = centered(c, "Para ver y cambiar el Tablero, inicia sesión con tu cuenta de Trello.",
+                    "El permiso se guarda solo en este PC y lo anulas con «Cerrar sesión».");
+                primary(c, "Iniciar sesión con Trello", y, mx, my, this::login);
+                return false;
             }
         }
-        filas.sort((a, b) -> a[1].compareToIgnoreCase(b[1]));
-        // Los vinculados que no están conectados, al final: se pueden desvincular.
-        for (TableroCliente428.Vinculo v : TableroCliente428.vinculos()) {
-            if (vistos.add(v.uuid())) filas.add(new String[] {v.uuid(), v.nombre()});
-        }
-        int rowH = 20;
-        int maxFilas = Math.max(1, (bodyBottom() - 8 - y) / rowH);
-        jugadoresScroll = Math.max(0, Math.min(jugadoresScroll, Math.max(0, filas.size() - maxFilas)));
-        for (int i = jugadoresScroll; i < filas.size() && i < jugadoresScroll + maxFilas; i++) {
-            String uuid = filas.get(i)[0], nick = filas.get(i)[1];
-            TableroCliente428.Vinculo v = porUuid.get(uuid);
-            Tablero.Miembro m = v == null ? null : t.miembros().stream().filter(x -> x.id().equals(v.trello())).findFirst().orElse(null);
-            boolean conectado = minecraft.getConnection() != null && minecraft.getConnection().getPlayerInfo(java.util.UUID.fromString(uuid)) != null;
-            if (over(left, y, w, rowH - 2, mx, my)) c.fill(left - 4, y - 2, left + w + 4, y + rowH - 4, 0x18FFFFFF);
-            PlayerFaces.draw(c, nick, uuid, left, y, 16);
-            c.text(font, Theme428.ellipsize(font, nick, w / 2 - 32), left + 22, y + 4, conectado ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
-            String label = v == null ? "Sin vincular" : m != null ? nombre(m) : "Miembro que ya no está";
-            String boton = label + "  ▾";
-            int bw = Math.min(w / 2, font.width(boton) + 14);
-            int bxx = left + w - bw;
-            int ax = bxx, ay = y + rowH - 2;
-            java.util.UUID id = java.util.UUID.fromString(uuid);
-            button(c, bxx, y, bw, 16, boton, false, mx, my, () -> openMenu("Vincular a " + nick, ax, ay, tt -> opcionesVinculo(tt, id, nick, v, conectado)));
-            y += rowH;
-        }
-        if (filas.isEmpty()) c.text(font, "No hay jugadores conectados.", left, y, Theme428.TEXT_MUTED, false);
-    }
-
-    private List<Opcion> opcionesVinculo(Tablero t, java.util.UUID jugador, String nick, TableroCliente428.@Nullable Vinculo v, boolean conectado) {
-        List<Opcion> out = new ArrayList<>();
-        out.add(new Opcion("Ninguno", 0, v == null, () -> vincular(jugador, nick, ""), false));
-        // Solo se vincula a quien está conectado (el servidor lo comprueba igual).
-        if (!conectado) return out;
-        for (Tablero.Miembro m : t.miembros()) {
-            out.add(new Opcion(nombre(m), 0, v != null && v.trello().equals(m.id()), () -> vincular(jugador, nick, m.id()), false, m));
-        }
-        return out;
-    }
-
-    private void vincular(java.util.UUID jugador, String nick, String miembro) {
-        setFooter(miembro.isEmpty() ? "Desvinculando a " + nick + "…" : "Vinculando a " + nick + "…", false);
-        TableroCliente428.vincular(jugador, nick.length() > 16 ? nick.substring(0, 16) : nick, miembro).thenAccept(error ->
-            Minecraft.getInstance().execute(() -> {
-                if (!error.isEmpty()) {
-                    setFooter("No se pudo cambiar el Vínculo de " + nick + (error.equals("RECHAZADO") ? ": no está conectado o ese miembro no es del Tablero." : "."), true);
-                    return;
-                }
-                setFooter(miembro.isEmpty() ? nick + " ya no está vinculado." : nick + " vinculado.", false);
-                // Se relee para ver los Vínculos al día.
-                cache().clear();
-                openedFor = null;
-            }));
     }
 
     private void primaryAt(GuiGraphicsExtractor c, int x, int y, int w, String label, int mx, int my, Runnable action) {
@@ -891,6 +876,7 @@ final class TableroScreen extends MenuSubScreen {
             List<Pieza> head = new ArrayList<>();
             Columna hc = new Columna(0, modalW - MODAL_PAD * 2, head);
             layoutTitulo(card, hc);
+            if (!write) layoutSoloLectura(hc);
             pmx = mx;
             pmy = my;
             for (Pieza p : head) p.pintor().draw(c, modalX + MODAL_PAD + p.x(), top - 4 + p.y());
@@ -1033,6 +1019,7 @@ final class TableroScreen extends MenuSubScreen {
         if (!ampliada) {
             // Hoja: todo en una columna, de lo más usado a lo menos.
             layoutTitulo(card, main);
+            if (!canWrite()) layoutSoloLectura(main);
             layoutFilas(t, card, main);
             layoutNuevaChecklist(main, false);
             layoutDescripcion(card, main);
@@ -1078,6 +1065,36 @@ final class TableroScreen extends MenuSubScreen {
         modalBodyW = mainW;
         modalBodyWrite = canWrite();
         modalBodyH = main.y + 18;
+    }
+
+    /**
+     * Aviso de solo lectura; sin sesión, con el botón para iniciarla. El texto se parte en las líneas que
+     * haga falta y, si al lado del botón queda muy estrecho, el botón pasa debajo.
+     */
+    private void layoutSoloLectura(Columna col) {
+        if (key().isEmpty()) return;
+        boolean sinSesion = !conSesion();
+        int w = col.w;
+        String b = "Iniciar sesión";
+        int bw = sinSesion ? font.width(b) + 16 : 0;
+        String texto = sinSesion ? "Solo lectura: inicia sesión con Trello para cambiarla." : "Solo lectura: tu cuenta de Trello no es miembro del tablero.";
+        boolean debajo = sinSesion && w - bw - 20 < 120;
+        int tw = Math.max(20, w - 18 - (sinSesion && !debajo ? bw + 4 : 0));
+        List<FormattedCharSequence> lines = font.split(Component.literal(texto), tw);
+        int th = lines.size() * LINE_H;
+        int h = th + 14 + (debajo ? 20 : 0);
+        col.add(h + 6, (c, x, y) -> {
+            c.fill(x, y, x + w, y + h, 0xFF2A2618);
+            c.fill(x, y, x + 2, y + h, AMBER);
+            int ty = y + 8;
+            for (FormattedCharSequence l : lines) {
+                c.text(font, l, x + 9, ty, Theme428.TEXT_PRIMARY, false);
+                ty += LINE_H;
+            }
+            if (debajo) blue(c, x + 9, y + th + 12, bw, 16, b, pmx, pmy, this::login);
+            else if (sinSesion) blue(c, x + w - bw - 4, y + (h - 16) / 2, bw, 16, b, pmx, pmy, this::login);
+        });
+        col.gap(8);
     }
 
     /** El título, grande; al pulsarlo se cambia en el sitio. */
@@ -1205,8 +1222,8 @@ final class TableroScreen extends MenuSubScreen {
             }
             case COMENTARIO -> {
                 if (!v.isEmpty()) {
-                    // En Trello lo escribe la Cuenta del servidor con "[nick] " delante.
-                    cambiar(new Cambio.Comentar(id, v, playerName()));
+                    Tablero t = cache().state().tablero();
+                    cambiar(new Cambio.Comentar(id, v, t == null ? playerName() : yo(t).nombre()));
                 }
             }
             case ITEM -> {
@@ -1630,7 +1647,7 @@ final class TableroScreen extends MenuSubScreen {
         int gw = font.width(ok) + 20, cw = font.width("Cancelar") + 16;
         primaryAt(c, promptX + promptW - 12 - gw, by - 2, gw, ok, mx, my, this::submitPrompt);
         button(c, promptX + promptW - 12 - gw - 6 - cw, by, cw, 16, "Cancelar", false, mx, my, () -> prompt = null);
-        String who = "Se hace con la cuenta de Trello del servidor.";
+        String who = "Se hace con tu cuenta de Trello.";
         c.text(font, who, x, by + 4, Theme428.TEXT_MUTED, false);
         return true;
     }
@@ -2067,10 +2084,6 @@ final class TableroScreen extends MenuSubScreen {
             else modalScroll -= (int) Math.signum(v) * 24;
             return true;
         }
-        if (jugadores) {
-            jugadoresScroll -= (int) Math.signum(v);
-            return true;
-        }
         TableroCache.State st = listo() ? cache().state() : null;
         if (st == null || st.tablero() == null || changingBoard) return super.mouseScrolled(mx, my, h, v);
         boolean shift = minecraft != null && minecraft.hasShiftDown();
@@ -2115,11 +2128,11 @@ final class TableroScreen extends MenuSubScreen {
             if (prompt != null) { prompt = null; return true; }
             if (modal != null) { closeModal(); return true; }
             if (changingBoard) { changingBoard = false; return true; }
-            if (jugadores) { jugadores = false; ranuras.clear(); return true; }
         }
         if (enter && field.isFocused()) {
             if (prompt != null) submitPrompt();
             else if (changingBoard) submitBoard();
+            else if (TrelloLogin428.phase() == TrelloLogin428.Phase.PEGAR) submitPasted();
             return true;
         }
         return super.keyPressed(event428);

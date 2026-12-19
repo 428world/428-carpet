@@ -18,26 +18,22 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.permissions.Permissions;
 import org.jetbrains.annotations.Nullable;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Settings428;
 import smp.carpet428.config.Carpet428Config;
-import smp.carpet428.tablero.Cambio;
-import smp.carpet428.tablero.CambioJson;
 import smp.carpet428.tablero.TableroServicio;
 import smp.carpet428.tablero.TrelloException;
 import smp.carpet428.tablero.TrelloHttp;
 import smp.carpet428.tablero.Vinculos;
 
 /**
- * El Tablero por la red (ADR 0003): el servidor lo lee y lo cambia con la Cuenta del servidor y los
- * clientes solo ven lo que les manda. El token nunca sale de aquí ni va a los logs; los logs llevan el nick.
+ * El Tablero por la red (ADR 0004): el servidor lo lee con la Cuenta del servidor y se lo manda, solo
+ * para verlo, a quien no ha iniciado sesión en Trello. Los cambios no pasan por aquí: los hace cada
+ * jugador desde su PC con su cuenta. El token del servidor nunca sale de aquí ni va a los logs.
  */
 public final class TableroNetworking {
     private static final Gson GSON = new Gson();
-    /** Cambios sin contestar por jugador: más que esto es abuso, no uso normal. */
-    private static final int MAX_PENDIENTES = 20;
     /** Lecturas sin contestar por jugador: la pantalla pide una cada vez, así que con pocas basta. */
     private static final int MAX_LECTURAS = 3;
 
@@ -53,21 +49,11 @@ public final class TableroNetworking {
         public String fetchRaw(String boardId) throws TrelloException {
             return http().fetchRaw(boardId, Carpet428Config.getTrelloToken());
         }
-
-        @Override
-        public void apply(Cambio cambio) throws TrelloException {
-            http().apply(cambio, Carpet428Config.getTrelloToken());
-        }
-
-        @Override
-        public String idBoard(String tipo, String id) throws TrelloException {
-            return http().idBoard(tipo, id, Carpet428Config.getTrelloToken());
-        }
     }, HILO, System::currentTimeMillis);
-    private static final Map<UUID, AtomicInteger> PENDIENTES = new ConcurrentHashMap<>();
     private static final Map<UUID, AtomicInteger> LECTURAS = new ConcurrentHashMap<>();
-    /** Sube con cada petición de Vínculo de un jugador: una respuesta vieja de Trello no pisa una más nueva. */
-    private static final Map<UUID, Integer> VINCULO_SEQ = new ConcurrentHashMap<>();
+    /** Cuándo cambió por última vez el Vínculo de cada jugador: cada cambio escribe en disco, así que se espacian. */
+    private static final Map<UUID, Long> VINCULADO = new ConcurrentHashMap<>();
+    private static final long VINCULAR_CADA_MS = 5_000;
     private static @Nullable Vinculos vinculos;
     /** El último fallo de lectura escrito en el log, hasta que se vuelve a leer bien. */
     private static volatile TrelloException.@Nullable Kind avisado;
@@ -95,129 +81,35 @@ public final class TableroNetworking {
         return vinculos;
     }
 
-    /** Si este jugador puede cambiar el Tablero según la regla tableroCambios. */
-    public static boolean puedeCambiar(ServerPlayer player) {
-        if (!Settings428.tablero || !Carpet428Config.tableroListo()) return false;
-        return switch (Settings428.tableroCambios) {
-            case "all" -> true;
-            case "op" -> esOp(player);
-            default -> false;
-        };
-    }
-
-    private static boolean esOp(ServerPlayer player) {
-        return player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
-    }
-
     public static void registerPayloads() {
         PayloadTypeRegistry.serverboundPlay().register(TableroPedirPayload.ID, TableroPedirPayload.CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(TableroCambioPayload.ID, TableroCambioPayload.CODEC);
-        PayloadTypeRegistry.serverboundPlay().register(TableroVincularPayload.ID, TableroVincularPayload.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(TableroVinculosPedirPayload.ID, TableroVinculosPedirPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(TableroDatosPayload.ID, TableroDatosPayload.CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(TableroHechoPayload.ID, TableroHechoPayload.CODEC);
 
         ServerPlayNetworking.registerGlobalReceiver(TableroPedirPayload.ID, (payload, context) -> context.server().execute(() ->
             pedir(context.server(), context.player(), payload.req())));
 
-        ServerPlayNetworking.registerGlobalReceiver(TableroCambioPayload.ID, (payload, context) -> context.server().execute(() -> {
-            ServerPlayer player = context.player();
-            MinecraftServer server = context.server();
-            int req = payload.req();
-            if (!puedeCambiar(player)) {
-                ServerPlayNetworking.send(player, new TableroHechoPayload(req, TrelloException.Kind.RECHAZADO.name()));
-                return;
-            }
-            UUID uuid = player.getUUID();
-            AtomicInteger pendientes = PENDIENTES.computeIfAbsent(uuid, u -> new AtomicInteger());
-            if (pendientes.incrementAndGet() > MAX_PENDIENTES) {
-                pendientes.decrementAndGet();
-                ServerPlayNetworking.send(player, new TableroHechoPayload(req, TrelloException.Kind.FALLO.name()));
-                return;
-            }
-            String nick = player.getGameProfile().name();
-            String json;
-            try {
-                json = payload.json();
-            } catch (java.io.IOException e) {
-                pendientes.decrementAndGet();
-                ServerPlayNetworking.send(player, new TableroHechoPayload(req, TrelloException.Kind.RECHAZADO.name()));
-                return;
-            }
-            SERVICIO.cambiar(Carpet428Config.getTableroBoardId(), json, nick).whenComplete((cambio, error) -> {
-                pendientes.decrementAndGet();
-                String kind = "";
-                if (error instanceof TrelloException e) {
-                    kind = e.kind().name();
-                    Carpet428.LOGGER.warn("[Tablero] Trello no aceptó un cambio de {}: {}", nick, e.getMessage());
-                } else if (error instanceof IllegalArgumentException e) {
-                    kind = TrelloException.Kind.RECHAZADO.name();
-                    Carpet428.LOGGER.warn("[Tablero] Cambio no válido de {}: {}", nick, e.getMessage());
-                } else if (error != null) {
-                    kind = TrelloException.Kind.FALLO.name();
-                    Carpet428.LOGGER.warn("[Tablero] Cambio de {} falló", nick, error);
-                } else {
-                    Carpet428.LOGGER.info("[Tablero] {}: {}", nick, CambioJson.describir(cambio));
-                }
-                String k = kind;
-                server.execute(() -> {
-                    ServerPlayer p = server.getPlayerList().getPlayer(uuid);
-                    if (p != null) ServerPlayNetworking.send(p, new TableroHechoPayload(req, k));
-                });
-            });
-        }));
-
-        // Vincular: solo un OP, y solo con un miembro de este Tablero.
-        ServerPlayNetworking.registerGlobalReceiver(TableroVincularPayload.ID, (payload, context) -> context.server().execute(() -> {
-            ServerPlayer player = context.player();
-            MinecraftServer server = context.server();
-            UUID op = player.getUUID();
-            int req = payload.req();
-            if (!esOp(player) || !Settings428.tablero || !Carpet428Config.tableroListo()) {
-                ServerPlayNetworking.send(player, new TableroHechoPayload(req, TrelloException.Kind.RECHAZADO.name()));
-                return;
-            }
-            UUID jugador = payload.jugador();
-            String miembro = payload.miembro();
-            ServerPlayer objetivo = server.getPlayerList().getPlayer(jugador);
-            Vinculos.Vinculo antes = vinculos().de(jugador);
-            String nombre = objetivo != null ? objetivo.getGameProfile().name() : antes != null ? antes.nombre() : "";
-            // Solo se vincula a quien está conectado; desvincular vale también para quien no está.
-            if (nombre.isEmpty() || (!miembro.isEmpty() && objetivo == null)) {
-                ServerPlayNetworking.send(player, new TableroHechoPayload(req, TrelloException.Kind.RECHAZADO.name()));
-                return;
-            }
-            String quien = player.getGameProfile().name();
-            int seq = VINCULO_SEQ.merge(jugador, 1, Integer::sum);
-            if (miembro.isEmpty()) {
-                responder(server, op, req, poner(jugador, nombre, "", quien));
-                return;
-            }
-            SERVICIO.leer(Carpet428Config.getTableroBoardId()).whenComplete((lectura, error) -> server.execute(() -> {
-                if (VINCULO_SEQ.getOrDefault(jugador, 0) != seq) {
-                    // Mientras se leía Trello llegó otra petición para este jugador: manda la última.
-                    responder(server, op, req, TrelloException.Kind.FALLO.name());
-                } else if (error != null) {
-                    responder(server, op, req, error instanceof TrelloException e ? e.kind().name() : TrelloException.Kind.FALLO.name());
-                } else if (lectura.tablero().miembros().stream().noneMatch(m -> m.id().equals(miembro))) {
-                    responder(server, op, req, TrelloException.Kind.RECHAZADO.name());
-                } else {
-                    responder(server, op, req, poner(jugador, nombre, miembro, quien));
-                }
-            }));
+        // Quien ha iniciado sesión lee Trello desde su PC: aquí pide los Vínculos y queda vinculado él mismo.
+        ServerPlayNetworking.registerGlobalReceiver(TableroVinculosPedirPayload.ID, (payload, context) -> context.server().execute(() -> {
+            if (!Settings428.tablero) return;
+            vincular(context.player(), payload.miembro());
+            enviar(context.server(), context.player().getUUID(), payload.req(), "", new byte[0]);
         }));
     }
 
-    /** Guarda el Vínculo y da "" si se guardó, o el fallo para el OP. */
-    private static String poner(UUID jugador, String nombre, String miembro, String quien) {
-        if (!vinculos().poner(jugador, nombre, miembro)) return TrelloException.Kind.FALLO.name();
-        if (miembro.isEmpty()) Carpet428.LOGGER.info("[Tablero] {} desvinculó a {}", quien, nombre);
-        else Carpet428.LOGGER.info("[Tablero] {} vinculó a {} con un miembro de Trello", quien, nombre);
-        return "";
-    }
-
-    private static void responder(MinecraftServer server, UUID uuid, int req, String error) {
-        ServerPlayer p = server.getPlayerList().getPlayer(uuid);
-        if (p != null) ServerPlayNetworking.send(p, new TableroHechoPayload(req, error));
+    /**
+     * Cada jugador solo se vincula a sí mismo. El miembro lo dice su cliente y no se puede comprobar sin su
+     * token, pero solo decide qué cara y qué nick salen en las Tarjetas.
+     */
+    private static void vincular(ServerPlayer player, String miembro) {
+        UUID uuid = player.getUUID();
+        long ahora = System.currentTimeMillis();
+        Long antes = VINCULADO.get(uuid);
+        if (antes != null && ahora - antes < VINCULAR_CADA_MS) return;
+        String nombre = player.getGameProfile().name();
+        if (!vinculos().vincular(uuid, nombre, miembro)) return;
+        VINCULADO.put(uuid, ahora);
+        Carpet428.LOGGER.info("[Tablero] {} ha quedado vinculado con su miembro de Trello", nombre);
     }
 
     /** Lee el Tablero (o su copia reciente) y se lo manda al jugador. */
@@ -286,9 +178,8 @@ public final class TableroNetworking {
     }
 
     public static void onServerStopping() {
-        PENDIENTES.clear();
         LECTURAS.clear();
-        VINCULO_SEQ.clear();
+        VINCULADO.clear();
         SERVICIO.olvidar();
     }
 }
