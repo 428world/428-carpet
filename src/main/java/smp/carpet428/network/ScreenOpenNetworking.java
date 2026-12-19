@@ -143,8 +143,8 @@ public final class ScreenOpenNetworking {
         state.tableroListo = smp.carpet428.config.Carpet428Config.tableroListo();
         state.trelloKey = Settings428.tablero ? smp.carpet428.config.Carpet428Config.getTrelloApiKey() : "";
         state.tableroBoard = smp.carpet428.config.Carpet428Config.getTableroBoardId();
-        if (state.projects && state.isOp) {
-            // Para elegir proyecto al marcar un almacén en el mapa (solo OP puede asignarlos).
+        if (state.projects) {
+            // Para elegir proyecto al marcar un almacén en el mapa (cambiar el que ya hay es solo de OP).
             List<String> names = new java.util.ArrayList<>();
             List<String> withStorage = new java.util.ArrayList<>();
             for (var list : smp.carpet428.materials.MaterialsStore.all()) {
