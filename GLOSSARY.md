@@ -33,3 +33,13 @@ _Avoid_: columna
 **Tarjeta**:
 Un elemento de una **Lista** del **Tablero**, con título, etiquetas, vencimiento, miembros, descripción y checklists.
 _Avoid_: card, tarea (eso son las Tareas del MOTD)
+
+## Mapa
+
+**Mapa**:
+El terreno que un jugador ve en la **Sección** del mapa de exploración. Cada mundo de cada servidor tiene el suyo, y nunca se mezclan.
+_Avoid_: minimapa, caché
+
+**Identidad del servidor**:
+Lo que distingue a un servidor de los demás aunque se entre a todos por la misma dirección, como detrás de un proxy.
+_Avoid_: dirección, IP, nombre del servidor
