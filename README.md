@@ -2,6 +2,12 @@
 
 Extensión de [Fabric Carpet](https://github.com/gnembon/fabric-carpet) para el servidor 428.
 
+> [!WARNING]
+> **Este mod está hecho para la red privada de Minecraft 428. Si lo instalas o lo usas, lo haces bajo tu propia responsabilidad.**
+>
+> - Se ofrece "as is", sin garantía ni soporte. 428 y los colaboradores de este repo no responden de daños o pérdidas derivados de su uso. Consulta la [licencia](LICENSE).
+> - Haz copias de seguridad de tus mundos antes de usarlo.
+
 ## Compilar
 
 ```bash
