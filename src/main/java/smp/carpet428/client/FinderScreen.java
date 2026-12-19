@@ -151,7 +151,7 @@ final class FinderScreen extends MenuSubScreen {
         if (allOption) places.add(ALL);
         if (!places.contains(place)) place = NEAR_ME;
 
-        String hint = "Enter busca  ·  Shift+Enter cuenta" + (s.isOp ? "  ·  OP: /finder scan <pos1> <pos2> <nombre> para añadir almacenes  ·  /finder list" : "");
+        String hint = "Enter busca  ·  Shift+Enter cuenta" + "  ·  /finder scan <pos1> <pos2> <nombre> añade un almacén  ·  /finder list";
         drawFrame(c, "BUSCAR", subtitle(), hint, mx, my);
 
         int x = panelX + 12;

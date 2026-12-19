@@ -15,7 +15,8 @@ Sistema colaborativo para subir planos `.litematic` al servidor, seguir el progr
 | **Regla Carpet** | `commandProjects` (`false` por defecto) |
 | **Abrir interfaz** | `/projects` — Disponible para todos cuando `commandProjects=true`. |
 | **Subir proyectos (`+ Subir Proyecto`)** | Requiere **OP nivel 2** y tener el archivo `.litematic` en el cliente (integración con Litematica). |
-| **Gestión de almacenes (`/projects storage`)** | Requiere **OP nivel 2**. |
+| **Ver y crear almacenes (`/projects storage list` y `add`, o el mapa)** | Disponible para todos cuando `commandProjects=true`. |
+| **Cambiar o borrar un almacén (`/projects storage del`)** | Requiere **OP nivel 2**. |
 
 ---
 
@@ -46,7 +47,7 @@ Al entrar en un proyecto puedes alternar entre dos pestañas:
 
 ## 3. Almacenes Asociados (`/projects storage`)
 
-Los administradores (OP nivel 2) pueden vincular una región física de cofres/shulkers a un proyecto para que el conteo de materiales se actualice automáticamente:
+Cualquier jugador puede vincular una región física de cofres/shulkers a un proyecto para que el conteo de materiales se actualice automáticamente:
 
 ```text
 /projects storage list
@@ -55,4 +56,4 @@ Los administradores (OP nivel 2) pueden vincular una región física de cofres/s
 ```
 
 > [!NOTE]
-> Cada proyecto admite **un almacén asignado** a la vez. Si necesitas cambiarlo, elimínalo primero con `/projects storage del <nombre> 1`.
+> Cada proyecto admite **un almacén asignado** a la vez. Cualquiera puede poner el primero (máx. 1024 bloques de lado); cambiarlo es cosa de un OP, que lo reemplaza desde el mapa o lo elimina con `/projects storage del <nombre> 1`.

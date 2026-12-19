@@ -54,6 +54,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 
 	private UiTextField searchField;
 	private UiButton tabMatBtn, tabSubBtn, litematicaBtn, backBtn, storageBtn;
+	private boolean storageReplaces;
 	private UiButton f1Btn, f2Btn, f3Btn, f4Btn, unitBtn, copyBtn, claimSelBtn;
 	private UiButton viewBtn, actClaimBtn, actUnclaimBtn, actDoneBtn, actReopenBtn, nextFreeBtn;
 
@@ -148,8 +149,11 @@ public final class MaterialsDetailScreen extends UiScreen {
 			tabMatBtn = null;
 			litematicaBtn = null;
 		}
-		if (isOp() && DockOverlay428.state().projects && DockOverlay428.state().exploration) {
+		List<String> withStorage = DockOverlay428.state().projectsWithStorage;
+		boolean hasStorage = withStorage != null && withStorage.contains(list.name);
+		if (smp.carpet428.materials.StorageRules.canAssign(hasStorage, isOp()) && DockOverlay428.state().projects && DockOverlay428.state().exploration) {
 			int sx = (litematicaBtn != null ? litematicaBtn.getX() : right) - 4 - 104;
+			storageReplaces = hasStorage;
 			storageBtn = UiButton.ghost(sx, panelY + 11, 104, 22, "Almacén en mapa",
 				b -> ExplorationMapScreen.openPicker(ExplorationMapScreen.Kind.STORAGE, list.name, this, null));
 			addRenderableWidget(storageBtn);
@@ -561,7 +565,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 		String tip = null;
 		if (isCloseButtonHit(mx, my)) tip = "Cerrar";
 		else if (backBtn.isMouseOver(mx, my)) tip = "Volver a la lista de proyectos";
-		else if (storageBtn != null && storageBtn.isMouseOver(mx, my)) tip = "Marcar en el mapa los cofres de este proyecto (sustituye el almacén actual)";
+		else if (storageBtn != null && storageBtn.isMouseOver(mx, my)) tip = "Marcar en el mapa los cofres de este proyecto" + (storageReplaces ? " (sustituye el almacén actual)" : "");
 		else if (litematicaBtn != null && litematicaBtn.isMouseOver(mx, my)) tip = "Cargar el plano en Litematica, ya colocado en su sitio";
 		else if (unitBtn != null && unitBtn.isMouseOver(mx, my)) tip = "Cambiar entre shulkers (SB) y stacks";
 		else if (copyBtn != null && copyBtn.isVisible() && copyBtn.isMouseOver(mx, my)) tip = "Copia al portapapeles la lista de lo que falta";

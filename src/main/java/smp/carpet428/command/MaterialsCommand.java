@@ -15,6 +15,8 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
 import smp.carpet428.Settings428;
 import smp.carpet428.materials.MaterialsStore;
+import smp.carpet428.materials.StorageRules;
+import smp.carpet428.network.ScreenOpenNetworking;
 import smp.carpet428.network.MaterialsNetworking;
 
 import static net.minecraft.commands.Commands.argument;
@@ -50,10 +52,10 @@ public final class MaterialsCommand {
 			.then(literal("reload")
 				.requires(net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
 				.executes(c -> reloadProjects(c.getSource())))
+			// Crear y ver almacenes es de todos; borrar el de un proyecto, solo de OP.
 			.then(literal("storage")
-				.requires(net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
 				.then(literal("list").executes(MaterialsCommand::listRegions))
-				.then(literal("del").then(argument("name", net.minecraft.commands.arguments.StringArgument.word())
+				.then(literal("del").requires(net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS)).then(argument("name", net.minecraft.commands.arguments.StringArgument.word())
 					.suggests(Sugerencias428.servidor((c, b) -> SuggestionContext.suggest(MaterialsStore.all().stream().filter(l -> !MaterialsStore.getRegions(l.name).isEmpty()).map(l -> l.name), b)))
 					.then(argument("index", net.minecraft.commands.arguments.IntegerArgument.integer(1)).executes(MaterialsCommand::deleteRegion))))
 				.then(literal("add").then(argument("name", net.minecraft.commands.arguments.StringArgument.word())
@@ -107,13 +109,19 @@ public final class MaterialsCommand {
 			return 0;
 		}
 		if (!MaterialsStore.getRegions(name).isEmpty()) {
-			c.getSource().sendFailure(Component.literal("La lista '" + name + "' ya tiene un almacén asignado. Elimínalo antes de asignar otro."));
+			c.getSource().sendFailure(Component.literal("La lista '" + name + "' ya tiene un almacén asignado. Un OP tiene que eliminarlo antes de asignar otro."));
 			return 0;
 		}
 		BlockPos p1 = BlockPosArgument.getBlockPos(c, "pos1");
 		BlockPos p2 = BlockPosArgument.getBlockPos(c, "pos2");
+		String sizeError = StorageRules.sizeError(p1, p2);
+		if (sizeError != null) {
+			c.getSource().sendFailure(Component.literal(sizeError));
+			return 0;
+		}
 		String dim = c.getSource().getLevel().dimension().identifier().toString();
 		MaterialsStore.addStorageRegion(name, dim, p1, p2);
+		ScreenOpenNetworking.broadcastDockState(c.getSource().getServer());
 		c.getSource().sendSuccess(() -> Component.literal("Almacén asociado a " + name).withStyle(ChatFormatting.GRAY), false);
 		listRegions(c);
 		return 1;
@@ -121,6 +129,7 @@ public final class MaterialsCommand {
 
 	private static int listRegions(com.mojang.brigadier.context.CommandContext<CommandSourceStack> c) {
 		boolean found = false;
+		boolean op = net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS).test(c.getSource());
 		for (var list : MaterialsStore.all()) {
 			List<MaterialsStore.StorageRegion> regions = MaterialsStore.getRegions(list.name);
 			if (regions.isEmpty()) continue;
@@ -130,11 +139,13 @@ public final class MaterialsCommand {
 				var region = regions.get(i);
 				final int idx = i;
 				String delCmd = "/projects storage del " + list.name + " " + (idx + 1);
-				c.getSource().sendSuccess(() -> Component.empty()
+				var delete = !op ? Component.empty() : Component.empty()
 					.append(Component.literal("[x]").setStyle(Style.EMPTY.withColor(ChatFormatting.RED)
 						.withClickEvent(new ClickEvent.RunCommand(delCmd))
 						.withHoverEvent(new HoverEvent.ShowText(Component.literal("Eliminar almacén")))))
-					.append(Component.literal(" ").withStyle(ChatFormatting.DARK_GRAY))
+					.append(Component.literal(" "));
+				c.getSource().sendSuccess(() -> Component.empty()
+					.append(delete)
 					.append(Component.literal("[" + (idx + 1) + "] " + region.dimension + " (" + region.x1 + "," + region.y1 + "," + region.z1 + ")-(" + region.x2 + "," + region.y2 + "," + region.z2 + ")").withStyle(ChatFormatting.GRAY)), false);
 			}
 		}
@@ -151,6 +162,7 @@ public final class MaterialsCommand {
 			return 0;
 		}
 		MaterialsStore.removeStorageRegion(name, idx);
+		ScreenOpenNetworking.broadcastDockState(c.getSource().getServer());
 		c.getSource().sendSuccess(() -> Component.literal("Almacén eliminado de " + name).withStyle(ChatFormatting.GRAY), false);
 		listRegions(c);
 		return 1;
