@@ -7,12 +7,12 @@ import java.util.function.LongSupplier;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * La copia del Tablero de este cliente. Al abrir la Sección, si la copia tiene más de 60 s
+ * La copia del Tablero de este cliente. Con la Sección abierta, cada 10 s
  * se pide otra en segundo plano y mientras tanto se enseña la vieja. Los cambios del jugador se
  * enseñan al momento, se mandan a Trello de uno en uno y luego se vuelve a leer el Tablero.
  */
 public final class TableroCache {
-    public static final long FRESH_MS = 60_000;
+    public static final long FRESH_MS = 10_000;
 
     /** Lee y cambia el Tablero en Trello; se llama en el hilo del {@link Executor}. */
     @FunctionalInterface
@@ -44,6 +44,10 @@ public final class TableroCache {
     private int sessionHash;
     /** Cambios mandados a Trello que aún no han respondido. */
     private int pendientes;
+    /** Sube con cada cambio: una lectura empezada antes no lo tiene y se descarta. */
+    private int cambios;
+    /** Cuándo acabó la última lectura, bien o mal. */
+    private long intento;
 
     public TableroCache(Fetcher fetcher, Executor executor, LongSupplier clock) {
         this(fetcher, executor, executor, clock);
@@ -74,6 +78,7 @@ public final class TableroCache {
                 } catch (RuntimeException ignored) { }
             }
             pendientes++;
+            cambios++;
         }
         writer.execute(() -> {
             TrelloException error = null;
@@ -101,18 +106,28 @@ public final class TableroCache {
         sessionHash = 0;
     }
 
-    /** Al abrir la Sección: pide el Tablero si la copia no vale. */
+    /** Al abrir la Sección: pide el Tablero si la copia no vale; si la última lectura falló, reintenta ya. */
     public void open(String boardId, String token) {
+        pedir(boardId, token, false);
+    }
+
+    /** Con la Sección abierta, en cada frame: relee cada {@link #FRESH_MS}, también si la última lectura falló. */
+    public void refrescar(String boardId, String token) {
+        pedir(boardId, token, true);
+    }
+
+    private void pedir(String boardId, String token, boolean esperarTrasFallo) {
         synchronized (this) {
             if (!Objects.equals(this.boardId, boardId) || sessionHash != token.hashCode()) {
                 this.boardId = boardId;
                 this.sessionHash = token.hashCode();
                 state = State.EMPTY;
             }
-            if (state.cargando()) return;
-            boolean fresh = state.tablero() != null && state.problema() == null
-                && clock.getAsLong() - state.actualizado() < FRESH_MS;
-            if (fresh) return;
+            // Con cambios en cola no hace falta: se relee al acabar el último.
+            if (state.cargando() || pendientes > 0) return;
+            boolean leido = state.tablero() != null && state.problema() == null;
+            boolean fallo = state.problema() != null;
+            if ((leido || fallo && esperarTrasFallo) && clock.getAsLong() - intento < FRESH_MS) return;
             state = new State(state.tablero(), state.actualizado(), state.problema(), true);
         }
         executor.execute(() -> load(boardId, token));
@@ -121,6 +136,8 @@ public final class TableroCache {
     private void load(String boardId, String token) {
         Tablero result = null;
         TrelloException error = null;
+        int antes;
+        synchronized (this) { antes = cambios; }
         try {
             result = fetcher.fetch(boardId, token);
         } catch (TrelloException e) {
@@ -130,8 +147,9 @@ public final class TableroCache {
         }
         synchronized (this) {
             if (!Objects.equals(this.boardId, boardId) || sessionHash != token.hashCode()) return;
-            if (pendientes > 0) {
-                // Hay cambios sin confirmar: esta lectura no los tiene; ya se releerá al acabar.
+            intento = clock.getAsLong();
+            if (pendientes > 0 || antes != cambios) {
+                // Hubo cambios desde que empezó: esta lectura puede no tenerlos; se relee al acabar el último.
                 state = new State(state.tablero(), state.actualizado(), state.problema(), false);
                 return;
             }

@@ -69,6 +69,8 @@ public final class TableroNetworking {
     /** Sube con cada petición de Vínculo de un jugador: una respuesta vieja de Trello no pisa una más nueva. */
     private static final Map<UUID, Integer> VINCULO_SEQ = new ConcurrentHashMap<>();
     private static @Nullable Vinculos vinculos;
+    /** El último fallo de lectura escrito en el log, hasta que se vuelve a leer bien. */
+    private static volatile TrelloException.@Nullable Kind avisado;
 
     private TableroNetworking() {}
 
@@ -235,11 +237,15 @@ public final class TableroNetworking {
         SERVICIO.leer(Carpet428Config.getTableroBoardId()).whenComplete((l, e) -> lecturas.decrementAndGet()).whenCompleteAsync((lectura, error) -> {
             if (error != null) {
                 String kind = error instanceof TrelloException e ? e.kind().name() : TrelloException.Kind.FALLO.name();
-                if (error instanceof TrelloException e && e.kind() != TrelloException.Kind.FALLO)
+                // Los clientes releen cada 10 s: el mismo aviso solo se escribe una vez.
+                if (error instanceof TrelloException e && e.kind() != TrelloException.Kind.FALLO && avisado != e.kind()) {
+                    avisado = e.kind();
                     Carpet428.LOGGER.warn("[Tablero] No se pudo leer el Tablero: {}", e.getMessage());
+                }
                 enviar(server, uuid, req, kind, new byte[0]);
                 return;
             }
+            avisado = null;
             byte[] gz = gzip(lectura.raw());
             if (gz.length > TableroDatosPayload.MAX_BYTES) {
                 Carpet428.LOGGER.warn("[Tablero] El Tablero ocupa demasiado para mandarlo ({} bytes comprimido)", gz.length);

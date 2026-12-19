@@ -661,6 +661,9 @@ public final class GuideScreen extends UiScreen {
         int mx = c.mouseX();
         int my = c.mouseY();
         float d = c.partialTicks();
+        // Sin entrada de texto activa, SDL no manda caracteres y el atajo "/" no llega a charTyped.
+        if (!editing && searchField != null && !searchField.isFocused()) minecraft.textInputManager().startTextInput(this);
+        else minecraft.textInputManager().stopTextInput(this);
         layoutPanel();
         extractBackground(c);
 

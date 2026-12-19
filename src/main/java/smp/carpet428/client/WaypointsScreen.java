@@ -206,7 +206,7 @@ final class WaypointsScreen extends MenuSubScreen {
 
     private void togglePin(WaypointInfo wp) {
         WaypointDock.toggle(wp.name);
-        setFooter(WaypointDock.isPinned(wp.name) ? "\"" + wp.name + "\" fijado en el dock (Tab)." : "\"" + wp.name + "\" quitado del dock.", false);
+        setFooter(WaypointDock.isPinned(wp.name) ? "\"" + wp.name + "\" fijado en el dock (" + ScreenKeybinds.quickDockKeyName() + ")." : "\"" + wp.name + "\" quitado del dock.", false);
     }
 
     private void openIconPicker(String name) {
@@ -506,7 +506,7 @@ final class WaypointsScreen extends MenuSubScreen {
             button(c, right, by, 16, 16, "", pinned, mx, my, () -> togglePin(wp));
             boolean pinHover = inList && over(right, by, 16, 16, mx, my);
             DockOverlay428.drawPin(c, right + 2, by + 2, pinned || pinHover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
-            if (pinHover) tooltip = pinned ? "Quitar del dock (Tab)" : "Fijar en el dock (Tab)";
+            if (pinHover) tooltip = (pinned ? "Quitar del dock (" : "Fijar en el dock (") + ScreenKeybinds.quickDockKeyName() + ")";
             right -= 6;
 
             // Dos líneas: nombre (+ distancia) y coordenadas.

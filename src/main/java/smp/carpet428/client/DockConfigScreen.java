@@ -1,4 +1,6 @@
 package smp.carpet428.client;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 
 import java.util.ArrayList;
@@ -14,7 +16,7 @@ import smp.carpet428.client.ui.UiScreen;
 import smp.carpet428.network.ScreenOpenNetworking.DockState;
 
 /**
- * Qué enseña el dock de Tab a cada jugador: un interruptor por pieza, agrupados en tarjetas. Solo salen
+ * Con qué tecla se abre el dock y qué le enseña a cada jugador: un interruptor por pieza, agrupados en tarjetas. Solo salen
  * las piezas que este jugador puede tener en este servidor (los apartados de OP, solo a los OP).
  */
 public final class DockConfigScreen extends UiScreen {
@@ -39,9 +41,12 @@ public final class DockConfigScreen extends UiScreen {
     private final List<Hit> hits = new ArrayList<>();
     private String hoverDesc;
     private int rowH = 20;
+    /** Esperando la tecla nueva del dock. */
+    private boolean capturing;
+    private @Nullable Hit keyHit;
 
     public DockConfigScreen(@Nullable Screen parent) {
-        super(Component.literal("Dock de Tab"));
+        super(Component.literal("Ajustes del dock"));
         this.parent = parent;
     }
 
@@ -133,7 +138,9 @@ public final class DockConfigScreen extends UiScreen {
             }
         }
         computePanel(500, chrome + Math.max(columnH(left), columnH(right)));
-        drawWindowFrame(c, "Dock de Tab", "Elige qué quieres ver al mantener Tab");
+        int keyX = panelX + panelW - 36 - keyButtonW();
+        drawWindowFrame(c, "Ajustes del dock", Theme428.ellipsize(font, "Elige qué quieres ver al mantener " + ScreenKeybinds.quickDockKeyName(), keyX - panelX - 84));
+        drawKeyButton(c, keyX, panelY + 12, mx, my);
         drawCloseButton(c, mx, my);
         hits.add(new Hit(panelX + panelW - 28, panelY + 10, 20, 20, this::onClose));
 
@@ -158,6 +165,30 @@ public final class DockConfigScreen extends UiScreen {
         String text = hoverDesc != null ? hoverDesc : "Se guarda en tu cliente y vale para todos los servidores";
         c.text(font, Theme428.ellipsize(font, text, rx - panelX - 20), panelX + 12, footY + 7,
             hoverDesc != null ? Theme428.TEXT_SECONDARY : Theme428.TEXT_MUTED, false);
+    }
+
+    private String keyButtonText() {
+        return capturing ? "Pulsa una tecla…" : "Tecla: " + ScreenKeybinds.quickDockKeyName();
+    }
+
+    private int keyButtonW() {
+        return font.width(keyButtonText()) + 14;
+    }
+
+    /** Botón de la cabecera con la tecla del dock: clic para cambiarla, clic derecho para volver a la de por defecto. */
+    private void drawKeyButton(GuiGraphicsExtractor c, int x, int y, int mx, int my) {
+        int w = keyButtonW();
+        keyHit = new Hit(x, y, w, 16, () -> capturing = true);
+        hits.add(keyHit);
+        boolean hover = keyHit.contains(mx, my);
+        String conflict = ScreenKeybinds.dockKeyConflict();
+        Theme428.drawCard(c, x, y, w, 16, hover || capturing ? Theme428.CARD_HOVER : Theme428.CARD_BG,
+            hover || capturing ? Theme428.TEXT_PRIMARY : Theme428.BORDER_SUBTLE);
+        c.text(font, keyButtonText(), x + 7, y + 4, hover || capturing ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+        if (capturing) hoverDesc = "Tecla, botón central o lateral del ratón  ·  Esc o clic: cancelar";
+        else if (conflict != null) hoverDesc = "Ojo: esa tecla también la usa «" + conflict + "»";
+        else if (hover) hoverDesc = "Clic: cambiar la tecla del dock"
+            + (ScreenKeybinds.isDefaultDockKey() ? "" : "  ·  clic derecho: volver a la de por defecto");
     }
 
     private void drawColumn(GuiGraphicsExtractor c, List<Group> groups, int x, int y, int w, int mx, int my) {
@@ -247,8 +278,27 @@ public final class DockConfigScreen extends UiScreen {
     }
 
     @Override
+    public boolean keyPressed(KeyEvent event428) {
+        if (capturing) {
+            capturing = false;
+            if (event428.key() != InputConstants.KEY_ESCAPE) ScreenKeybinds.setDockKey(InputConstants.getKey(event428));
+            return true;
+        }
+        return super.keyPressed(event428);
+    }
+
+    @Override
     public boolean mouseClicked(MouseButtonEvent event428, boolean doubleClick428) {
         double mx = event428.x(), my = event428.y(); int button = MouseButtons428.classic(event428);
+        if (capturing) {
+            capturing = false;
+            if (button >= MouseButtons428.MIDDLE) ScreenKeybinds.setDockKey(MouseButtons428.key(event428));
+            return true;
+        }
+        if (button == MouseButtons428.RIGHT && keyHit != null && keyHit.contains(mx, my) && !ScreenKeybinds.isDefaultDockKey()) {
+            ScreenKeybinds.resetDockKey();
+            return true;
+        }
         if (button == 0) {
             if (isMenuBackHit(mx, my)) {
                 onClose();

@@ -12,7 +12,8 @@ import org.jetbrains.annotations.Nullable;
  * muchos jugadores a la vez, Trello se lee como mucho una vez cada {@link #FRESCO_MS}.
  */
 public final class TableroServicio {
-    public static final long FRESCO_MS = 10_000;
+    /** Menos que lo que esperan los clientes entre lecturas (10 s), para que no reciban una copia ya vieja. */
+    public static final long FRESCO_MS = 5_000;
     /** Tras un fallo al leer, se contesta con ese fallo este rato sin volver a preguntar a Trello. */
     public static final long FALLO_MS = 5_000;
 

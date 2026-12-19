@@ -12,8 +12,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import smp.carpet428.client.DockOverlay428;
 import smp.carpet428.client.Menu428Screen;
+import smp.carpet428.client.ScreenKeybinds;
 
-/** Teclas del dock: Esc cierra el dock fijado y el Tab que lo abrió no se cuela en la pantalla elegida. */
+/** Teclas del dock: Esc cierra el dock fijado y la tecla que lo abrió no se cuela en la pantalla elegida. */
 @Mixin(KeyboardHandler.class)
 public abstract class KeyboardMixin {
     @Shadow @Final private Minecraft minecraft;
@@ -52,14 +53,14 @@ public abstract class KeyboardMixin {
     }
 
     /**
-     * Si se abrió una pantalla desde el dock con Tab aún pulsado, ese Tab no llega a la pantalla
+     * Si se abrió una pantalla desde el dock con su tecla (Tab) aún pulsada, esa tecla no llega a la pantalla
      * (si no, la autorrepetición va saltando entre botones). Vuelve a contar al soltarlo y pulsarlo otra vez.
      */
     @Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
     private void carpet428$ignoreHeldDockKey(long window, int action, KeyEvent event, CallbackInfo ci) {
         int key = event.key();
         if (!DockOverlay428.ignoringHeldKey() || window != this.minecraft.getWindow().handle()) return;
-        if (!this.minecraft.options.keyPlayerList.matches(event)) return;
+        if (!ScreenKeybinds.dockKey().matches(event)) return;
         if (action == InputConstants.RELEASE) {
             DockOverlay428.releaseHeldKey();
             return;
