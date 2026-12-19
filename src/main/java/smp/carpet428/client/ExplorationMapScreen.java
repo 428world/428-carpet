@@ -371,8 +371,9 @@ final class ExplorationMapScreen extends UiScreen {
         waypointChoice.setTooltip(Tooltip.create(Component.literal("Punto con nombre que ven todos, en el sitio del clic")));
         addRenderableWidget(waypointChoice);
         zoneChoice = UiButton.secondary(0, 0, 100, 20, "Zona de exploración", b -> {
-            if (clickedArea == null) openKind(Kind.ZONE);
-            else editClickedArea();
+            var area = clickedArea;
+            if (area == null) openKind(Kind.ZONE);
+            else editClickedArea(area);
         });
         zoneChoice.setTooltip(Tooltip.create(Component.literal("Zona donde se puede generar terreno nuevo (se ajusta a chunks)")));
         perimeterChoice = UiButton.secondary(0, 0, 100, 20, "Perímetro", b -> openKind(Kind.PERIMETER));
@@ -804,10 +805,10 @@ final class ExplorationMapScreen extends UiScreen {
         setFocused(null);
     }
 
-    private void editClickedArea() {
-        var area = clickedArea;
+    private void editClickedArea(ExplorationMapOpenPayload.Area area) {
         clickedArea = null;
-        select(area);
+        selectedName = area.name();
+        deleteArmed = false;
         openEdit(area);
     }
 
@@ -1953,7 +1954,7 @@ final class ExplorationMapScreen extends UiScreen {
                 var area = areaAt(x, y);
                 clickedArea = area;
                 if (area != null && !allowedKinds().contains(Kind.WAYPOINT)) {
-                    editClickedArea();
+                    editClickedArea(area);
                     return true;
                 }
             }
