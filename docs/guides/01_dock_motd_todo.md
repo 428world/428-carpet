@@ -16,7 +16,7 @@ El sistema de **Dock Rápido** centraliza los accesos a las interfaces de 428 Ca
 
 | Regla | Default | Valores | Qué habilita |
 | --- | --- | --- | --- |
-| `quickDock` | `true` | `true`, `false` | Activa la barra rápida sobre la hotbar al mantener la tecla **428 Dock**. |
+| `quickDock` | `true` | `true`, `false` | Activa la barra rápida sobre la hotbar al mantener la tecla del Dock (`Alt` izquierdo por defecto). |
 | `joinMotd` | `true` | `true`, `false` | Muestra el banner MOTD de 428 al entrar al servidor (5 segundos) y dentro del Dock. |
 | `todoList` | `true` | `true`, `false` | Habilita las notas personales **To-Do** en el Dock y su modo pineado en pantalla. |
 | `cameraMode` | `"on"` | `"off"`, `"on"`, `"restrictive"` | Muestra el botón rápido de `/cs` en el Dock si es distinto de `"off"`. |
@@ -30,9 +30,9 @@ El sistema de **Dock Rápido** centraliza los accesos a las interfaces de 428 Ca
 
 ## 2. Controles y Tecla Configurable
 
-- **Tecla por defecto:** `Left Alt` (`key.carpet428.quick_dock`).
-- **Cómo cambiarla:** Ve a **Opciones → Controles → Asignación de teclas → categoría `428 Carpet`** y reasigna la tecla del Dock.
-- **Funcionamiento:** El Dock es **por pulsación sostenida** (*hold-to-open*). Mientras mantienes `Alt`, el cursor se desbloquea para hacer clic en cualquier botón; al soltar `Alt`, el Dock se cierra automáticamente.
+- **Tecla por defecto:** `Alt` izquierdo (`key.carpet428.quick_dock`). Si la dejas sin asignar, usa la de la lista de jugadores (`Tab`).
+- **Cómo cambiarla:** en el menú 428, pulsa el engranaje y luego el botón **Tecla** (clic derecho para volver a la de por defecto). También sale en **Opciones → Controles → Asignación de teclas → categoría `428`**. `Tab` enseña solo la lista de jugadores.
+- **Funcionamiento:** El Dock es **por pulsación sostenida** (*hold-to-open*). Mientras mantienes la tecla, el cursor se desbloquea para hacer clic en cualquier botón; al soltarla, el Dock se cierra automáticamente.
 
 ---
 

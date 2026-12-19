@@ -73,6 +73,8 @@ final class TableroScreen extends MenuSubScreen {
     private boolean modalBodyWrite;
     /** Ratón mientras se pinta el cuerpo de la tarjeta (las piezas no lo reciben). */
     private int pmx, pmy;
+    /** Nick del jugador cuya cara está bajo el ratón en este frame. */
+    private @Nullable String tooltip;
     /** Panel derecho de la tarjeta (comentarios y actividad): su scroll, sus piezas y dónde empieza; -1 si no cabe. */
     private int sideScroll, sideBodyH, sideX = -1;
     private @Nullable List<Pieza> sideBody;
@@ -100,8 +102,12 @@ final class TableroScreen extends MenuSubScreen {
     private boolean dragging;
     private int boardTop, boardBottom;
 
-    /** Una opción de un desplegable; {@code color} pinta una muestra (0, sin muestra); {@code sigue} lo deja abierto. */
-    private record Opcion(String label, int color, boolean marcada, Runnable action, boolean sigue) {}
+    /** Una opción de un desplegable; {@code color} pinta una muestra (0, sin muestra); {@code sigue} lo deja abierto; {@code miembro} pone su cara. */
+    private record Opcion(String label, int color, boolean marcada, Runnable action, boolean sigue, Tablero.@Nullable Miembro miembro) {
+        Opcion(String label, int color, boolean marcada, Runnable action, boolean sigue) {
+            this(label, color, marcada, action, sigue, null);
+        }
+    }
 
     /** Desplegable abierto encima de todo; sus opciones se rehacen cada frame con el Tablero al día. */
     private @Nullable Function<Tablero, @Nullable List<Opcion>> menu;
@@ -148,13 +154,16 @@ final class TableroScreen extends MenuSubScreen {
 
     private TableroCache cache() { return TableroCliente428.cache(); }
 
-    /** Pide el Tablero la primera vez que se ve este Tablero (la caché decide si hace falta). */
+    /** Pide el Tablero al abrir y lo tiene al día mientras se ve (la caché decide cuándo toca). */
     private void ensureOpened() {
         if (!listo()) return;
         String id = board();
-        if (id.equals(openedFor)) return;
+        if (id.equals(openedFor)) {
+            cache().refrescar(id, TableroCliente428.sesion());
+            return;
+        }
         openedFor = id;
-        cache().open(board(), TableroCliente428.sesion());
+        cache().open(id, TableroCliente428.sesion());
     }
 
     private void openChangeBoard() {
@@ -297,6 +306,7 @@ final class TableroScreen extends MenuSubScreen {
         float delta = c.partialTicks();
         super.extractRenderState(c);
         hits.clear();
+        tooltip = null;
         if (minecraft == null || minecraft.player == null) return;
         layout();
         DockState s = state();
@@ -340,7 +350,7 @@ final class TableroScreen extends MenuSubScreen {
             centered(c, "La cuenta del servidor no tiene acceso a este Tablero.", s.isOp ? "Añádela como miembro del tablero en Trello, o cambia de tablero." : "Avisa a un admin.");
         } else if (st.tablero() == null) {
             if (st.cargando()) centered(c, "Cargando el Tablero…", "");
-            else centered(c, "No se pudo cargar el Tablero.", "Cierra y vuelve a abrir la Sección para reintentar.");
+            else centered(c, "No se pudo cargar el Tablero.", "Se reintenta solo cada 10 segundos.");
         } else if (jugadores) {
             Tablero t = st.tablero();
             drawJugadores(c, t, mx, my);
@@ -360,6 +370,10 @@ final class TableroScreen extends MenuSubScreen {
             field.setBoxBounds(-500, -500, 1, 20);
             if (field.isFocused()) field.setFocused(false);
         }
+        // El juego solo manda letras si alguien las pide: los EditBox lo hacen solos, la caja de la tarjeta no.
+        if (editing() && prompt == null) minecraft.textInputManager().startTextInput(this);
+        else minecraft.textInputManager().stopTextInput(this);
+        if (tooltip != null) c.setTooltipForNextFrame(font, Component.literal(tooltip), mx, my);
     }
 
     private String hint(@Nullable TableroCache.State st) {
@@ -444,7 +458,8 @@ final class TableroScreen extends MenuSubScreen {
             Tablero.Miembro m = v == null ? null : t.miembros().stream().filter(x -> x.id().equals(v.trello())).findFirst().orElse(null);
             boolean conectado = minecraft.getConnection() != null && minecraft.getConnection().getPlayerInfo(java.util.UUID.fromString(uuid)) != null;
             if (over(left, y, w, rowH - 2, mx, my)) c.fill(left - 4, y - 2, left + w + 4, y + rowH - 4, 0x18FFFFFF);
-            c.text(font, Theme428.ellipsize(font, nick, w / 2 - 10), left, y + 4, conectado ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
+            PlayerFaces.draw(c, nick, uuid, left, y, 16);
+            c.text(font, Theme428.ellipsize(font, nick, w / 2 - 32), left + 22, y + 4, conectado ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
             String label = v == null ? "Sin vincular" : m != null ? nombre(m) : "Miembro que ya no está";
             String boton = label + "  ▾";
             int bw = Math.min(w / 2, font.width(boton) + 14);
@@ -463,7 +478,7 @@ final class TableroScreen extends MenuSubScreen {
         // Solo se vincula a quien está conectado (el servidor lo comprueba igual).
         if (!conectado) return out;
         for (Tablero.Miembro m : t.miembros()) {
-            out.add(new Opcion(nombre(m), 0, v != null && v.trello().equals(m.id()), () -> vincular(jugador, nick, m.id()), false));
+            out.add(new Opcion(nombre(m), 0, v != null && v.trello().equals(m.id()), () -> vincular(jugador, nick, m.id()), false, m));
         }
         return out;
     }
@@ -596,6 +611,8 @@ final class TableroScreen extends MenuSubScreen {
                     Theme428.drawCard(c, x + 5, y, cardW, h, 0x30FFFFFF, Theme428.BORDER_SUBTLE);
                 } else {
                     boolean hover = quieto && over(x + 5, y, cardW, h, mx, my) && my >= top && my < bottom && mx >= clipL && mx < clipR;
+                    pmx = hover ? mx : Integer.MIN_VALUE / 2;
+                    pmy = hover ? my : Integer.MIN_VALUE / 2;
                     drawCardBox(c, card, x + 5, y, cardW, h, hover);
                 }
                 int hy = Math.max(y, top), hb = Math.min(y + h, bottom);
@@ -696,7 +713,15 @@ final class TableroScreen extends MenuSubScreen {
         }
         int rx = x + w;
         for (int i = card.miembros().size() - 1; i >= 0; i--) {
-            String ini = card.miembros().get(i).iniciales();
+            Tablero.Miembro m = card.miembros().get(i);
+            Jugador j = jugadorDe(m.id(), nombre(m));
+            if (j != null) {
+                if (rx - 10 < px) break;
+                cara(c, j, rx - 10, y - 1, 10);
+                rx -= 12;
+                continue;
+            }
+            String ini = m.iniciales();
             int bw = font.width(ini) + 6;
             if (rx - bw < px) break;
             c.fill(rx - bw, y - 1, rx, y + 9, 0xFF2E3440);
@@ -1247,7 +1272,7 @@ final class TableroScreen extends MenuSubScreen {
                         if (over(px - 1, y, 22, 18, pmx, pmy)) c.fill(px - 1, y, px + 21, y + 18, PILL_HOVER);
                         hits.add(new Hit(px - 1, y, 22, 18, () -> openMenu("Miembros", x, y + 19, tb -> opcionesMiembros(tb, id))));
                     }
-                    avatar(c, m.iniciales(), nombre(m), px, y + 3);
+                    avatar(c, m, px, y + 3);
                     px += 23;
                 }
                 if (write) plus(c, px, y, "Miembros", tb -> opcionesMiembros(tb, id));
@@ -1402,7 +1427,7 @@ final class TableroScreen extends MenuSubScreen {
         for (Tablero.Miembro m : todos) {
             boolean dentro = card.miembros().stream().anyMatch(x -> x.id().equals(m.id()));
             String label = nombre(m) + (m.id().equals(t.yo()) ? " (tú)" : "");
-            out.add(new Opcion(label, 0, dentro, () -> cambiar(new Cambio.Asignar(id, m, !dentro)), true));
+            out.add(new Opcion(label, 0, dentro, () -> cambiar(new Cambio.Asignar(id, m, !dentro)), true, m));
         }
         return out;
     }
@@ -1508,9 +1533,10 @@ final class TableroScreen extends MenuSubScreen {
             return;
         }
         hits.clear();
+        tooltip = null;
         int rowH = 15;
         int w = font.width(menuTitle) + 16;
-        for (Opcion o : ops) w = Math.max(w, font.width(o.label()) + (o.color() != 0 ? 22 : 8) + 22);
+        for (Opcion o : ops) w = Math.max(w, font.width(o.label()) + (o.color() != 0 || o.miembro() != null ? 22 : 8) + 22);
         menuW = Math.max(120, Math.min(w, 240));
         // Si no caben todas, se ven las que caben y la rueda mueve la lista.
         int caben = Math.max(1, (bodyBottom() - bodyTop() - 8 - 24) / rowH);
@@ -1534,6 +1560,11 @@ final class TableroScreen extends MenuSubScreen {
             if (o.color() != 0) {
                 c.fill(tx, y + 3, tx + 16, y + 11, o.color());
                 tx += 22;
+            } else if (o.miembro() != null) {
+                pmx = mx;
+                pmy = my;
+                avatar(c, o.miembro(), tx - 2, y + 1, 13);
+                tx += 22;
             }
             c.text(font, Theme428.ellipsize(font, o.label(), menuX + menuW - 22 - tx), tx, y + 4,
                 o.marcada() ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
@@ -1552,6 +1583,7 @@ final class TableroScreen extends MenuSubScreen {
     private void drawGhost(GuiGraphicsExtractor c, Ranura r, int mx, int my) {
         int x = mx - (int) (cogidaX - r.x()), y = my - (int) (cogidaY - r.y());
         c.fill(x + 3, y + 4, x + r.w() + 3, y + r.h() + 4, 0x70000000);
+        pmx = pmy = Integer.MIN_VALUE / 2;
         drawCardBox(c, r.card(), x, y, r.w(), r.h(), true);
     }
 
@@ -1579,6 +1611,7 @@ final class TableroScreen extends MenuSubScreen {
     /** La ventanita para escribir, encima de todo; lo de debajo no se puede pulsar mientras. */
     private boolean drawPrompt(GuiGraphicsExtractor c, int mx, int my, float delta) {
         hits.clear();
+        tooltip = null;
         c.fill(panelX + 1, bodyTop(), panelX + panelW - 1, bodyBottom(), 0x90000000);
         promptW = Math.min(440, panelW - 60);
         promptH = 74;
@@ -1606,8 +1639,50 @@ final class TableroScreen extends MenuSubScreen {
         return l.name().isEmpty() ? 26 : Math.min(max, font.width(l.name()) + 10);
     }
 
-    /** Insignia con las iniciales, del color que toca a cada nombre. */
-    private void avatar(GuiGraphicsExtractor c, String iniciales, String nombre, int x, int y) {
+    private record Jugador(String uuid, String nick) {}
+
+    /**
+     * El jugador que es este miembro de Trello: el de su Vínculo o, si no tiene, el conectado que se
+     * llama igual. Null si no se sabe.
+     */
+    private @Nullable Jugador jugadorDe(String miembro, String nombre) {
+        var online = minecraft == null || minecraft.getConnection() == null ? null : minecraft.getConnection();
+        Jugador desconectado = null;
+        for (TableroCliente428.Vinculo v : TableroCliente428.vinculos()) {
+            boolean suyo = miembro.isEmpty() ? v.nombre().equalsIgnoreCase(nombre) : v.trello().equals(miembro);
+            if (!suyo) continue;
+            var info = online == null ? null : online.getPlayerInfo(java.util.UUID.fromString(v.uuid()));
+            if (info != null) return new Jugador(v.uuid(), info.getProfile().name());
+            if (desconectado == null) desconectado = new Jugador(v.uuid(), v.nombre());
+        }
+        if (desconectado != null || online == null) return desconectado;
+        for (var info : online.getOnlinePlayers()) {
+            if (!info.getProfile().name().equalsIgnoreCase(nombre)) continue;
+            String uuid = info.getProfile().id().toString();
+            // Si ese jugador está vinculado a otro miembro, solo se llaman igual.
+            boolean deOtro = !miembro.isEmpty() && TableroCliente428.vinculos().stream().anyMatch(v -> v.uuid().equals(uuid));
+            return deOtro ? null : new Jugador(uuid, info.getProfile().name());
+        }
+        return null;
+    }
+
+    private void cara(GuiGraphicsExtractor c, Jugador j, int x, int y, int size) {
+        PlayerFaces.draw(c, j.nick(), j.uuid(), x, y, size);
+        if (over(x, y, size, size, pmx, pmy)) tooltip = j.nick();
+    }
+
+    private void avatar(GuiGraphicsExtractor c, Tablero.Miembro m, int x, int y) {
+        avatar(c, m, x, y, 16);
+    }
+
+    /** La cara del jugador, centrada en una caja de 20×12, o las iniciales si no se sabe quién es. */
+    private void avatar(GuiGraphicsExtractor c, Tablero.Miembro m, int x, int y, int size) {
+        String nombre = nombre(m), iniciales = m.iniciales();
+        Jugador j = jugadorDe(m.id(), nombre);
+        if (j != null) {
+            cara(c, j, x + (20 - size) / 2, y + 6 - size / 2, size);
+            return;
+        }
         String[] palette = {"blue", "green", "purple", "orange", "pink", "sky", "lime", "red"};
         int color = Theme428.lerpColor(labelColor(palette[Math.floorMod(nombre.hashCode(), palette.length)]), 0xFF000000, 0.25f);
         c.fill(x, y, x + 20, y + 12, color);
@@ -1761,11 +1836,11 @@ final class TableroScreen extends MenuSubScreen {
         if (write) {
             Tablero.Miembro yo = t.yo().isEmpty() ? null : yo(t);
             if (edit == Edit.COMENTARIO) {
-                if (yo != null) col.add(0, (c, x, y) -> avatar(c, yo.iniciales(), nombre(yo), x, y + 5));
+                if (yo != null) col.add(0, (c, x, y) -> avatar(c, yo, x, y + 5));
                 editor(col, 26, 3, "Guardar", "Ctrl+Enter para guardar");
             } else {
                 col.add(30, (c, x, y) -> {
-                    if (yo != null) avatar(c, yo.iniciales(), nombre(yo), x, y + 5);
+                    if (yo != null) avatar(c, yo, x, y + 5);
                     boolean hover = over(x + 26, y, w - 26, 22, pmx, pmy);
                     c.fill(x + 26, y, x + w, y + 22, hover ? PILL_HOVER : PILL);
                     c.text(font, Theme428.ellipsize(font, "Escribe un comentario…", w - 40), x + 33, y + 7, Theme428.TEXT_SECONDARY, false);
@@ -1779,9 +1854,12 @@ final class TableroScreen extends MenuSubScreen {
         }
         for (Tablero.Comentario com : card.comentarios()) {
             String autor = com.autor().isEmpty() ? "Alguien" : com.autor();
+            // El autor es un nombre: el nick si se escribió desde el juego, o el del miembro de Trello.
+            Tablero.Miembro quien = t.miembros().stream().filter(m -> nombre(m).equals(autor)).findFirst()
+                .orElse(new Tablero.Miembro("", iniciales(autor), autor));
             String cuando = com.fecha() == null ? "" : fecha(com.fecha(), DUE);
             col.add(13, (c, x, y) -> {
-                avatar(c, iniciales(autor), autor, x, y);
+                avatar(c, quien, x, y);
                 FormattedCharSequence a = Component.literal(Theme428.ellipsize(font, autor, w - 30)).withStyle(ChatFormatting.BOLD).getVisualOrderText();
                 c.text(font, a, x + 26, y + 2, Theme428.TEXT_PRIMARY, false);
                 int dx = x + 26 + font.width(a) + 6;

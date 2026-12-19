@@ -9,7 +9,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
-/** Cada cliente guarda el Tablero 60 s; si Trello falla enseña la última copia con un aviso. */
+/** Cada cliente guarda el Tablero 10 s; si Trello falla enseña la última copia con un aviso. */
 class TableroCacheTest {
     private static final Tablero A = new Tablero("Proyecto", List.of());
     private static final Tablero B = new Tablero("Proyecto v2", List.of());
@@ -50,19 +50,19 @@ class TableroCacheTest {
     }
 
     @Test
-    void dentroDe60sNoVuelveAPedir() {
+    void dentroDe10sNoVuelveAPedir() {
         trello.answers.add(A);
         cache.open("Ab12Cd34", "tok");
-        now += 59_000;
+        now += 9_000;
         cache.open("Ab12Cd34", "tok");
         assertEquals(1, trello.calls);
     }
 
     @Test
-    void pasados60sPideOtraVezYEnseñaLaCopiaMientras() {
+    void pasados10sPideOtraVezYEnseñaLaCopiaMientras() {
         trello.answers.add(A);
         cache.open("Ab12Cd34", "tok");
-        now += 61_000;
+        now += 11_000;
         trello.answers.add(B);
         cache.open("Ab12Cd34", "tok");
         assertEquals(2, trello.calls);
@@ -92,7 +92,7 @@ class TableroCacheTest {
     }
 
     @Test
-    void unFalloNoEsperaOtros60sParaReintentar() {
+    void alReabrirTrasUnFalloSeReintentaYa() {
         trello.answers.add(new TrelloException(TrelloException.Kind.FALLO, "sin red"));
         cache.open("Ab12Cd34", "tok");
         trello.answers.add(A);
@@ -102,10 +102,49 @@ class TableroCacheTest {
     }
 
     @Test
+    void conLaSeccionAbiertaReleeCada10sTambienTrasUnFallo() {
+        trello.answers.add(A);
+        cache.open("Ab12Cd34", "tok");
+        for (int i = 0; i < 9; i++) {
+            now += 1_000;
+            cache.refrescar("Ab12Cd34", "tok");
+        }
+        assertEquals(1, trello.calls);
+        now += 1_000;
+        trello.answers.add(new TrelloException(TrelloException.Kind.FALLO, "sin red"));
+        cache.refrescar("Ab12Cd34", "tok");
+        cache.refrescar("Ab12Cd34", "tok");
+        assertEquals(2, trello.calls, "un fallo no se reintenta en cada frame");
+        now += 10_000;
+        trello.answers.add(B);
+        cache.refrescar("Ab12Cd34", "tok");
+        assertEquals(B, cache.state().tablero());
+        assertNull(cache.state().problema());
+    }
+
+    @Test
+    void unaLecturaEmpezadaAntesDeUnCambioNoLoPisa() {
+        List<Runnable> lecturas = new java.util.ArrayList<>();
+        TableroCache[] ref = new TableroCache[1];
+        boolean[] primera = {true};
+        Tablero conElCambio = new Tablero("Con el cambio", List.of());
+        ref[0] = new TableroCache((b, t) -> {
+            if (!primera[0]) return conElCambio;
+            primera[0] = false;
+            // Mientras esta lectura va de camino, el jugador hace un cambio y se confirma.
+            ref[0].aplicar(b, t, new Cambio.Crear("L1", "x"), e -> {});
+            return A;
+        }, lecturas::add, Runnable::run, () -> now);
+        ref[0].open("Ab12Cd34", "tok");
+        lecturas.get(0).run();
+        assertEquals(conElCambio, ref[0].state().tablero());
+    }
+
+    @Test
     void sinAccesoNoEnseñaLaCopia() {
         trello.answers.add(A);
         cache.open("Ab12Cd34", "tok");
-        now += 61_000;
+        now += 11_000;
         trello.answers.add(new TrelloException(TrelloException.Kind.SIN_ACCESO, "unauthorized permission requested"));
         cache.open("Ab12Cd34", "tok");
         assertNull(cache.state().tablero());

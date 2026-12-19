@@ -52,7 +52,7 @@ public class Carpet428Extension implements CarpetExtension {
             Map.entry("carpet.rule.joinMotd.name", "Join MOTD"),
             Map.entry("carpet.rule.joinMotd.desc", "Shows the 428 MOTD banner on player join (5s) and in the dock overlay."),
             Map.entry("carpet.rule.quickDock.name", "Quick Dock"),
-            Map.entry("carpet.rule.quickDock.desc", "Enables the quick access dock bar above the hotbar when holding the player list key (Tab)."),
+            Map.entry("carpet.rule.quickDock.desc", "Enables the quick access dock bar above the hotbar when holding the dock key (Left Alt by default)."),
             Map.entry("carpet.rule.commandGuide.name", "Command Guide"),
             Map.entry("carpet.rule.commandGuide.desc", "Enables the server-side markdown guide library through /guide."),
             Map.entry("carpet.rule.commandProjects.name", "Command Projects"),

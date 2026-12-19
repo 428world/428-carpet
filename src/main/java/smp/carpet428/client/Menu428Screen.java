@@ -305,6 +305,8 @@ public final class Menu428Screen extends UiScreen {
         tiles.clear();
         hoverDesc = null;
         if (minecraft == null || minecraft.player == null) return;
+        // Sin entrada de texto activa, SDL no manda caracteres y los atajos "/" y N no llegan a charTyped.
+        if (!searchFocused()) minecraft.textInputManager().startTextInput(this);
         DockState s = DockOverlay428.state();
         sections = buildSections(s);
         String typed = search.getValue();
@@ -350,13 +352,13 @@ public final class Menu428Screen extends UiScreen {
         drawCloseButton(c, mx, my);
         hits.add(new Hit(panelX + panelW - 28, panelY + 10, 20, 20, this::onClose));
 
-        // Config del dock de Tab, junto a cerrar.
+        // Config del dock, junto a cerrar.
         int gx = panelX + panelW - 52;
         boolean gearHover = over(gx, panelY + 10, 20, 20, mx, my);
         if (gearHover) {
             c.fill(gx, panelY + 10, gx + 20, panelY + 30, Theme428.CARD_HOVER);
             c.outline(gx, panelY + 10, 20, 20, Theme428.BORDER_BRIGHT);
-            hoverDesc = "Configurar el dock de Tab: qué ves al mantener Tab";
+            hoverDesc = "Configurar el dock: su tecla y qué ves al mantener " + ScreenKeybinds.quickDockKeyName();
         }
         Theme428.drawGear(c, gx + 4, panelY + 14, gearHover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
         hits.add(new Hit(gx, panelY + 10, 20, 20, () -> minecraft.gui.setScreen(new DockConfigScreen(this))));

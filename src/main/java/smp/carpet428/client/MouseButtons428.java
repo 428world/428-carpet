@@ -26,4 +26,9 @@ public final class MouseButtons428 {
     public static int classic(net.minecraft.client.input.MouseButtonEvent event) {
         return classic(event.button());
     }
+
+    /** El botón tal como lo guardan las teclas configurables de Controles. */
+    public static InputConstants.Key key(net.minecraft.client.input.MouseButtonEvent event) {
+        return InputConstants.Type.MOUSE.getOrCreate(event.button());
+    }
 }
