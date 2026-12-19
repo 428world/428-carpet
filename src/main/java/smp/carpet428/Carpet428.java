@@ -4,6 +4,7 @@ import smp.carpet428.compat.syncmatica.SyncmaticaCompat;
 
 import carpet.CarpetServer;
 import carpet.patches.EntityPlayerMPFake;
+import net.fabricmc.api.EnvType;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
@@ -12,6 +13,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionResult;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
@@ -30,6 +32,7 @@ import smp.carpet428.perimeters.WorldEaterMonitor;
 import smp.carpet428.network.PerimeterNetworking;
 import smp.carpet428.command.ExplorationCommand;
 import smp.carpet428.config.Carpet428Config;
+import smp.carpet428.exploration.BiomeColorTables;
 import smp.carpet428.exploration.PlayerExplorationGuard;
 import smp.carpet428.exploration.ExplorationPregenerator;
 import smp.carpet428.todo.TodoListStore;
@@ -78,6 +81,7 @@ public class Carpet428 implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
+		if (FabricLoader.getInstance().getEnvironmentType() == EnvType.SERVER) BiomeColorTables.install();
 		PayloadTypeRegistry.clientboundPlay().register(BotOpenPayload.ID, BotOpenPayload.CODEC);
 		PerimeterNetworking.registerPayloads();
 		CommandPacksNetworking.registerPayloads();
