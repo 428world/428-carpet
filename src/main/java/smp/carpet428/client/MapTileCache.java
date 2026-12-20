@@ -17,13 +17,13 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.world.level.storage.LevelResource;
+import smp.carpet428.exploration.IdentidadServidor.Mapa;
 import smp.carpet428.exploration.MapPainter;
 
 /**
- * Teselas del mapa ya recibidas: en memoria y en disco ({@code .minecraft/carpet428/map-cache}), separadas por servidor
- * o mundo. Al abrir el mapa salen al momento; al servidor solo se le piden las que tienen otra versión.
+ * Teselas del mapa ya recibidas: en memoria y en disco ({@code .minecraft/carpet428/map-cache}), separadas por Mapa. Cada
+ * operación recibe el suyo y lo conserva hasta terminar, aunque mientras tanto se cambie de servidor. Al abrir el mapa
+ * salen al momento; al servidor solo se le piden las que tienen otra versión.
  */
 final class MapTileCache {
     private static final int MAX_TILES = 1024;
@@ -34,7 +34,7 @@ final class MapTileCache {
     private static final ExecutorService READ = Executors.newFixedThreadPool(Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() - 1)), r -> { Thread t = new Thread(r, "428 map read"); t.setDaemon(true); t.setPriority(Thread.NORM_PRIORITY - 1); return t; });
 
     record Entry(long version, byte[] data) { }
-    private record Key(String world, String dimension, int level, int x, int z) { }
+    private record Key(Mapa mapa, String dimension, int level, int x, int z) { }
 
     private static final Map<Key, Entry> TILES = new LinkedHashMap<>(256, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<Key, MapTileCache.Entry> eldest) { return size() > MAX_TILES; }
@@ -49,30 +49,19 @@ final class MapTileCache {
     private record Editing(MapPainter.Columns cols, long version) { }
     /** Teselas buscadas en disco que no estaban, para no volver a buscarlas. */
     private static final Set<Key> MISSING = new HashSet<>();
-    /** Dimensiones (mundo|dimensión real) cuya carpeta se está borrando: lo que queda en disco ya no vale. */
+    /** Dimensiones (Mapa|dimensión real) cuya carpeta se está borrando: lo que queda en disco ya no vale. */
     private static final Map<String, Integer> WIPING = new java.util.HashMap<>();
     /** Sube en cada borrado: las lecturas que empezaron antes no se usan. */
     private static int epoch;
     private MapTileCache() { }
 
-    /** Servidor (dirección) o mundo de un jugador (carpeta) en el que se está jugando. */
-    static String world() {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.getSingleplayerServer() != null) return "sp:" + mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
-        ServerData server = mc.getCurrentServer();
-        return server != null ? "mp:" + server.ip : "?";
-    }
+    private static Path dir(Mapa mapa, String dimension) { return mapa.carpeta().resolve(dimension.replace(':', '_').replace('#', '_')); }
 
-    private static Path dir(String world, String dimension) {
-        long h = 0xcbf29ce484222325L; for (char ch : world.toCharArray()) { h ^= ch; h *= 0x100000001b3L; }
-        return Minecraft.getInstance().gameDirectory.toPath().resolve("carpet428/map-cache").resolve(Long.toHexString(h)).resolve(dimension.replace(':', '_').replace('#', '_'));
-    }
+    private static String wipeId(Mapa mapa, String dimension) { return mapa.carpeta() + "|" + MapPainter.realDimension(dimension); }
 
-    private static String wipeId(String world, String dimension) { return world + "|" + MapPainter.realDimension(dimension); }
+    private static boolean wiping(Key k) { return WIPING.containsKey(wipeId(k.mapa, k.dimension)); }
 
-    private static boolean wiping(Key k) { return WIPING.containsKey(wipeId(k.world, k.dimension)); }
-
-    private static Path file(Key k) { return dir(k.world, k.dimension).resolve(k.level + "." + k.x + "." + k.z + ".bin"); }
+    private static Path file(Key k) { return dir(k.mapa, k.dimension).resolve(k.level + "." + k.x + "." + k.z + ".bin"); }
 
     /**
      * Donde guardaba antes sus teselas el mapa de cliente (carpeta aparte). Ahora cliente y servidor comparten tesela;
@@ -80,7 +69,7 @@ final class MapTileCache {
      */
     private static Path legacyFile(Key k) {
         if (k.dimension.indexOf('#') >= 0) return null;
-        return dir(k.world, k.dimension + ClientMapStore.LEGACY_SUFFIX).resolve(k.level + "." + k.x + "." + k.z + ".bin");
+        return dir(k.mapa, k.dimension + ClientMapStore.LEGACY_SUFFIX).resolve(k.level + "." + k.x + "." + k.z + ".bin");
     }
 
     /** Lee un fichero de tesela; {@code null} si no está o no vale. */
@@ -104,8 +93,8 @@ final class MapTileCache {
      * Busca la tesela (en memoria o en disco), la prepara con {@code work} en otro hilo y entrega las dos cosas a
      * {@code done} en el hilo del juego; {@code null, null} si no está. Si ya se sabe que no está, contesta al momento.
      */
-    static <T> void read(String dimension, int level, int x, int z, Function<Entry, T> work, BiConsumer<Entry, T> done) {
-        Key key = new Key(world(), dimension, level, x, z);
+    static <T> void read(Mapa mapa, String dimension, int level, int x, int z, Function<Entry, T> work, BiConsumer<Entry, T> done) {
+        Key key = new Key(mapa, dimension, level, x, z);
         Entry memory = TILES.get(key);
         if (memory == null && (MISSING.contains(key) || wiping(key))) { done.accept(null, null); return; }
         Path f = file(key); int ep = epoch;
@@ -124,8 +113,8 @@ final class MapTileCache {
     }
 
     /** Versión guardada de la tesela (0 si no está) sin cargarla entera; llega a {@code done} en el hilo del juego. */
-    static void storedVersion(String dimension, int level, int x, int z, java.util.function.LongConsumer done) {
-        Key key = new Key(world(), dimension, level, x, z);
+    static void storedVersion(Mapa mapa, String dimension, int level, int x, int z, java.util.function.LongConsumer done) {
+        Key key = new Key(mapa, dimension, level, x, z);
         Entry e = TILES.get(key);
         if (e != null) { done.accept(e.version()); return; }
         if (MISSING.contains(key) || wiping(key)) { done.accept(0); return; }
@@ -140,14 +129,14 @@ final class MapTileCache {
         });
     }
 
-    static void put(String dimension, int level, int x, int z, long version, byte[] data) { put(dimension, level, x, z, version, data, true); }
+    static void put(Mapa mapa, String dimension, int level, int x, int z, long version, byte[] data) { put(mapa, dimension, level, x, z, version, data, true); }
 
     /** Con {@code memory} falso (descarga de fondo) solo va a disco: no echa de memoria lo que usa el mapa abierto. */
-    static void put(String dimension, int level, int x, int z, long version, byte[] data, boolean memory) {
-        Key key = new Key(world(), dimension, level, x, z);
+    static void put(Mapa mapa, String dimension, int level, int x, int z, long version, byte[] data, boolean memory) {
+        Key key = new Key(mapa, dimension, level, x, z);
         if (memory || TILES.containsKey(key)) TILES.put(key, new Entry(version, data));
         MISSING.remove(key);
-        MapPrefetcher.stored(dimension, level, x, z, version);
+        MapPrefetcher.stored(mapa, dimension, level, x, z, version);
         Path f = file(key);
         IO.execute(() -> {
             // Se descomprime aquí (no en el hilo del juego) para mezclarla con lo guardado.
@@ -198,8 +187,8 @@ final class MapTileCache {
      * escribe ni se avisa. {@code done} recibe el resultado en el hilo del juego. La versión del servidor que tuviera se
      * conserva: en modo servidor solo se vuelve a pedir si cambió allí.
      */
-    static void update(String world, String dimension, int level, int x, int z, java.util.function.Predicate<MapPainter.Columns> merge, java.util.function.Consumer<MapPainter.Columns> done) {
-        Key key = new Key(world, dimension, level, x, z);
+    static void update(Mapa mapa, String dimension, int level, int x, int z, java.util.function.Predicate<MapPainter.Columns> merge, java.util.function.Consumer<MapPainter.Columns> done) {
+        Key key = new Key(mapa, dimension, level, x, z);
         MISSING.remove(key);
         Path f = file(key);
         IO.execute(() -> {
@@ -238,17 +227,17 @@ final class MapTileCache {
     static void releaseEdits() { IO.execute(EDITING::clear); }
 
     /** Olvida todo lo de una dimensión (con y sin techo, en el Nether), en memoria y en disco. */
-    static void removeDimension(String dimension) {
-        String world = world(), real = MapPainter.realDimension(dimension);
-        TILES.keySet().removeIf(k -> k.world.equals(world) && MapPainter.realDimension(k.dimension).equals(real));
-        MISSING.removeIf(k -> k.world.equals(world) && MapPainter.realDimension(k.dimension).equals(real));
-        java.util.List<Path> dirs = java.util.List.of(dir(world, real), dir(world, real + MapPainter.ROOF));
+    static void removeDimension(Mapa mapa, String dimension) {
+        String real = MapPainter.realDimension(dimension);
+        TILES.keySet().removeIf(k -> k.mapa.equals(mapa) && MapPainter.realDimension(k.dimension).equals(real));
+        MISSING.removeIf(k -> k.mapa.equals(mapa) && MapPainter.realDimension(k.dimension).equals(real));
+        java.util.List<Path> dirs = java.util.List.of(dir(mapa, real), dir(mapa, real + MapPainter.ROOF));
         // Hasta que acabe el borrado no se lee nada del disco de esta dimensión (saldrían teselas viejas dadas por buenas).
-        String id = wipeId(world, real);
+        String id = wipeId(mapa, real);
         epoch++; WIPING.merge(id, 1, Integer::sum);
         MapPrefetcher.forget(real);
         IO.execute(() -> {
-            EDITING.keySet().removeIf(k -> k.world.equals(world) && MapPainter.realDimension(k.dimension).equals(real));
+            EDITING.keySet().removeIf(k -> k.mapa.equals(mapa) && MapPainter.realDimension(k.dimension).equals(real));
             for (Path d : dirs) {
                 if (!Files.isDirectory(d)) continue;
                 try (Stream<Path> paths = Files.walk(d)) { for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(p); } catch (IOException ignored) { }

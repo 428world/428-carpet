@@ -36,6 +36,8 @@ final class ExplorationMapScreen extends UiScreen {
 
     private List<ExplorationMapOpenPayload.Area> areas;
     private final MapTileLayer layer = new MapTileLayer();
+    /** El último mapa abierto, para soltarlo si se cambia de servidor con él en pantalla. */
+    private static ExplorationMapScreen last;
     private String dimension;
     /** Zoom mínimo: un píxel son 32 bloques (nivel de tesela más alejado). */
     private static final double MIN_ZOOM = 1.0 / (1 << smp.carpet428.exploration.MapTiles.MAX_LEVEL);
@@ -133,6 +135,7 @@ final class ExplorationMapScreen extends UiScreen {
 
     ExplorationMapScreen(ExplorationMapOpenPayload data) {
         super(Component.literal("Mapa de exploración"));
+        last = this;
         dimension = data.dimension();
         centerX = data.centerChunkX() * 16.0;
         centerZ = data.centerChunkZ() * 16.0;
@@ -168,6 +171,17 @@ final class ExplorationMapScreen extends UiScreen {
         return true;
     }
 
+    /** Se acabó la conexión: el mapa abierto y lo que se iba a marcar en él eran de ese servidor. */
+    static void forgetConnection() {
+        if (last != null) last.layer.close();
+        last = null;
+        overlays = List.of();
+        pendingKind = null;
+        pendingTarget = null;
+        pendingReturn = null;
+        pendingRefresh = null;
+    }
+
     /** Al guardar, el servidor manda la lista de zonas otra vez; el mapa y las texturas se quedan como están. */
     void replaceData(ExplorationMapOpenPayload data) {
         areas = data.areas();
@@ -179,7 +193,7 @@ final class ExplorationMapScreen extends UiScreen {
 
     void acceptRegions(ExplorationMapRegionsPayload p) { layer.acceptRegions(p); }
 
-    void clientTileSaved(String world, String cacheDim, int level, int x, int z, smp.carpet428.exploration.MapPainter.Columns cols) { layer.clientTileSaved(world, cacheDim, level, x, z, cols); }
+    void clientTileSaved(smp.carpet428.exploration.IdentidadServidor.Mapa mapa, String cacheDim, int level, int x, int z, smp.carpet428.exploration.MapPainter.Columns cols) { layer.clientTileSaved(mapa, cacheDim, level, x, z, cols); }
 
     void acceptStatus(String requestedDimension, ExplorationMapStatusPayload p) {
         mspt = p.mspt();

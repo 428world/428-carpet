@@ -3,11 +3,13 @@ package smp.carpet428.network;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import org.junit.jupiter.api.Test;
@@ -101,6 +103,20 @@ class PayloadRoundTripTest {
     }
 
     // ---------- Mapa de exploración ----------
+
+    @Test
+    void laIdentidadDelServidorLlegaIgualYConTope() {
+        // Va en la fase de configuración, donde aún no hay registros del mundo.
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        var ids = new ServerIdentityPayload("a".repeat(64), "b".repeat(64));
+        ServerIdentityPayload.CODEC.encode(buf, ids);
+        assertEquals(ids, ServerIdentityPayload.CODEC.decode(buf));
+        assertEquals(0, buf.readableBytes(), "quedan bytes sin leer");
+
+        FriendlyByteBuf largo = new FriendlyByteBuf(Unpooled.buffer());
+        largo.writeUtf("a".repeat(65)); largo.writeUtf("b");
+        assertThrows(DecoderException.class, () -> ServerIdentityPayload.CODEC.decode(largo));
+    }
 
     @Test
     void elMapaAbreConSusZonasYLimitaLasPeticiones() {

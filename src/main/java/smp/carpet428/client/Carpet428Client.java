@@ -57,6 +57,7 @@ public final class Carpet428Client implements ClientModInitializer {
         ChestGuide.register();
         LogoButton428.register();
         ScreenKeybinds.register();
+        MapaActual.register();
         // Guides and list selections belong to this connection only, never to the next /server target.
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             clearClientSession(client, false);
@@ -69,7 +70,6 @@ public final class Carpet428Client implements ClientModInitializer {
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register(LocalMapChunks::onUnload);
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(LocalMapChunks::tick);
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents.END_CLIENT_TICK.register(MapPrefetcher::tick);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(LocalMapChunks::reset));
         ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, world) -> clearClientSession(client, true));
         final Gson perimeterGson = new Gson();
         ClientPlayNetworking.registerGlobalReceiver(PerimeterDataPayload.ID, (payload, context) ->

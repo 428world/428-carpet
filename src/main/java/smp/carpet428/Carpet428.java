@@ -53,6 +53,7 @@ import smp.carpet428.network.MaterialsNetworking;
 import smp.carpet428.network.ScreenOpenNetworking;
 import smp.carpet428.network.CarpetRulesNetworking;
 import smp.carpet428.network.ProtocolHandshake;
+import smp.carpet428.network.ServerIdentityNetworking;
 import smp.carpet428.network.StatsNetworking;
 import smp.carpet428.command.GuideCommand;
 import smp.carpet428.command.MaterialsCommand;
@@ -95,6 +96,7 @@ public class Carpet428 implements ModInitializer {
 		StatsNetworking.registerPayloads();
 		smp.carpet428.network.FinderNetworking.registerPayloads();
 		ProtocolHandshake.registerPayloads();
+		ServerIdentityNetworking.register();
 		CarpetServer.manageExtension(new Carpet428Extension());
 		ServerLifecycleEvents.SERVER_STARTING.register(server -> {
 			Carpet428Config.load();

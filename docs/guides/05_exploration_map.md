@@ -52,3 +52,30 @@ Permite pregenerar las áreas seleccionadas en segundo plano controlando el impa
 - **`chunks_per_minute`:** Entero configurable entre **`1`** y **`1200`** chunks por minuto.
 - **`stop`:** Detiene la pregeneración y descarta el progreso pendiente.
 - **`status`:** Muestra el estado actual, velocidad y avance.
+
+---
+
+## 4. Un Mapa por servidor
+
+El mapa que ves se guarda en tu PC (`.minecraft/carpet428/map-cache`). Cada servidor tiene el suyo, también cuando se entra a varios por la misma dirección, como detrás de un proxy Velocity. Al pasar de uno a otro el mapa cambia solo.
+
+| Dónde juegas | Qué distingue un mapa de otro |
+| --- | --- |
+| Servidor con una versión de 428 Carpet que manda su identidad | El servidor y la semilla del mundo. Da igual por qué dirección entres. |
+| Servidor sin el mod o con una versión anterior | La dirección con la que entras. |
+| Un jugador | La carpeta del mundo. |
+
+- Cambiar de dimensión no cambia de mapa: el Overworld, el Nether y el End de un mundo van juntos.
+- Si el servidor empieza una temporada con otra semilla, el mapa empieza vacío.
+
+### Para admins: la identidad del servidor
+
+El servidor genera su identidad en el primer arranque y la guarda en `serverIdentitySecret`, dentro de `config/carpet428.json`. No hay que configurar nada.
+
+- **Consérvala** al actualizar el mod o al mover el servidor de máquina. Si cambia, todos los jugadores empiezan con un mapa vacío.
+- **No la publiques.** Es un secreto: a los clientes solo les llegan dos ids calculados a partir de ella, con los que no se puede averiguar la semilla.
+- **Si copias un servidor entero**, la copia tiene la misma identidad que el original y, con la misma semilla, los dos comparten mapa. Para darle una nueva:
+  1. Para la copia.
+  2. En su `config/carpet428.json`, deja `serverIdentitySecret` vacío (`""`) o borra esa línea. El archivo tiene que seguir siendo un JSON válido.
+  3. Arráncala: genera una identidad nueva.
+- **Si el archivo no se puede leer** (por ejemplo, por una coma de más), el servidor arranca sin identidad, lo avisa en el log y no escribe en el archivo hasta que lo arregles y reinicies. Así no se pierde la que había.

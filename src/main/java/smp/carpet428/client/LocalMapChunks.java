@@ -12,6 +12,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import smp.carpet428.exploration.IdentidadServidor;
 import smp.carpet428.exploration.MapPainter;
 import smp.carpet428.exploration.MapTiles;
 
@@ -50,6 +51,8 @@ public final class LocalMapChunks {
     private static int ringPos;
     private static ClientLevel level;
     private static String dimension;
+    /** La conexión del nivel que se está pintando: lo que se pinte en él va a su Mapa. */
+    private static IdentidadServidor.Conexion conexion;
     /** Sube cada vez que se vacía todo (cambio de mundo o dimensión), para que el mapa lo repinte. */
     private static int epoch;
 
@@ -119,7 +122,7 @@ public final class LocalMapChunks {
         MapPainter.paint(MapPainter.live(chunk), dimension, cols, 0, 0);
         Entry old = CHUNKS.get(key);
         boolean same = old != null && Arrays.equals(old.cols.colors, cols.colors) && Arrays.equals(old.cols.heights, cols.heights) && Arrays.equals(old.cols.flags, cols.flags);
-        if (!same | STORED.add(key)) ClientMapStore.chunkPainted(dimension, key, same ? old.cols : cols);
+        if (!same | STORED.add(key)) ClientMapStore.chunkPainted(conexion, dimension, key, same ? old.cols : cols);
         if (same) return;
         CHUNKS.put(key, new Entry(cols));
         CHANGED.add(key);
@@ -130,12 +133,13 @@ public final class LocalMapChunks {
         reset();
         level = l;
         dimension = l == null ? null : l.dimension().identifier().toString();
+        conexion = l == null ? null : MapaActual.conexion();
     }
 
     static void reset() {
         ClientMapStore.close();
         CHUNKS.clear(); LOADED.clear(); FRESH.clear(); DIRTY.clear(); CHANGED.clear(); STORED.clear(); ring = List.of(); ringPos = 0;
-        level = null; dimension = null; epoch++;
+        level = null; dimension = null; conexion = null; epoch++;
     }
 
     private static long key(LevelChunk chunk) { return MapTiles.pack(chunk.getPos().getMinBlockX() >> 4, chunk.getPos().getMinBlockZ() >> 4); }

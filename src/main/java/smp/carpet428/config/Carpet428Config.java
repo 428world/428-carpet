@@ -9,6 +9,7 @@ import com.google.gson.annotations.SerializedName;
 import net.fabricmc.loader.api.FabricLoader;
 import smp.carpet428.Carpet428;
 import smp.carpet428.exploration.ExplorationSelectionExporter;
+import smp.carpet428.exploration.IdentidadServidor;
 
 import java.io.IOException;
 import java.io.Writer;
@@ -33,7 +34,7 @@ public final class Carpet428Config {
             return AllowedGenerationArea.fromCenter(name, dim, cx, cz, s);
         })
         .create();
-    private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("carpet428.json");
+    private static Path configPath = FabricLoader.getInstance().getConfigDir().resolve("carpet428.json");
 
     private static List<AllowedGenerationArea> allowedGenerationAreas = List.of();
     /** Teselas del mapa pedidas a la vez. Antes era 2; un 2 guardado se toma como el valor por defecto viejo y pasa a 8. */
@@ -46,38 +47,58 @@ public final class Carpet428Config {
     /** Token de la Cuenta del servidor (ADR 0004): lee el Tablero para quien no inicia sesión. Secreto: lo pone a mano un admin y nunca sale del servidor. */
     private static String trelloToken = "";
 
+    /** De él salen los ids de la Identidad del servidor (ADR 0005). Vacío si en esta sesión no hay identidad. */
+    private static volatile String serverIdentitySecret = "";
+    /** El archivo existe pero no se pudo leer: no se escribe encima, para no perder el secreto. */
+    private static boolean unreadable;
+
     private Carpet428Config() {
     }
 
-    public static void load() {
-        if (Files.notExists(CONFIG_PATH)) {
+    public static void load() { loadFrom(configPath); }
+
+    static void loadFrom(Path path) {
+        configPath = path;
+        unreadable = false;
+        serverIdentitySecret = "";
+        if (Files.notExists(configPath)) {
             allowedGenerationAreas = List.of();
             mapMaxRequests = DEFAULT_MAP_MAX_REQUESTS;
             trelloApiKey = "";
             tableroBoardId = "";
             trelloToken = "";
-            save();
-            exportSelections();
+            createServerIdentity();
             return;
         }
 
         try {
-            String raw = Files.readString(CONFIG_PATH);
+            String raw = Files.readString(configPath);
             boolean migrated = raw.contains("\"centerX\"");
             ConfigData configData = GSON.fromJson(raw, ConfigData.class);
-            allowedGenerationAreas = sanitize(configData == null ? null : configData.allowedGenerationAreas);
-            mapMaxRequests = clampMapMaxRequests(configData == null || configData.mapMaxRequests == 2 ? DEFAULT_MAP_MAX_REQUESTS : configData.mapMaxRequests);
-            trelloApiKey = configData == null || configData.trelloApiKey == null ? "" : configData.trelloApiKey.strip();
-            tableroBoardId = configData == null || configData.tableroBoardId == null ? "" : configData.tableroBoardId.strip();
-            trelloToken = configData == null || configData.trelloToken == null ? "" : configData.trelloToken.strip();
+            if (configData == null) throw new JsonParseException("El archivo está vacío");
+            allowedGenerationAreas = sanitize(configData.allowedGenerationAreas);
+            mapMaxRequests = clampMapMaxRequests(configData.mapMaxRequests == 2 ? DEFAULT_MAP_MAX_REQUESTS : configData.mapMaxRequests);
+            trelloApiKey = configData.trelloApiKey == null ? "" : configData.trelloApiKey.strip();
+            tableroBoardId = configData.tableroBoardId == null ? "" : configData.tableroBoardId.strip();
+            trelloToken = configData.trelloToken == null ? "" : configData.trelloToken.strip();
+            serverIdentitySecret = configData.serverIdentitySecret == null ? "" : configData.serverIdentitySecret.strip();
             // Escribe las claves nuevas en archivos antiguos para que el admin vea dónde van la API key y el token.
-            if (configData != null && (configData.trelloApiKey == null || configData.tableroBoardId == null || configData.trelloToken == null)) save();
+            if (serverIdentitySecret.isEmpty()) createServerIdentity();
+            else if (configData.trelloApiKey == null || configData.tableroBoardId == null || configData.trelloToken == null) save();
             exportSelections();
             if (migrated && !allowedGenerationAreas.isEmpty()) { save(); Carpet428.LOGGER.info("Configuración de áreas migrada al nuevo formato (minChunk/maxChunk)."); }
         } catch (IOException | JsonParseException exception) {
             allowedGenerationAreas = List.of();
-            Carpet428.LOGGER.error("Failed to read config from {}", CONFIG_PATH, exception);
+            unreadable = true;
+            Carpet428.LOGGER.error("Failed to read config from {}", configPath, exception);
+            Carpet428.LOGGER.error("Arregla {} y reinicia el servidor. Mientras tanto no se guardan cambios en él y el servidor no manda su identidad a los clientes.", configPath);
         }
+    }
+
+    /** Genera el secreto. Si no se puede guardar no se usa: cambiaría en cada arranque y los jugadores perderían su Mapa. */
+    private static void createServerIdentity() {
+        serverIdentitySecret = IdentidadServidor.nuevoSecreto();
+        if (!save()) serverIdentitySecret = "";
     }
 
     public static List<AllowedGenerationArea> getAllowedGenerationAreas() {
@@ -97,6 +118,9 @@ public final class Carpet428Config {
 
     /** El token de la Cuenta del servidor. Solo para {@link smp.carpet428.tablero.TableroServicio}: nunca se manda ni se escribe en logs. */
     public static String getTrelloToken() { return trelloToken; }
+
+    /** El secreto de la Identidad del servidor. Solo para {@link IdentidadServidor#ids}: nunca se manda ni se escribe en logs. */
+    public static String getServerIdentitySecret() { return serverIdentitySecret; }
 
     /** Si el servidor puede leer el Tablero: API key, token y Tablero puestos. */
     public static boolean tableroListo() { return !trelloApiKey.isEmpty() && !trelloToken.isEmpty() && !tableroBoardId.isEmpty(); }
@@ -184,14 +208,16 @@ public final class Carpet428Config {
         return List.copyOf(matchingAreas);
     }
 
-    public static void save() {
-        writeConfig(new ConfigData(allowedGenerationAreas, mapMaxRequests, trelloApiKey, trelloToken, tableroBoardId));
+    /** Devuelve si se pudo escribir el archivo. */
+    public static boolean save() {
+        boolean written = writeConfig(new ConfigData(allowedGenerationAreas, mapMaxRequests, trelloApiKey, trelloToken, tableroBoardId, serverIdentitySecret));
         exportSelections();
+        return written;
     }
 
     private static void exportSelections() {
         try {
-            ExplorationSelectionExporter.exportAll();
+            ExplorationSelectionExporter.exportAll(configPath.getParent());
         } catch (IOException exception) {
             Carpet428.LOGGER.error("Failed to export exploration selections", exception);
         }
@@ -231,14 +257,20 @@ public final class Carpet428Config {
         return Optional.empty();
     }
 
-    private static void writeConfig(ConfigData configData) {
+    private static boolean writeConfig(ConfigData configData) {
+        if (unreadable) {
+            Carpet428.LOGGER.warn("No se guarda la configuración: {} no se pudo leer al arrancar.", configPath);
+            return false;
+        }
         try {
-            Files.createDirectories(CONFIG_PATH.getParent());
-            try (Writer writer = Files.newBufferedWriter(CONFIG_PATH)) {
+            Files.createDirectories(configPath.getParent());
+            try (Writer writer = Files.newBufferedWriter(configPath)) {
                 GSON.toJson(configData, writer);
             }
+            return true;
         } catch (IOException exception) {
-            Carpet428.LOGGER.error("Failed to write config to {}", CONFIG_PATH, exception);
+            Carpet428.LOGGER.error("Failed to write config to {}", configPath, exception);
+            return false;
         }
     }
 
@@ -253,13 +285,16 @@ public final class Carpet428Config {
         private final String trelloToken;
         @SerializedName("tableroBoardId")
         private final String tableroBoardId;
+        @SerializedName("serverIdentitySecret")
+        private final String serverIdentitySecret;
 
-        private ConfigData(List<AllowedGenerationArea> allowedGenerationAreas, int mapMaxRequests, String trelloApiKey, String trelloToken, String tableroBoardId) {
+        private ConfigData(List<AllowedGenerationArea> allowedGenerationAreas, int mapMaxRequests, String trelloApiKey, String trelloToken, String tableroBoardId, String serverIdentitySecret) {
             this.allowedGenerationAreas = allowedGenerationAreas == null ? List.of() : List.copyOf(allowedGenerationAreas);
             this.mapMaxRequests = clampMapMaxRequests(mapMaxRequests);
             this.trelloApiKey = trelloApiKey;
             this.trelloToken = trelloToken;
             this.tableroBoardId = tableroBoardId;
+            this.serverIdentitySecret = serverIdentitySecret;
         }
     }
 }

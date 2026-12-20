@@ -1,0 +1,146 @@
+package smp.carpet428.exploration;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.file.Path;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import smp.carpet428.exploration.IdentidadServidor.Conexion;
+import smp.carpet428.exploration.IdentidadServidor.Ids;
+import smp.carpet428.exploration.IdentidadServidor.Mapa;
+
+/** Qué Mapa toca en cada conexión. */
+class IdentidadServidorTest {
+    private static final String PROXY = "play.428.es";
+
+    @TempDir Path cache;
+    private IdentidadServidor identidad;
+
+    @BeforeEach
+    void crear() { identidad = new IdentidadServidor(cache); }
+
+    private Mapa entrar(String direccion, Ids ids) {
+        identidad.olvidar();
+        if (ids != null) identidad.recibir(ids);
+        identidad.resolverServidor(direccion);
+        return identidad.conexion().mapa();
+    }
+
+    @Test
+    void dosServidoresConLaMismaDireccionTienenMapasDistintos() {
+        Mapa survival = entrar(PROXY, new Ids("survival", "mapa-survival"));
+        Mapa creativo = entrar(PROXY, new Ids("creativo", "mapa-creativo"));
+        assertNotEquals(survival, creativo);
+        assertEquals(survival, entrar(PROXY, new Ids("survival", "mapa-survival")), "al volver está el mismo");
+    }
+
+    @Test
+    void elMismoServidorTieneElMismoMapaPorCualquierDireccion() {
+        Ids ids = new Ids("survival", "mapa-survival");
+        assertEquals(entrar(PROXY, ids), entrar("10.0.0.5:25566", ids));
+    }
+
+    @Test
+    void otraSemillaEnElMismoServidorEsOtroMapa() {
+        assertNotEquals(entrar(PROXY, new Ids("survival", "temporada-1")), entrar(PROXY, new Ids("survival", "temporada-2")));
+    }
+
+    @Test
+    void sinIdentidadSeSigueUsandoLaCarpetaDeSiempre() {
+        // Nombres que ya hay en los discos de los jugadores: si cambian, pierden lo explorado.
+        assertEquals(cache.resolve("e0f9db95bd4e0082"), entrar(PROXY, null).carpeta());
+        assertEquals(cache.resolve("af63b24c8601a52e"), entrar(null, null).carpeta(), "sin dirección conocida");
+    }
+
+    @Test
+    void enUnJugadorSeSigueUsandoLaCarpetaDeSiempreAunqueLleguenIds() {
+        identidad.recibir(new Ids("mi-pc", "mi-mundo"));
+        identidad.resolverUnJugador("/mundos/Casa");
+        assertEquals(cache.resolve("4009e866301245a4"), identidad.conexion().mapa().carpeta());
+    }
+
+    @Test
+    void sinResolverNoHayMapa() {
+        assertNull(identidad.conexion().mapa());
+        identidad.recibir(new Ids("survival", "mapa-survival"));
+        assertNull(identidad.conexion().mapa());
+    }
+
+    @Test
+    void laIdentidadNoPasaALaSiguienteConexion() {
+        entrar(PROXY, new Ids("survival", "mapa-survival"));
+        identidad.olvidar();
+        assertNull(identidad.conexion().mapa());
+        identidad.resolverServidor(PROXY);
+        assertEquals(cache.resolve("e0f9db95bd4e0082"), identidad.conexion().mapa().carpeta());
+    }
+
+    @Test
+    void unaVezResueltaLaIdentidadNoCambiaDuranteLaConexion() {
+        Mapa mapa = entrar(PROXY, new Ids("survival", "mapa-survival"));
+        identidad.recibir(new Ids("otro", "otro"));
+        identidad.resolverServidor("otra.direccion");
+        assertEquals(mapa, identidad.conexion().mapa());
+    }
+
+    @Test
+    void loEmpezadoEnUnServidorConservaSuMapaDespuesDeCambiar() {
+        Mapa survival = entrar(PROXY, new Ids("survival", "mapa-survival"));
+        Conexion anterior = identidad.conexion();
+        entrar(PROXY, new Ids("creativo", "mapa-creativo"));
+        assertEquals(survival, anterior.mapa());
+        assertNotSame(anterior, identidad.conexion());
+    }
+
+    @Test
+    void unIdHostilNoSaleDeLaCarpetaDeCache() {
+        for (String id : new String[] {"../../..", "..", "/etc/passwd", "C:\\Windows", "a/../../b", "\0"}) {
+            Path carpeta = entrar(PROXY, new Ids(id, id)).carpeta();
+            assertEquals(cache, carpeta.normalize().getParent(), id);
+        }
+    }
+
+    @Test
+    void unosIdsVaciosODemasiadoLargosNoSonIdentidad() {
+        Mapa porDireccion = entrar(PROXY, null);
+        String largo = "a".repeat(IdentidadServidor.MAX_ID + 1);
+        assertEquals(porDireccion, entrar(PROXY, new Ids("", "mapa")));
+        assertEquals(porDireccion, entrar(PROXY, new Ids("servidor", " ")));
+        assertEquals(porDireccion, entrar(PROXY, new Ids("servidor", largo)));
+        assertEquals(porDireccion, entrar(PROXY, new Ids(largo, "mapa")));
+    }
+
+    // ---------- Ids que manda el servidor ----------
+
+    @Test
+    void elServidorMandaSiempreLosMismosIds() {
+        // Calculados aparte con HMAC-SHA256: si cambian al actualizar el mod, todos los jugadores empiezan de cero.
+        assertEquals(new Ids("b60c987c7c48ecbd0893f0b379e2af0635a282df1a5deb695ff1283b2f5b1ee2", "ec8e466ea116624336b450fa5a398a0ccc8c103565de1b9c92d206933fd1665a"), IdentidadServidor.ids("secreto", 42));
+    }
+
+    @Test
+    void otraSemillaCambiaElMapaPeroNoElServidor() {
+        String secreto = IdentidadServidor.nuevoSecreto();
+        Ids primera = IdentidadServidor.ids(secreto, 1), segunda = IdentidadServidor.ids(secreto, 2);
+        assertEquals(primera.servidor(), segunda.servidor());
+        assertNotEquals(primera.mapa(), segunda.mapa());
+    }
+
+    @Test
+    void dosServidoresConLaMismaSemillaMandanIdsDistintos() {
+        Ids a = IdentidadServidor.ids(IdentidadServidor.nuevoSecreto(), 428), b = IdentidadServidor.ids(IdentidadServidor.nuevoSecreto(), 428);
+        assertNotEquals(a.servidor(), b.servidor());
+        assertNotEquals(a.mapa(), b.mapa());
+    }
+
+    @Test
+    void elClienteAceptaLosIdsDelServidor() {
+        assertNotEquals(entrar(PROXY, null), entrar(PROXY, IdentidadServidor.ids(IdentidadServidor.nuevoSecreto(), 428)));
+    }
+
+    @Test
+    void sinSecretoNoHayIds() {
+        assertNull(IdentidadServidor.ids("", 428));
+    }
+}
