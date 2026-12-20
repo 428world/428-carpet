@@ -33,3 +33,5 @@ Ramas, versiones y releases: [`docs/desarrollo.md`](docs/desarrollo.md).
 MIT.
 
 Proyecto basado en [AeternumCarpet](https://github.com/mjpr-3435/AeternumCarpet).
+
+<!-- Comentario de prueba: PR normal, fuera de .github/. -->
