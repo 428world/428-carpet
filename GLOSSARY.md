@@ -33,3 +33,17 @@ _Avoid_: columna
 **Tarjeta**:
 Un elemento de una **Lista** del **Tablero**, con título, etiquetas, vencimiento, miembros, descripción y checklists.
 _Avoid_: card, tarea (eso son las Tareas del MOTD)
+
+## Proyectos
+
+**Proyecto**:
+Una construcción del servidor, con sus materiales, sus subregiones y los reclamos de los jugadores.
+_Avoid_: lista, esquemático
+
+**Plano compartido**:
+Un `.litematic` colocado en el mundo que los jugadores comparten por Syncmatica.
+_Avoid_: placement, syncmatic
+
+**Emparejamiento**:
+La relación entre un **Proyecto** y su **Plano compartido**, por la que los cambios de uno llegan al otro.
+_Avoid_: enlace, link, vínculo
