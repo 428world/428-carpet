@@ -43,6 +43,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
     private static final int VIOLET = 0xFFB48CFF;
     private static final int BLUE = 0xFF6AA7FF;
     private static final int RED = 0xFFE0605A;
+    private static final int RED_DARK = 0xFF6A2A28;
 
     private record MenuItem(String text, boolean danger, Runnable action) {}
 
@@ -547,7 +548,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             String del = confirmDelete ? "¿Seguro? Pulsa otra vez" : "Eliminar";
             int dw = font.width(del) + 16;
             boolean hover = over(left, fy, dw, fh, mx, my) && menuFor < 0;
-            Theme428.drawCard(c, left, fy, dw, fh, confirmDelete ? 0xFF5A2229 : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG, 0xFF6A2A28);
+            Theme428.drawCard(c, left, fy, dw, fh, confirmDelete ? 0xFF5A2229 : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG, RED_DARK);
             c.text(font, del, left + 8, fy + (fh - 7) / 2, 0xFFFF9B95, false);
             deleteHit = new Hit(left, fy, dw, fh, () -> {
                 if (confirmDelete) deletePack();
@@ -567,7 +568,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         String warn = editing == i ? "" : check(s.value);
         boolean dragged = dragFrom == i;
         boolean hover = interactive && menuFor < 0 && dragFrom < 0 && over(x, y, w, CMD_H, mx, my);
-        int border = !warn.isEmpty() ? 0xFF6A2A28 : dragged || editing == i ? Theme428.BORDER_BRIGHT : hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE;
+        int border = !warn.isEmpty() ? RED_DARK : dragged || editing == i ? Theme428.BORDER_BRIGHT : hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE;
         Theme428.drawCard(c, x, y, w, CMD_H, dragged ? Theme428.CARD_SELECTED : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG, border);
 
         int ty = y + (CMD_H - 7) / 2;
@@ -668,7 +669,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         int cw = font.width(label) + 10;
         boolean hover = interactive && menuFor < 0 && dragFrom < 0 && over(cx, y, cw, WAIT_H, mx, my);
         int bc = valid ? Theme428.BRAND_BORDER : RED;
-        Theme428.drawCard(c, cx, y + 1, cw, WAIT_H - 2, !valid ? 0xFF6A2A28 : hover ? Theme428.BRAND_BG : Theme428.BRAND_BG_DIM, hover ? Theme428.BRAND : bc);
+        Theme428.drawCard(c, cx, y + 1, cw, WAIT_H - 2, !valid ? RED_DARK : hover ? Theme428.BRAND_BG : Theme428.BRAND_BG_DIM, hover ? Theme428.BRAND : bc);
         c.text(font, label, cx + 5, y + 3, valid ? Theme428.BRAND : Theme428.TEXT_PRIMARY, false);
         if (canEdit && interactive) {
             hits.add(new Hit(cx, y, cw, WAIT_H, () -> startEdit(i)));

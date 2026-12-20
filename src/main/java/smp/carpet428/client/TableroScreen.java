@@ -405,7 +405,7 @@ final class TableroScreen extends MenuSubScreen {
         if (st != null && st.tablero() != null && st.problema() == TrelloException.Kind.FALLO) {
             long min = Math.max(1, (System.currentTimeMillis() - st.actualizado()) / 60_000);
             setFooter("No se pudo actualizar: actualizado hace " + min + " min.", false);
-            footerColor = Theme428.BRAND;
+            footerColor = Theme428.WARN;
         } else if (footer != null && footer.startsWith("No se pudo actualizar")) {
             setFooter(null, false);
         }

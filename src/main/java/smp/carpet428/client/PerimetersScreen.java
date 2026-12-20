@@ -1004,7 +1004,7 @@ public final class PerimetersScreen extends UiScreen {
             y += BLOCK_ROW_H;
         }
         if (partial(sel)) {
-            c.text(font, "Parcial: se completan al terminar el escaneo", cx + 4, y + 2, Theme428.BRAND, false);
+            c.text(font, "Parcial: se completan al terminar el escaneo", cx + 4, y + 2, Theme428.WARN, false);
             y += 12;
         }
         y += 8;

@@ -45,6 +45,7 @@ public final class CarpetRulesScreen extends UiScreen {
     private static final int FIELD_W = 70;
     private static final int POPUP_ROW_H = 14;
     private static final int POPUP_MAX_ROWS = 9;
+    private static final int RED = 0xFFE06464;
 
     /** Se mantiene entre aperturas de la pantalla durante la sesión. */
     private static boolean saveDefault = true;
@@ -792,7 +793,7 @@ public final class CarpetRulesScreen extends UiScreen {
         int ty = fy + 12;
         if (!statusMessage.isEmpty() && Util.getMillis() < statusUntil) {
             c.text(font, Theme428.ellipsize(font, statusMessage, panelW - 28), panelX + 14, ty,
-                statusError ? Theme428.BRAND : Theme428.TEXT_PRIMARY, false);
+                statusError ? RED : Theme428.TEXT_PRIMARY, false);
             return;
         }
         int x = panelX + 14;

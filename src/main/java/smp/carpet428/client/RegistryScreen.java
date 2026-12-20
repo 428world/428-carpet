@@ -923,7 +923,7 @@ public final class RegistryScreen extends UiScreen {
                     inspectingPlayerDetail.lastY,
                     inspectingPlayerDetail.lastZ)).withStyle(ChatFormatting.GRAY));
                 if (minecraft != null && minecraft.player != null && !minecraft.player.isCreative() && !minecraft.player.isSpectator()) {
-                    tip.add(Component.literal("Estás en Survival: pedirá confirmación.").withColor(Theme428.BRAND));
+                    tip.add(Component.literal("Estás en Survival: pedirá confirmación.").withColor(Theme428.WARN));
                 }
                 c.setComponentTooltipForNextFrame(font, tip, mx, my);
             }
@@ -977,7 +977,7 @@ public final class RegistryScreen extends UiScreen {
             int ty = cy + 6;
 
             // Cuenta: ● verde = online (v4), ○ gris = offline (v3)
-            int dotCol = item.uuidVersion == 4 ? 0xFF7AD694 : (item.uuidVersion == 3 ? 0xFF6B6B78 : Theme428.BRAND);
+            int dotCol = item.uuidVersion == 4 ? 0xFF7AD694 : (item.uuidVersion == 3 ? 0xFF6B6B78 : Theme428.WARN);
             c.text(font, item.uuidVersion == 3 ? "○" : "●", cols.nameX, ty, dotCol, false);
 
             boolean hasName = item.name != null && !item.name.isEmpty();
@@ -2064,7 +2064,7 @@ public final class RegistryScreen extends UiScreen {
         AccountSideSnapshot dst = migrationCheck.target;
         if (src != null && dst != null && (src.invSlots + src.enderSlots) > 0 && (dst.invSlots + dst.enderSlots) > 0) {
             c.text(font, "Tip: ambos tienen ítems; si quieres rescatar de los dos, usa antes 'Abrir editor inv.'",
-                contentX + 160, optStartY + 76, Theme428.BRAND, false);
+                contentX + 160, optStartY + 76, Theme428.WARN, false);
         }
     }
 
