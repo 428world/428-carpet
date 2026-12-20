@@ -80,7 +80,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 	}
 
 	public void replaceFromJson(String json) {
-		// La lista guarda cada estado, aunque este proyecto ya no exista, para no enseñar cambios rechazados al volver.
+		// La pantalla de Proyectos guarda cada estado, aunque este proyecto ya no exista, para no enseñar cambios rechazados al volver.
 		if (parent instanceof MaterialsScreen projects) projects.replaceData(json);
 		var lists = MaterialsScreen.decodeLists(json);
 		for (var serverList : lists) {

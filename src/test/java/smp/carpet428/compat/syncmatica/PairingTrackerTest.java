@@ -85,8 +85,8 @@ class PairingTrackerTest {
 
 	@Test
 	void conProyectosApagadoElPuenteEstaEnPausa() {
-		assertFalse(tick(true, false));
-		assertTrue(tick(true, true));
+		assertFalse(updateRules(true, false));
+		assertTrue(updateRules(true, true));
 	}
 
 	@Test
@@ -303,22 +303,22 @@ class PairingTrackerTest {
 	@Test
 	void siSyncmaticaNoEstaListoAlCambiarLaReglaNoSeBorraNada() {
 		sinNovedad();
-		assertFalse(tracker.tick(false, true, () -> null));
+		assertFalse(tracker.updateRules(false, true, () -> null));
 		planos.remove(PLANO);
-		assertTrue(tracker.tick(true, true, () -> null));
+		assertTrue(tracker.updateRules(true, true, () -> null));
 		cicloDecide(Fate.RELEASE);
 	}
 
 	private void todoApagado() {
-		assertFalse(tick(false, false));
+		assertFalse(updateRules(false, false));
 	}
 
 	private void proyectosApagado() {
-		assertFalse(tick(true, false));
+		assertFalse(updateRules(true, false));
 	}
 
 	private void syncmaticaApagado() {
-		assertFalse(tick(false, true));
+		assertFalse(updateRules(false, true));
 	}
 
 	private void empiezaLaSubida() {
@@ -341,12 +341,12 @@ class PairingTrackerTest {
 	}
 
 	private List<Decision> ciclo() {
-		assertTrue(tick(true, true), "con las dos reglas encendidas el puente no está en pausa");
+		assertTrue(updateRules(true, true), "con las dos reglas encendidas el puente no está en pausa");
 		return tracker.decide(List.of(emparejamiento()), existentes());
 	}
 
-	private boolean tick(boolean syncmatica, boolean conProyectos) {
-		return tracker.tick(syncmatica, conProyectos, this::existentes);
+	private boolean updateRules(boolean syncmatica, boolean conProyectos) {
+		return tracker.updateRules(syncmatica, conProyectos, this::existentes);
 	}
 
 	private Existing existentes() {

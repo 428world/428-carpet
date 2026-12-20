@@ -25,9 +25,9 @@ public final class SyncmaticaActors {
 		return REMOVERS.remove(placement);
 	}
 
-	/** Olvida quién quitó los placements que no estén en {@code placements}. */
-	public static void retainOnly(Set<UUID> placements) {
-		REMOVERS.keySet().retainAll(placements);
+	/** Olvida quién quitó los Planos compartidos que no estén en {@code sharedPlans}. */
+	public static void retainOnly(Set<UUID> sharedPlans) {
+		REMOVERS.keySet().retainAll(sharedPlans);
 	}
 
 	public static void clear() {

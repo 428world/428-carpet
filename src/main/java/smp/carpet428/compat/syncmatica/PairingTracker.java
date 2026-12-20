@@ -53,11 +53,12 @@ final class PairingTracker {
 	 * @param existing lo que existe ahora, o null si aún no se sabe; solo se pide al entrar en off y al salir
 	 * @return si el puente está activo; en pausa no hay que llamar a {@link #decide}
 	 */
-	boolean tick(boolean syncmaticaOn, boolean projectsOn, Supplier<Existing> existing) {
-		if (syncmaticaOn == off) {
-			if (off) leaveOff(existing.get());
-			else enterOff(existing.get());
-			off = !syncmaticaOn;
+	boolean updateRules(boolean syncmaticaOn, boolean projectsOn, Supplier<Existing> existing) {
+		boolean nowOff = !syncmaticaOn;
+		if (nowOff != off) {
+			if (nowOff) enterOff(existing.get());
+			else leaveOff(existing.get());
+			off = nowOff;
 		}
 		return syncmaticaOn && projectsOn;
 	}

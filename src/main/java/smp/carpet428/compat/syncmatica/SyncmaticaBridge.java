@@ -139,7 +139,7 @@ final class SyncmaticaBridge {
 		if (!active) return;
 		// Las reglas se miran en cada tick: un off breve entre dos ciclos también cuenta.
 		Mode mode = mode();
-		boolean running = tracker.tick(mode != Mode.OFF, Settings428.commandProjects, SyncmaticaBridge::existing);
+		boolean running = tracker.updateRules(mode != Mode.OFF, Settings428.commandProjects, SyncmaticaBridge::existing);
 		if (mode != lastMode) {
 			// Lo que un modo deniega, otro puede aceptarlo: el siguiente ciclo lo vuelve a evaluar.
 			deniedPlacements.clear();
@@ -156,9 +156,7 @@ final class SyncmaticaBridge {
 		Context ctx = startedContext();
 		if (ctx == null) return;
 
-		Map<UUID, ServerPlacement> placements = new LinkedHashMap<>();
-		for (ServerPlacement p : new ArrayList<>(ctx.getSyncmaticManager().getAll())) placements.put(p.getId(), p);
-
+		Map<UUID, ServerPlacement> placements = sharedPlans(ctx);
 		applyDecisions(server, ctx, placements);
 		syncFromSyncmatica(server, ctx, placements);
 		syncFromProjects(server, ctx, placements);
@@ -177,17 +175,27 @@ final class SyncmaticaBridge {
 	private static PairingTracker.Existing existing() {
 		Context ctx = startedContext();
 		if (ctx == null) return null;
-		Set<UUID> sharedPlans = new HashSet<>();
-		for (ServerPlacement p : new ArrayList<>(ctx.getSyncmaticManager().getAll())) sharedPlans.add(p.getId());
-		return new PairingTracker.Existing(sharedPlans, existingProjects());
+		return new PairingTracker.Existing(sharedPlans(ctx).keySet(), existingProjects());
+	}
+
+	/** Copia de los Planos compartidos que hay ahora en Syncmatica, por id. */
+	private static Map<UUID, ServerPlacement> sharedPlans(Context ctx) {
+		Map<UUID, ServerPlacement> sharedPlans = new LinkedHashMap<>();
+		for (ServerPlacement p : new ArrayList<>(ctx.getSyncmaticManager().getAll())) sharedPlans.put(p.getId(), p);
+		return sharedPlans;
 	}
 
 	private static Set<String> existingProjects() {
 		Set<String> projects = new HashSet<>();
 		for (MaterialList list : MaterialsStore.all()) {
-			if (list != null && list.name != null && list.hasSchematic) projects.add(list.name);
+			if (isProject(list)) projects.add(list.name);
 		}
 		return projects;
+	}
+
+	/** Si cuenta como un Proyecto que existe: para el puente, uno sin .litematic es como si no estuviera. */
+	private static boolean isProject(MaterialList list) {
+		return list != null && list.name != null && list.hasSchematic;
 	}
 
 	// ==================== Emparejamientos rotos ====================
@@ -239,7 +247,7 @@ final class SyncmaticaBridge {
 		try {
 			removeFromSyncmatica(ctx, sp);
 			announce(server, "Proyecto «" + link.project + "» borrado → quitado de Syncmatica");
-			Carpet428.LOGGER.info("[428] Placement '{}' quitado de Syncmatica porque se borró el proyecto", sp.getName());
+			Carpet428.LOGGER.info("[428] Plano compartido '{}' quitado de Syncmatica porque se borró el proyecto", sp.getName());
 		} catch (Exception e) {
 			Carpet428.LOGGER.error("[428] No se pudo quitar '{}' de Syncmatica", sp.getName(), e);
 		}
@@ -346,7 +354,7 @@ final class SyncmaticaBridge {
 
 	private static void syncFromProjects(MinecraftServer server, Context ctx, Map<UUID, ServerPlacement> placements) {
 		for (MaterialList list : new ArrayList<>(MaterialsStore.all())) {
-			if (list == null || list.name == null || !list.hasSchematic) continue;
+			if (!isProject(list)) continue;
 			String name = list.name;
 			Link link = byProject.get(name);
 			try {
