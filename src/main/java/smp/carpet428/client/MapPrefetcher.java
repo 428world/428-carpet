@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import smp.carpet428.exploration.IdentidadServidor.Mapa;
 import smp.carpet428.exploration.MapPainter;
 import smp.carpet428.exploration.MapTiles;
 import smp.carpet428.network.ExplorationMapRegionsPayload;
@@ -33,6 +34,8 @@ final class MapPrefetcher {
 
     /** Dimensión en la que está el jugador. */
     private static String current;
+    /** Mapa al que se está bajando; solo vale mientras {@code current} no es {@code null}. */
+    private static Mapa mapa;
     private static List<String> order = List.of();
     private static int active;
     private static boolean filled;
@@ -52,7 +55,11 @@ final class MapPrefetcher {
 
     static void tick(Minecraft mc) {
         String dim = mc.player == null || mc.level == null ? null : mc.level.dimension().identifier().toString();
-        if (dim == null || !ClientPlayNetworking.canSend(ExplorationMapRegionsRequestPayload.ID) || !DockOverlay428.state().mapFromServer()) { if (current != null) reset(); return; }
+        // Sin saber aún de qué Mapa se trata no se baja nada.
+        Mapa actual = ConexionActual.conexion().mapa();
+        if (dim == null || actual == null || !ClientPlayNetworking.canSend(ExplorationMapRegionsRequestPayload.ID) || !DockOverlay428.state().mapFromServer()) { if (current != null) reset(); return; }
+        if (current != null && !actual.equals(mapa)) reset();
+        mapa = actual;
         if (!dim.equals(current)) { current = dim; order = order(dim); active = 0; filled = false; queue.clear(); toAsk.clear(); }
         if (mc.gui.screen() instanceof ExplorationMapScreen) return; // el mapa abierto pide lo suyo
 
@@ -88,7 +95,7 @@ final class MapPrefetcher {
             if (have != null && have == expected) continue;
             if (have != null) { toAsk.add(k); continue; }
             int gen = generation; diskChecks++;
-            MapTileCache.storedVersion(k.view, k.level, k.x, k.z, stored -> {
+            MapTileCache.storedVersion(mapa, k.view, k.level, k.x, k.z, stored -> {
                 if (gen != generation) return;
                 diskChecks--;
                 known.put(k, stored);
@@ -145,8 +152,9 @@ final class MapPrefetcher {
             for (int x = Math.floorDiv(bx, size); x <= Math.floorDiv(bx + 511, size); x++) out.add(new Key(view, level, x, z));
     }
 
-    private static void reset() {
-        current = null; order = List.of(); active = 0; filled = false; passDone = 0;
+    /** Olvida todo lo de esta conexión; lo que estuviera en marcha ya no cuenta. */
+    static void reset() {
+        current = null; mapa = null; order = List.of(); active = 0; filled = false; passDone = 0;
         generation++; diskChecks = 0;
         stamps.clear(); asked.clear(); received.clear();
         queue.clear(); toAsk.clear(); inFlight.clear(); known.clear();
@@ -174,7 +182,7 @@ final class MapPrefetcher {
         if (current == null) return;
         Key k = new Key(p.dimension(), p.level(), p.x(), p.z());
         inFlight.remove(k);
-        MapTileCache.put(p.dimension(), k.level, k.x, k.z, p.version(), p.data(), false);
+        MapTileCache.put(mapa, p.dimension(), k.level, k.x, k.z, p.version(), p.data(), false);
     }
 
     static void acceptUnchanged(ExplorationMapTileUnchangedPayload p) {
@@ -193,7 +201,7 @@ final class MapPrefetcher {
     }
 
     /** Cada tesela que se guarda (también las que pide el mapa abierto) ya no hay que volver a pedirla. */
-    static void stored(String view, int level, int x, int z, long version) {
-        if (current != null) known.put(new Key(view, level, x, z), version);
+    static void stored(Mapa guardada, String view, int level, int x, int z, long version) {
+        if (current != null && guardada.equals(mapa)) known.put(new Key(view, level, x, z), version);
     }
 }

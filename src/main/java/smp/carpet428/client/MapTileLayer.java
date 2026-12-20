@@ -17,6 +17,8 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.renderer.texture.ExternalTextureProvider;
 import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
+import smp.carpet428.exploration.IdentidadServidor.Conexion;
+import smp.carpet428.exploration.IdentidadServidor.Mapa;
 import smp.carpet428.exploration.MapPainter;
 import smp.carpet428.exploration.MapTiles;
 import smp.carpet428.network.ExplorationMapRegionsPayload;
@@ -63,6 +65,8 @@ final class MapTileLayer {
     }
 
     private final Minecraft mc = Minecraft.getInstance();
+    /** La conexión en la que se abrió el mapa: todo lo que se lee y se guarda desde él va a su Mapa. */
+    private final Conexion conexion = ConexionActual.conexion();
     private final Map<Key, View> views = new HashMap<>();
     private final Map<Key, Ask> inFlight = new HashMap<>();
     /** Versión esperada con la que el servidor ya contestó: no se vuelve a pedir hasta que cambie. */
@@ -125,7 +129,7 @@ final class MapTileLayer {
             if (closed || d.gen != generation || !Integer.valueOf(d.seq).equals(decodeSeq.get(d.key))) continue;
             decodeSeq.remove(d.key);
             if (d.cols == null) continue;
-            MapTileCache.put(d.dimension, d.key.level, d.key.x, d.key.z, d.version, d.data);
+            MapTileCache.put(conexion.mapa(), d.dimension, d.key.level, d.key.x, d.key.z, d.version, d.data);
             View v = views.get(d.key);
             if (v == null) views.put(d.key, new View(d.key, d.cols, d.version));
             else {
@@ -145,6 +149,7 @@ final class MapTileLayer {
 
     /** Pinta el mapa en el rectángulo dado y pide lo que falte (como mucho {@code maxRequests} a la vez). */
     void draw(GuiGraphicsExtractor c, String dim, int l, int t, int r, int b, int cx, int cy, double centerX, double centerZ, double zoom, int maxRequests) {
+        if (closed || conexion.mapa() == null) return;
         boolean server = DockOverlay428.state().mapFromServer();
         if (server != fromServer) {
             // Al volver al modo servidor se pregunta otra vez qué ha cambiado allí.
@@ -247,7 +252,7 @@ final class MapTileLayer {
     private void readDisk(Key k) {
         String dim = fromServer ? dimension : MapPainter.realDimension(dimension);
         int gen = generation;
-        MapTileCache.read(dim, k.level, k.x, k.z, e -> MapTiles.decode(e.data()), (e, cols) -> onDisk(gen, k, e, cols));
+        MapTileCache.read(conexion.mapa(), dim, k.level, k.x, k.z, e -> MapTiles.decode(e.data()), (e, cols) -> onDisk(gen, k, e, cols));
     }
     private void onDisk(int gen, Key k, MapTileCache.Entry e, MapPainter.Columns cols) {
         if (closed || gen != generation) return;
@@ -328,8 +333,8 @@ final class MapTileLayer {
     }
 
     /** El cliente guardó lo que pintó en una tesela: si está en pantalla se cambia su base por la nueva (en los dos modos). */
-    void clientTileSaved(String world, String cacheDim, int level, int x, int z, MapPainter.Columns cols) {
-        if (dimension == null || !cacheDim.equals(dimension) || !world.equals(MapTileCache.world())) return;
+    void clientTileSaved(Mapa mapa, String cacheDim, int level, int x, int z, MapPainter.Columns cols) {
+        if (dimension == null || !cacheDim.equals(dimension) || !mapa.equals(conexion.mapa())) return;
         Key k = new Key(level, x, z);
         View v = views.get(k);
         if (v != null) { v.base = cols; v.dirty = true; return; }
@@ -368,7 +373,7 @@ final class MapTileLayer {
 
     /** Olvida lo de la dimensión actual (también la caché) para volver a pedirlo todo. */
     void forgetDimension() {
-        if (dimension != null) MapTileCache.removeDimension(dimension);
+        if (dimension != null) MapTileCache.removeDimension(conexion.mapa(), dimension);
         String d = dimension; release(); dimension = d;
     }
 

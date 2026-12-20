@@ -12,6 +12,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import smp.carpet428.exploration.IdentidadServidor;
 import smp.carpet428.exploration.MapPainter;
 import smp.carpet428.exploration.MapTiles;
 
@@ -32,6 +33,9 @@ public final class LocalMapChunks {
      */
     private static final long RING_BUDGET_NS = 150_000;
 
+    /** Al dejar un nivel (otro servidor, otra dimensión o salir), tiempo como mucho para pintar lo que quedaba pendiente. */
+    private static final long LEAVE_BUDGET_NS = 100_000_000;
+
     static final class Entry {
         final MapPainter.Columns cols;
         long unloadedAt;
@@ -50,6 +54,8 @@ public final class LocalMapChunks {
     private static int ringPos;
     private static ClientLevel level;
     private static String dimension;
+    /** La conexión del nivel que se está pintando: lo que se pinte en él va a su Mapa. */
+    private static IdentidadServidor.Conexion conexion;
     /** Sube cada vez que se vacía todo (cambio de mundo o dimensión), para que el mapa lo repinte. */
     private static int epoch;
 
@@ -100,15 +106,20 @@ public final class LocalMapChunks {
      */
     static void refresh(long budgetNs) {
         if (level == null) return;
-        long start = System.nanoTime(), deadline = start + budgetNs;
-        while (!FRESH.isEmpty() && System.nanoTime() < deadline) paint(FRESH.poll());
-        for (var it = DIRTY.iterator(); it.hasNext() && System.nanoTime() < deadline; ) { long k = it.next(); it.remove(); paint(k); }
+        long deadline = System.nanoTime() + budgetNs;
+        paintPending(deadline);
         deadline = Math.min(deadline, System.nanoTime() + RING_BUDGET_NS);
         while (System.nanoTime() < deadline) {
             if (ringPos >= ring.size()) { ring = new ArrayList<>(LOADED); ringPos = 0; if (ring.isEmpty()) return; }
             paint(ring.get(ringPos++));
             if (ringPos >= ring.size()) return; // Una vuelta por fotograma como mucho.
         }
+    }
+
+    /** Pinta los nuevos y luego los que cambiaron, hasta {@code deadline}. */
+    private static void paintPending(long deadline) {
+        while (!FRESH.isEmpty() && System.nanoTime() < deadline) paint(FRESH.poll());
+        for (var it = DIRTY.iterator(); it.hasNext() && System.nanoTime() < deadline; ) { long k = it.next(); it.remove(); paint(k); }
     }
 
     private static void paint(long key) {
@@ -119,7 +130,8 @@ public final class LocalMapChunks {
         MapPainter.paint(MapPainter.live(chunk), dimension, cols, 0, 0);
         Entry old = CHUNKS.get(key);
         boolean same = old != null && Arrays.equals(old.cols.colors, cols.colors) && Arrays.equals(old.cols.heights, cols.heights) && Arrays.equals(old.cols.flags, cols.flags);
-        if (!same | STORED.add(key)) ClientMapStore.chunkPainted(dimension, key, same ? old.cols : cols);
+        boolean unstored = STORED.add(key);
+        if (!same || unstored) ClientMapStore.chunkPainted(conexion, dimension, key, same ? old.cols : cols);
         if (same) return;
         CHUNKS.put(key, new Entry(cols));
         CHANGED.add(key);
@@ -130,12 +142,18 @@ public final class LocalMapChunks {
         reset();
         level = l;
         dimension = l == null ? null : l.dimension().identifier().toString();
+        conexion = l == null ? null : ConexionActual.conexion();
     }
 
+    /**
+     * Guarda y olvida el nivel que se estaba pintando. El juego ya lo ha soltado, pero no vacía sus chunks, así que los que
+     * quedaban por pintar aún se pueden leer. Sin Mapa no se pintan: no habría dónde guardarlos.
+     */
     static void reset() {
+        if (level != null && conexion.mapa() != null) paintPending(System.nanoTime() + LEAVE_BUDGET_NS);
         ClientMapStore.close();
         CHUNKS.clear(); LOADED.clear(); FRESH.clear(); DIRTY.clear(); CHANGED.clear(); STORED.clear(); ring = List.of(); ringPos = 0;
-        level = null; dimension = null; epoch++;
+        level = null; dimension = null; conexion = null; epoch++;
     }
 
     private static long key(LevelChunk chunk) { return MapTiles.pack(chunk.getPos().getMinBlockX() >> 4, chunk.getPos().getMinBlockZ() >> 4); }
