@@ -1,11 +1,17 @@
 package smp.carpet428.exploration;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.stream.Stream;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -32,11 +38,31 @@ public final class IdentidadServidor {
      */
     public static final class Conexion {
         private Ids ids;
+        private List<Mapa> origenes = List.of();
         private volatile Mapa mapa;
         private Conexion() { }
 
         /** {@code null} hasta que la identidad está resuelta: mientras tanto no se lee ni se escribe ningún Mapa. */
         public Mapa mapa() { return mapa; }
+
+        /** Mapas antiguos de los que puede heredar el suyo, por orden de preferencia. Vacío si no está resuelta. */
+        public List<Mapa> origenes() { return mapa != null ? origenes : List.of(); }
+
+        /**
+         * Si su Mapa no existe todavía, le da el primero de los antiguos que haya. Lo mueve entero, así que solo lo hereda
+         * uno. Hay que llamarlo antes de leer o escribir en él y sin nada a medias en los antiguos.
+         *
+         * @throws IOException si no se puede mover: el Mapa empieza vacío y el antiguo se queda donde estaba
+         */
+        public void heredar() throws IOException {
+            if (mapa == null || Files.exists(mapa.carpeta, LinkOption.NOFOLLOW_LINKS)) return;
+            for (Mapa origen : origenes) {
+                if (!Files.isDirectory(origen.carpeta)) continue;
+                // De una vez o nada: si no, Java podría copiarlo fichero a fichero y dejarlo a medias.
+                Files.move(origen.carpeta, mapa.carpeta, StandardCopyOption.ATOMIC_MOVE);
+                return;
+            }
+        }
     }
 
     // ---------- En el servidor ----------
@@ -82,14 +108,20 @@ public final class IdentidadServidor {
 
     /** Fija el Mapa al entrar a un servidor; {@code direccion} es {@code null} si no se conoce. */
     public synchronized void resolverServidor(String direccion) {
-        if (actual.ids != null) resolver("id-" + sha256(actual.ids.mapa));
-        else resolver(carpetaAntigua(direccion != null ? "mp:" + direccion : "?"));
+        String antigua = carpetaAntigua(direccion != null ? "mp:" + direccion : "?");
+        if (actual.ids != null) resolver("id-" + sha256(actual.ids.mapa), antigua);
+        else resolver(antigua);
     }
 
     /** Fija el Mapa del anfitrión de un mundo de un jugador; los ids de su propio servidor no cuentan. */
     public synchronized void resolverUnJugador(String mundo) { resolver(carpetaAntigua("sp:" + mundo)); }
 
-    private void resolver(String carpeta) { if (actual.mapa == null) actual.mapa = new Mapa(cache.resolve(carpeta)); }
+    /** {@code origenes}: carpetas de las que puede heredar, por orden de preferencia. */
+    private void resolver(String carpeta, String... origenes) {
+        if (actual.mapa != null) return;
+        actual.origenes = Stream.of(origenes).map(o -> new Mapa(cache.resolve(o))).toList();
+        actual.mapa = new Mapa(cache.resolve(carpeta)); // Lo último: al verlo otro hilo, lo demás ya está.
+    }
 
     /** Nombre de carpeta de antes de la Identidad del servidor (FNV-1a). No se puede cambiar: ya hay Mapas guardados así. */
     private static String carpetaAntigua(String clave) {

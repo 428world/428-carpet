@@ -1,7 +1,10 @@
 package smp.carpet428.exploration;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -109,6 +112,97 @@ class IdentidadServidorTest {
         assertEquals(porDireccion, entrar(PROXY, new Ids("servidor", " ")));
         assertEquals(porDireccion, entrar(PROXY, new Ids("servidor", largo)));
         assertEquals(porDireccion, entrar(PROXY, new Ids(largo, "mapa")));
+    }
+
+    // ---------- Herencia del Mapa antiguo ----------
+
+    /** Lo que ya tenía guardado el jugador para esa dirección, con la subcarpeta del formato anterior del mapa de cliente. */
+    private Path guardarMapaAntiguo() throws IOException {
+        Path antiguo = cache.resolve("e0f9db95bd4e0082");
+        guardar(antiguo.resolve("minecraft_overworld/0.0.0.bin"), "servidor");
+        guardar(antiguo.resolve("minecraft_overworld_cliente/0.0.0.bin"), "cliente");
+        return antiguo;
+    }
+
+    private static void guardar(Path tesela, String texto) throws IOException {
+        Files.createDirectories(tesela.getParent());
+        Files.writeString(tesela, texto);
+    }
+
+    /** Entra a un servidor y hace lo que toca antes de leer o escribir su Mapa. */
+    private Path entrarYHeredar(String direccion, Ids ids) throws IOException {
+        Mapa mapa = entrar(direccion, ids);
+        identidad.conexion().heredar();
+        return mapa.carpeta();
+    }
+
+    @Test
+    void elPrimerServidorHeredaElMapaAntiguoYElSegundoEmpiezaVacio() throws IOException {
+        Path antiguo = guardarMapaAntiguo();
+        Path survival = entrarYHeredar(PROXY, new Ids("survival", "mapa-survival"));
+        Path creativo = entrarYHeredar(PROXY, new Ids("creativo", "mapa-creativo"));
+        assertEquals("servidor", Files.readString(survival.resolve("minecraft_overworld/0.0.0.bin")));
+        assertEquals("cliente", Files.readString(survival.resolve("minecraft_overworld_cliente/0.0.0.bin")), "formato anterior del mapa de cliente");
+        assertFalse(Files.exists(antiguo), "se mueve, no se copia");
+        assertFalse(Files.exists(creativo));
+    }
+
+    @Test
+    void unMapaQueYaExisteNoHeredaNada() throws IOException {
+        Ids ids = new Ids("survival", "mapa-survival");
+        Path survival = entrar(PROXY, ids).carpeta();
+        Files.createDirectories(survival);
+        Path antiguo = guardarMapaAntiguo();
+        assertEquals(survival, entrarYHeredar(PROXY, ids));
+        try (var dentro = Files.list(survival)) { assertEquals(0, dentro.count()); }
+        assertEquals("servidor", Files.readString(antiguo.resolve("minecraft_overworld/0.0.0.bin")));
+    }
+
+    @Test
+    void alVolverSeConservaLoHeredadoYLoNuevo() throws IOException {
+        guardarMapaAntiguo();
+        Ids ids = new Ids("survival", "mapa-survival");
+        guardar(entrarYHeredar(PROXY, ids).resolve("minecraft_overworld/0.1.0.bin"), "nuevo");
+        guardarMapaAntiguo();
+        Path survival = entrarYHeredar(PROXY, ids);
+        assertEquals("nuevo", Files.readString(survival.resolve("minecraft_overworld/0.1.0.bin")));
+        assertEquals("servidor", Files.readString(survival.resolve("minecraft_overworld/0.0.0.bin")));
+    }
+
+    @Test
+    void elMapaAntiguoDeOtraDireccionNoSeHereda() throws IOException {
+        Path antiguo = guardarMapaAntiguo();
+        assertFalse(Files.exists(entrarYHeredar("otra.direccion", new Ids("survival", "mapa-survival"))));
+        assertTrue(Files.exists(antiguo));
+    }
+
+    @Test
+    void sinIdentidadElMapaAntiguoSeQuedaEnSuSitio() throws IOException {
+        Path antiguo = guardarMapaAntiguo();
+        assertEquals(antiguo, entrarYHeredar(PROXY, null));
+        assertEquals("servidor", Files.readString(antiguo.resolve("minecraft_overworld/0.0.0.bin")));
+    }
+
+    @Test
+    void siNoSePuedeMoverEmpiezaVacioYLoAntiguoSeQueda() throws IOException {
+        Path antiguo = guardarMapaAntiguo();
+        Mapa survival = entrar(PROXY, new Ids("survival", "mapa-survival"));
+        cache.toFile().setWritable(false);
+        try {
+            assumeFalse(Files.isWritable(cache), "este sistema deja escribir igualmente (Windows o root)");
+            assertThrows(IOException.class, () -> identidad.conexion().heredar());
+        } finally { cache.toFile().setWritable(true); }
+        assertFalse(Files.exists(survival.carpeta()));
+        assertEquals("servidor", Files.readString(antiguo.resolve("minecraft_overworld/0.0.0.bin")));
+        assertEquals("cliente", Files.readString(antiguo.resolve("minecraft_overworld_cliente/0.0.0.bin")));
+    }
+
+    @Test
+    void sinResolverNoSeHeredaNada() throws IOException {
+        Path antiguo = guardarMapaAntiguo();
+        identidad.recibir(new Ids("survival", "mapa-survival"));
+        identidad.conexion().heredar();
+        assertTrue(Files.exists(antiguo));
     }
 
     // ---------- Ids que manda el servidor ----------

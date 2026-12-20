@@ -11,12 +11,20 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
+import smp.carpet428.Carpet428;
+import smp.carpet428.exploration.IdentidadServidor.Conexion;
 import smp.carpet428.exploration.IdentidadServidor.Mapa;
 import smp.carpet428.exploration.MapPainter;
 
@@ -30,7 +38,7 @@ final class MapTileCache {
     private static final int MAGIC = 0x428C0000 | MapPainter.FORMAT;
     /** Escrituras y borrados, en orden. */
     private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "428 map cache"); t.setDaemon(true); return t; });
-    /** Lecturas (y su descompresión), en paralelo y sin esperar a que terminen las escrituras: lo que se ve sale antes. */
+    /** Lecturas (y su descompresión), en paralelo y sin esperar a que terminen las escrituras (solo a una herencia): lo que se ve sale antes. */
     private static final ExecutorService READ = Executors.newFixedThreadPool(Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() - 1)), r -> { Thread t = new Thread(r, "428 map read"); t.setDaemon(true); t.setPriority(Thread.NORM_PRIORITY - 1); return t; });
 
     record Entry(long version, byte[] data) { }
@@ -51,8 +59,12 @@ final class MapTileCache {
     private static final Set<Key> MISSING = new HashSet<>();
     /** Dimensiones (Mapa|dimensión real) cuya carpeta se está borrando: lo que queda en disco ya no vale. */
     private static final Map<String, Integer> WIPING = new java.util.HashMap<>();
-    /** Sube en cada borrado: las lecturas que empezaron antes no se usan. */
+    /** Sube en cada borrado y cada herencia: las lecturas que empezaron antes no se usan. */
     private static int epoch;
+    /** La última herencia mandada al hilo de escritura: las lecturas pedidas después esperan a que termine. */
+    private static Future<?> inheriting = CompletableFuture.completedFuture(null);
+    /** Las lecturas lo comparten; mover una carpeta lo quiere entero (Windows no mueve una con ficheros abiertos). */
+    private static final ReadWriteLock MOVING = new ReentrantReadWriteLock();
     private MapTileCache() { }
 
     private static Path dir(Mapa mapa, String dimension) { return mapa.carpeta().resolve(dimension.replace(':', '_').replace('#', '_')); }
@@ -90,6 +102,34 @@ final class MapTileCache {
     }
 
     /**
+     * Da al Mapa de la conexión el antiguo que le toque, si aún no existe. Se llama en cuanto se sabe cuál es, desde el
+     * hilo del juego. Va en orden con las escrituras: lo pendiente de la conexión anterior se guarda antes de mover.
+     */
+    static void inherit(Conexion conexion) {
+        Set<Mapa> origins = Set.copyOf(conexion.origenes());
+        if (origins.isEmpty()) return;
+        // Lo que se sabía de esas carpetas deja de valer, también lo que se esté leyendo ahora.
+        epoch++;
+        TILES.keySet().removeIf(k -> origins.contains(k.mapa));
+        MISSING.removeIf(k -> k.mapa.equals(conexion.mapa()) || origins.contains(k.mapa));
+        inheriting = IO.submit(() -> {
+            EDITING.keySet().removeIf(k -> k.mapa.equals(conexion.mapa()) || origins.contains(k.mapa));
+            MOVING.writeLock().lock();
+            try { conexion.heredar(); }
+            catch (IOException | RuntimeException e) { Carpet428.LOGGER.warn("No se ha podido mover el mapa antiguo; este servidor empieza con uno vacío", e); }
+            finally { MOVING.writeLock().unlock(); }
+        });
+    }
+
+    /** Lee del disco en el hilo de lectura, cuando haya terminado {@code before}. */
+    private static <T> T afterInheriting(Future<?> before, Supplier<T> read) {
+        try { before.get(); }
+        catch (InterruptedException | ExecutionException e) { return null; }
+        MOVING.readLock().lock();
+        try { return read.get(); } finally { MOVING.readLock().unlock(); }
+    }
+
+    /**
      * Busca la tesela (en memoria o en disco), la prepara con {@code work} en otro hilo y entrega las dos cosas a
      * {@code done} en el hilo del juego; {@code null, null} si no está. Si ya se sabe que no está, contesta al momento.
      */
@@ -97,14 +137,14 @@ final class MapTileCache {
         Key key = new Key(mapa, dimension, level, x, z);
         Entry memory = TILES.get(key);
         if (memory == null && (MISSING.contains(key) || wiping(key))) { done.accept(null, null); return; }
-        Path f = file(key); int ep = epoch;
+        int ep = epoch; Future<?> before = inheriting;
         READ.execute(() -> {
-            Entry e = memory != null ? memory : readStored(key);
+            Entry e = memory != null ? memory : afterInheriting(before, () -> readStored(key));
             T result = null;
             if (e != null) { try { result = work.apply(e); } catch (RuntimeException ignored) { } }
             Entry entry = e; T prepared = result;
             Minecraft.getInstance().execute(() -> {
-                if (ep != epoch && memory == null) { done.accept(null, null); return; } // se borró mientras se leía
+                if (ep != epoch && memory == null) { done.accept(null, null); return; } // se borró o se movió mientras se leía
                 if (entry == null) { if (!TILES.containsKey(key)) MISSING.add(key); done.accept(null, null); return; }
                 if (memory == null && !TILES.containsKey(key)) TILES.put(key, entry);
                 done.accept(entry, prepared);
@@ -118,13 +158,15 @@ final class MapTileCache {
         Entry e = TILES.get(key);
         if (e != null) { done.accept(e.version()); return; }
         if (MISSING.contains(key) || wiping(key)) { done.accept(0); return; }
-        Path f = file(key); int ep = epoch;
+        Path f = file(key); int ep = epoch; Future<?> before = inheriting;
         READ.execute(() -> {
-            long v = 0;
-            if (Files.isRegularFile(f)) {
-                try (DataInputStream in = new DataInputStream(Files.newInputStream(f))) { if (in.readInt() == MAGIC) v = in.readLong(); } catch (IOException ignored) { }
-            }
-            long result = v;
+            Long v = afterInheriting(before, () -> {
+                if (Files.isRegularFile(f)) {
+                    try (DataInputStream in = new DataInputStream(Files.newInputStream(f))) { if (in.readInt() == MAGIC) return in.readLong(); } catch (IOException ignored) { }
+                }
+                return 0L;
+            });
+            long result = v != null ? v : 0;
             Minecraft.getInstance().execute(() -> done.accept(ep == epoch ? result : 0));
         });
     }

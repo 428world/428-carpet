@@ -53,12 +53,15 @@ final class MapaActual {
     private static synchronized void end(Object handler) { if (listener == handler) { listener = null; IDENTIDAD.olvidar(); } }
 
     private static void resolve(ClientPacketListener handler, Minecraft client) {
+        IdentidadServidor.Conexion conexion = IDENTIDAD.conexion();
         if (client.getSingleplayerServer() != null) {
             IDENTIDAD.resolverUnJugador(client.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().toString());
-            return;
+        } else {
+            ServerData server = handler.getServerData();
+            IDENTIDAD.resolverServidor(server != null ? server.ip : null);
         }
-        ServerData server = handler.getServerData();
-        IDENTIDAD.resolverServidor(server != null ? server.ip : null);
+        // En el mismo momento en que se sabe el Mapa: nadie ha podido leerlo ni escribirlo aún en esta conexión.
+        MapTileCache.inherit(conexion);
     }
 
     /** Guarda lo pintado en el Mapa de la conexión en la que se pintó y olvida el resto de su estado. */

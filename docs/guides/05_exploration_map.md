@@ -67,6 +67,7 @@ El mapa que ves se guarda en tu PC (`.minecraft/carpet428/map-cache`). Cada serv
 
 - Cambiar de dimensión no cambia de mapa: el Overworld, el Nether y el End de un mundo van juntos.
 - Si el servidor empieza una temporada con otra semilla, el mapa empieza vacío.
+- **El mapa que ya tenías** de una dirección, guardado con una versión anterior, se lo queda el primer servidor con identidad al que entres por ella. Los demás empiezan vacíos. Si ese mapa ya mezclaba terreno de varios servidores, sigue mezclado.
 
 ### Para admins: la identidad del servidor
 
