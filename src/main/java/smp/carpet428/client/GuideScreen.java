@@ -716,7 +716,7 @@ public final class GuideScreen extends UiScreen {
                 c.text(font, Theme428.ellipsize(font, flash, panelX + panelW - 92 - leftEnd), leftEnd, panelY + panelH - 22, Theme428.TEXT_PRIMARY, false);
             } else if (editor != null) {
                 String statusText = dirty ? tr("Guardando…", "Saving…") : tr("Guardado", "Saved");
-                int statusBg = dirty ? 0xFF2D2514 : 0xFF152920;
+                int statusBg = dirty ? Theme428.BRAND_BG : 0xFF152920;
                 int statusFg = dirty ? Theme428.ACCENT_GOLD : Theme428.ACCENT_GREEN;
                 int bw = font.width(statusText) + 10;
                 Theme428.drawBadge(c, font, panelX + panelW - 92 - bw, panelY + panelH - 25, statusText, statusBg, statusFg);

@@ -7,6 +7,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import smp.carpet428.Carpet428;
 
 public final class Theme428 {
     private static final String[] GEAR = {
@@ -57,6 +58,13 @@ public final class Theme428 {
     public static final int BORDER_SUBTLE = 0xFF26262D;
     public static final int BORDER_BRIGHT = 0xFF454552;
     public static final int TOP_HIGHLIGHT = 0x33FFFFFF;
+
+    /** Color de marca de 428 (el del logo) y sus variantes oscuras para fondos y bordes. */
+    public static final int BRAND = 0xFF000000 | Carpet428.BRAND_RGB;
+    public static final int BRAND_LIGHT = 0xFFF598AB;
+    public static final int BRAND_BG = 0xFF2D141A;
+    public static final int BRAND_BG_DIM = 0xFF1C1014;
+    public static final int BRAND_BORDER = 0xFF6B2636;
 
     public static final int ACCENT_GOLD = 0xFFFFFFFF;
     public static final int ACCENT_CYAN = 0xFFE2E2EA;

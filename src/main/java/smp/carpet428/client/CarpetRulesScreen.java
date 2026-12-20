@@ -34,7 +34,6 @@ import smp.carpet428.network.CarpetRulesNetworking.RuleSnapshot;
 public final class CarpetRulesScreen extends UiScreen {
     private static final Gson GSON = new Gson();
     private static final Type TYPE = new TypeToken<List<RuleSnapshot>>() {}.getType();
-    private static final int AMBER = 0xFFE8C07A;
 
     private static final int SIDEBAR_W = 150;
     private static final int SIDE_ROW_H = 18;
@@ -665,7 +664,7 @@ public final class CarpetRulesScreen extends UiScreen {
                         tx += 10;
                     }
                     if (it.dot) {
-                        c.fill(tx, y + 6, tx + 4, y + 10, AMBER);
+                        c.fill(tx, y + 6, tx + 4, y + 10, Theme428.BRAND);
                         tx += 8;
                     }
                     String count = String.valueOf(it.count);
@@ -696,14 +695,14 @@ public final class CarpetRulesScreen extends UiScreen {
         boolean overStar = row.overStar(mx, my);
         if (fav || over) {
             c.text(font, "★", row.starX(), row.y + 8,
-                fav ? (overStar ? Theme428.TEXT_SECONDARY : AMBER) : (overStar ? Theme428.TEXT_PRIMARY : Theme428.BORDER_BRIGHT), false);
+                fav ? (overStar ? Theme428.TEXT_SECONDARY : Theme428.BRAND) : (overStar ? Theme428.TEXT_PRIMARY : Theme428.BORDER_BRIGHT), false);
         }
         if (overStar) tip = fav ? "Quitar de favoritas" : "Añadir a favoritas";
 
         // Nombre, mod y descripción
         int tx = row.textX();
         if (modified) {
-            c.fill(tx, row.y + 9, tx + 4, row.y + 13, AMBER);
+            c.fill(tx, row.y + 9, tx + 4, row.y + 13, Theme428.BRAND);
             tx += 8;
         }
         int maxW = row.textMaxW() - (tx - row.textX());
@@ -793,11 +792,11 @@ public final class CarpetRulesScreen extends UiScreen {
         int ty = fy + 12;
         if (!statusMessage.isEmpty() && Util.getMillis() < statusUntil) {
             c.text(font, Theme428.ellipsize(font, statusMessage, panelW - 28), panelX + 14, ty,
-                statusError ? AMBER : Theme428.TEXT_PRIMARY, false);
+                statusError ? Theme428.BRAND : Theme428.TEXT_PRIMARY, false);
             return;
         }
         int x = panelX + 14;
-        c.text(font, "●", x, ty, AMBER, false);
+        c.text(font, "●", x, ty, Theme428.BRAND, false);
         x += font.width("● ");
         String hint = "modificada respecto al default  ·  clic en la fila para ver la descripción completa  ·  ★ para fijar";
         c.text(font, Theme428.ellipsize(font, hint, panelX + panelW - 14 - x), x, ty, Theme428.TEXT_MUTED, false);

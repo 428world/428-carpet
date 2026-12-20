@@ -15,6 +15,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
+import smp.carpet428.client.ui.Theme428;
 
 /**
  * Markdown de las guías convertido en líneas listas para dibujar.
@@ -26,7 +27,7 @@ import org.jetbrains.annotations.Nullable;
 final class GuideMarkdown {
     static final int BODY = 0xFFE4E4EA;
     static final int MUTED = 0xFFB5B5C0;
-    static final int CODE = 0xFFE8C07A;
+    static final int CODE = Theme428.BRAND;
     static final int LINK = 0xFF8AB4F8;
     static final int INDENT = 12;
     static final int CELL_PAD = 5;

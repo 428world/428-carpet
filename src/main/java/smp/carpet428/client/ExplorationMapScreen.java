@@ -1339,7 +1339,7 @@ final class ExplorationMapScreen extends UiScreen {
             String name = names.get(i);
             boolean sel = name.equals(storageProject);
             boolean hover = mx >= x && mx < x + w && my >= Math.max(top, ry) && my < Math.min(top + h, ry + PROJECT_ROW_H);
-            if (sel) c.fill(x + 1, ry, x + w - 1, ry + PROJECT_ROW_H, 0x60E0A95B);
+            if (sel) c.fill(x + 1, ry, x + w - 1, ry + PROJECT_ROW_H, Theme428.withAlpha(Theme428.BRAND, 0x60));
             else if (hover) c.fill(x + 1, ry, x + w - 1, ry + PROJECT_ROW_H, 0x20FFFFFF);
             String tag = projectHasStorage(name) ? "con almacén" : "";
             int tagW = tag.isEmpty() ? 0 : font.width(tag) + 8;
@@ -1469,8 +1469,8 @@ final class ExplorationMapScreen extends UiScreen {
             if (clX2 <= clX || clY2 <= clY) continue;
             boolean isSel = sel != null && area.name().equals(sel.name());
             boolean isHover = area == hovered;
-            c.fill(clX, clY, clX2, clY2, isSel ? 0x50FFE08A : (isHover ? 0x48E0A95B : 0x30E0A95B));
-            int border = isSel || isHover ? 0xFFFFFFFF : 0xC0FFD584;
+            c.fill(clX, clY, clX2, clY2, isSel ? Theme428.withAlpha(Theme428.BRAND, 0x70) : (isHover ? Theme428.withAlpha(Theme428.BRAND, 0x50) : Theme428.withAlpha(Theme428.BRAND, 0x30)));
+            int border = isSel || isHover ? 0xFFFFFFFF : Theme428.withAlpha(Theme428.BRAND, 0xC0);
             c.outline(clX, clY, clX2 - clX, clY2 - clY, border);
             if (isSel && clX2 - clX > 4 && clY2 - clY > 4) c.outline(clX + 1, clY + 1, clX2 - clX - 2, clY2 - clY - 2, border);
             visible.add(area);
@@ -1499,7 +1499,7 @@ final class ExplorationMapScreen extends UiScreen {
             if (!priority && collides(rect, placed)) continue;
             placed.add(rect);
             c.fill(rect[0], rect[1], rect[2], rect[3], priority ? 0xE00E1015 : 0xB00E1015);
-            c.text(font, label, lx, ly, priority ? 0xFFFFFFFF : 0xFFFFD584);
+            c.text(font, label, lx, ly, priority ? 0xFFFFFFFF : Theme428.BRAND);
         }
     }
 

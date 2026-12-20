@@ -48,7 +48,7 @@ final class TableroScreen extends MenuSubScreen {
     private static final int PAD = 5;
     private static final int LINE_H = 10;
     private static final int MD_LINE_H = 11;
-    private static final int AMBER = 0xFFE8B44A;
+    private static final int WARN = 0xFFE8B44A;
     private static final int GREEN = 0xFF6FCF7F;
     private static final int RED = 0xFFE5736A;
     private static final DateTimeFormatter DUE = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.forLanguageTag("es"));
@@ -406,7 +406,7 @@ final class TableroScreen extends MenuSubScreen {
         if (st != null && st.tablero() != null && st.problema() == TrelloException.Kind.FALLO) {
             long min = Math.max(1, (System.currentTimeMillis() - st.actualizado()) / 60_000);
             setFooter("No se pudo actualizar: actualizado hace " + min + " min.", false);
-            footerColor = AMBER;
+            footerColor = Theme428.BRAND;
         } else if (footer != null && footer.startsWith("No se pudo actualizar")) {
             setFooter(null, false);
         }
@@ -728,7 +728,7 @@ final class TableroScreen extends MenuSubScreen {
         if (card.dueComplete()) return GREEN;
         Instant now = Instant.now();
         if (card.due().isBefore(now)) return RED;
-        if (card.due().isBefore(now.plusSeconds(86_400))) return AMBER;
+        if (card.due().isBefore(now.plusSeconds(86_400))) return WARN;
         return Theme428.TEXT_SECONDARY;
     }
 
@@ -1084,8 +1084,8 @@ final class TableroScreen extends MenuSubScreen {
         int th = lines.size() * LINE_H;
         int h = th + 14 + (debajo ? 20 : 0);
         col.add(h + 6, (c, x, y) -> {
-            c.fill(x, y, x + w, y + h, 0xFF2A2618);
-            c.fill(x, y, x + 2, y + h, AMBER);
+            c.fill(x, y, x + w, y + h, Theme428.BRAND_BG);
+            c.fill(x, y, x + 2, y + h, Theme428.BRAND);
             int ty = y + 8;
             for (FormattedCharSequence l : lines) {
                 c.text(font, l, x + 9, ty, Theme428.TEXT_PRIMARY, false);
@@ -1352,7 +1352,7 @@ final class TableroScreen extends MenuSubScreen {
             Instant now = Instant.now();
             if (card.dueComplete()) { estado = "Completada"; color = GREEN; }
             else if (card.due().isBefore(now)) { estado = "Vencida"; color = RED; }
-            else if (card.due().isBefore(now.plusSeconds(86_400))) { estado = "Vence pronto"; color = AMBER; }
+            else if (card.due().isBefore(now.plusSeconds(86_400))) { estado = "Vence pronto"; color = WARN; }
             String e = estado;
             int ec = color;
             int bw = font.width(f) + 14 + (e == null ? 0 : font.width(e) + 12) + (write ? 12 : 0);

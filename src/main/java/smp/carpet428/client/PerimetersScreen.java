@@ -44,7 +44,6 @@ public final class PerimetersScreen extends UiScreen {
     private static final int BAR_FILL = 0xFF9E9EAE;
     private static final int STALLED = 0xFFE89A9A;
     private static final int LOW_Y = 0xFF8FD6A0;
-    private static final int AMBER = 0xFFE8C07A;
     private static final int TAB_ANALYSIS = 0;
     private static final int TAB_MONITOR = 1;
 
@@ -1005,7 +1004,7 @@ public final class PerimetersScreen extends UiScreen {
             y += BLOCK_ROW_H;
         }
         if (partial(sel)) {
-            c.text(font, "Parcial: se completan al terminar el escaneo", cx + 4, y + 2, AMBER, false);
+            c.text(font, "Parcial: se completan al terminar el escaneo", cx + 4, y + 2, Theme428.BRAND, false);
             y += 12;
         }
         y += 8;
@@ -1180,7 +1179,7 @@ public final class PerimetersScreen extends UiScreen {
         c.text(font, Theme428.ellipsize(font, "TNT en Y " + tntY + " · objetivo Y ≤ " + sel.effectiveTargetLowY()
             + " · " + sel.weLoadedPct + "% cargado", cw - 20), cx + 10, c1Y + 41, Theme428.TEXT_SECONDARY, false);
         if (sel.weHint != null && !sel.weHint.isEmpty()) {
-            c.text(font, Theme428.ellipsize(font, "Posible bloqueo: " + sel.weHint, cw - 20), cx + 10, c1Y + 58, AMBER, false);
+            c.text(font, Theme428.ellipsize(font, "Posible bloqueo: " + sel.weHint, cw - 20), cx + 10, c1Y + 58, Theme428.BRAND, false);
         } else {
             c.text(font, Theme428.ellipsize(font, "La detección de atascos se pausa sola si la zona se descarga.", cw - 20),
                 cx + 10, c1Y + 58, Theme428.TEXT_MUTED, false);

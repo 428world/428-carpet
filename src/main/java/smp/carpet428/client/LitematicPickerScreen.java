@@ -37,7 +37,7 @@ public final class LitematicPickerScreen extends MenuSubScreen {
     private static final int MAX_UPLOAD_BYTES = 1_000_000;
     private static final int ROW_H = 30;
     private static final int GREEN = 0xFF5FD38A, GREEN_BG = 0xFF1F3A2A, GREEN_TEXT = 0xFFC8F5D8;
-    private static final int AMBER = 0xFFF0B44C, RED = 0xFFE06464;
+    private static final int RED = 0xFFE06464;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yy").withZone(ZoneId.systemDefault());
 
     /** Metadatos del .litematic; size < 0 si no se pudieron leer. */
@@ -304,7 +304,7 @@ public final class LitematicPickerScreen extends MenuSubScreen {
         int noteColor = Theme428.TEXT_MUTED;
         if (!saved.isEmpty() && existing().contains(saved.toLowerCase(Locale.ROOT))) {
             note = "Ya existe un proyecto «" + saved + "»: se reemplazará";
-            noteColor = AMBER;
+            noteColor = Theme428.BRAND;
         } else if (!saved.isEmpty() && !saved.equals(nameField.getValue().strip())) {
             note = "Se guardará como «" + saved + "»";
         } else {

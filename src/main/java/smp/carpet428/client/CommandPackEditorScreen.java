@@ -42,7 +42,6 @@ final class CommandPackEditorScreen extends MenuSubScreen {
 
     private static final int VIOLET = 0xFFB48CFF;
     private static final int BLUE = 0xFF6AA7FF;
-    private static final int AMBER = 0xFFF0B44C;
     private static final int RED = 0xFFE0605A;
 
     private record MenuItem(String text, boolean danger, Runnable action) {}
@@ -428,13 +427,13 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         String title = nz(pack.name).isBlank() ? "Paquete sin nombre" : pack.name.strip();
         title = Theme428.ellipsize(font, title, panelW - (tx - panelX) - 60);
         c.text(font, title, tx, panelY + 10, Theme428.TEXT_PRIMARY);
-        if (dirty) c.text(font, "●", tx + font.width(title) + 5, panelY + 10, AMBER, false);
+        if (dirty) c.text(font, "●", tx + font.width(title) + 5, panelY + 10, Theme428.BRAND, false);
         int cmds = commandCount();
         String sub = (!canEdit ? "Solo lectura" : dirty ? (isNew ? "Nuevo · sin guardar" : "Sin guardar") : "Guardado")
             + " · " + cmds + (cmds == 1 ? " comando" : " comandos");
         int secs = totalSeconds();
         if (secs > 0) sub += " · " + duration(secs) + " en total";
-        c.text(font, sub, tx, panelY + 25, dirty ? AMBER : Theme428.TEXT_SECONDARY, false);
+        c.text(font, sub, tx, panelY + 25, dirty ? Theme428.BRAND : Theme428.TEXT_SECONDARY, false);
         drawCloseButton(c, mx, my);
         hits.add(new Hit(panelX + panelW - 28, panelY + 10, 20, 20, () -> leave(null)));
 
@@ -658,7 +657,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         CommandStep s = pack.commands.get(i);
         int cx = x + 34;
         if (editing == i) {
-            c.text(font, "⏱", cx, y + 3, AMBER, false);
+            c.text(font, "⏱", cx, y + 3, Theme428.BRAND, false);
             stepField.setBoxBounds(cx + 10, y, 40, WAIT_H);
             stepField.renderBox(c, cx + 10, y, 40, WAIT_H, mx, my, 0);
             c.text(font, "s · Enter para aceptar", cx + 56, y + 3, Theme428.TEXT_MUTED, false);
@@ -668,9 +667,9 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         String label = "⏱ " + (valid ? duration(Integer.parseInt(s.value.strip())) : nz(s.value).strip() + " s?");
         int cw = font.width(label) + 10;
         boolean hover = interactive && menuFor < 0 && dragFrom < 0 && over(cx, y, cw, WAIT_H, mx, my);
-        int bc = valid ? 0xFF6B5426 : 0xFF6A2A28;
-        Theme428.drawCard(c, cx, y + 1, cw, WAIT_H - 2, hover ? 0xFF2A2416 : 0xFF1C1912, hover ? AMBER : bc);
-        c.text(font, label, cx + 5, y + 3, valid ? AMBER : RED, false);
+        int bc = valid ? Theme428.BRAND_BORDER : RED;
+        Theme428.drawCard(c, cx, y + 1, cw, WAIT_H - 2, !valid ? 0xFF6A2A28 : hover ? Theme428.BRAND_BG : Theme428.BRAND_BG_DIM, hover ? Theme428.BRAND : bc);
+        c.text(font, label, cx + 5, y + 3, valid ? Theme428.BRAND : Theme428.TEXT_PRIMARY, false);
         if (canEdit && interactive) {
             hits.add(new Hit(cx, y, cw, WAIT_H, () -> startEdit(i)));
             boolean rowHover = menuFor < 0 && dragFrom < 0 && over(x, y, w, WAIT_H, mx, my);
