@@ -666,11 +666,13 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         if (editing == i) {
             String hint = "s · Enter para aceptar";
             boolean editValid = validWait(stepField.getValue());
-            if (!editValid) Theme428.drawCard(c, cx - 4, y, 64 + font.width(hint), WAIT_H, RED_DARK, RED);
+            int fieldX = cx + 10, fieldW = 40, hintX = fieldX + fieldW + 6;
+            // El recuadro rojo sobresale 1 px por arriba y por abajo para que el campo no tape su borde.
+            if (!editValid) Theme428.drawCard(c, cx - 4, y - 1, hintX + font.width(hint) + 4 - (cx - 4), WAIT_H + 2, RED_DARK, RED);
             c.text(font, "⏱", cx, y + 3, editValid ? Theme428.BRAND : Theme428.TEXT_PRIMARY, false);
-            stepField.setBoxBounds(cx + 10, y, 40, WAIT_H);
-            stepField.renderBox(c, cx + 10, y, 40, WAIT_H, mx, my, 0);
-            c.text(font, hint, cx + 56, y + 3, editValid ? Theme428.TEXT_MUTED : Theme428.TEXT_PRIMARY, false);
+            stepField.setBoxBounds(fieldX, y, fieldW, WAIT_H);
+            stepField.renderBox(c, fieldX, y, fieldW, WAIT_H, mx, my, 0);
+            c.text(font, hint, hintX, y + 3, editValid ? Theme428.TEXT_MUTED : Theme428.TEXT_PRIMARY, false);
             return;
         }
         boolean valid = validWait(s.value);
