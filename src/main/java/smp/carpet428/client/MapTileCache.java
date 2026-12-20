@@ -36,6 +36,11 @@ import smp.carpet428.exploration.MapPainter;
 final class MapTileCache {
     private static final int MAX_TILES = 1024;
     private static final int MAGIC = 0x428C0000 | MapPainter.FORMAT;
+    /**
+     * Formato más antiguo que se sigue leyendo: el de 1.0.0 a 1.1.1, que guarda los píxeles igual. Al subir
+     * {@link MapPainter#FORMAT} no se pierde lo guardado: se enseña y el servidor manda lo que haya pintado de otra forma.
+     */
+    private static final int OLDEST_FORMAT = 8;
     /** Escrituras y borrados, en orden. */
     private static final ExecutorService IO = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "428 map cache"); t.setDaemon(true); return t; });
     /** Lecturas (y su descompresión), en paralelo y sin esperar a que terminen las escrituras (solo a una herencia): lo que se ve sale antes. */
@@ -84,11 +89,16 @@ final class MapTileCache {
         return dir(k.mapa, k.dimension + ClientMapStore.LEGACY_SUFFIX).resolve(k.level + "." + k.x + "." + k.z + ".bin");
     }
 
-    /** Lee un fichero de tesela; {@code null} si no está o no vale. */
-    private static Entry readFile(Path f) {
+    /**
+     * Lee un fichero de tesela; {@code null} si no está o no vale. Las de un formato anterior salen con versión 0, como
+     * desactualizadas: en modo servidor se vuelven a pedir y, mientras, se ve lo que había.
+     */
+    static Entry readFile(Path f) {
         if (f == null || !Files.isRegularFile(f)) return null;
         try (DataInputStream in = new DataInputStream(Files.newInputStream(f))) {
-            if (in.readInt() == MAGIC) { long v = in.readLong(); return new Entry(v, in.readAllBytes()); }
+            int magic = in.readInt(), format = magic & 0xFFFF;
+            if (magic == MAGIC) { long v = in.readLong(); return new Entry(v, in.readAllBytes()); }
+            if ((magic & 0xFFFF0000) == 0x428C0000 && format >= OLDEST_FORMAT && format < MapPainter.FORMAT) { in.readLong(); return new Entry(0, in.readAllBytes()); }
         } catch (IOException ignored) { }
         return null;
     }
