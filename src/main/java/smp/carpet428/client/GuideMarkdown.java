@@ -27,7 +27,7 @@ import smp.carpet428.client.ui.Theme428;
 final class GuideMarkdown {
     static final int BODY = 0xFFE4E4EA;
     static final int MUTED = 0xFFB5B5C0;
-    static final int CODE = Theme428.BRAND;
+    static final int CODE = Theme428.BRAND_LIGHT;
     static final int LINK = 0xFF8AB4F8;
     static final int INDENT = 12;
     static final int CELL_PAD = 5;

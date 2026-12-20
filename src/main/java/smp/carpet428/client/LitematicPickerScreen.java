@@ -304,7 +304,7 @@ public final class LitematicPickerScreen extends MenuSubScreen {
         int noteColor = Theme428.TEXT_MUTED;
         if (!saved.isEmpty() && existing().contains(saved.toLowerCase(Locale.ROOT))) {
             note = "Ya existe un proyecto «" + saved + "»: se reemplazará";
-            noteColor = Theme428.BRAND;
+            noteColor = Theme428.WARN;
         } else if (!saved.isEmpty() && !saved.equals(nameField.getValue().strip())) {
             note = "Se guardará como «" + saved + "»";
         } else {

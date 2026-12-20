@@ -1179,7 +1179,7 @@ public final class PerimetersScreen extends UiScreen {
         c.text(font, Theme428.ellipsize(font, "TNT en Y " + tntY + " · objetivo Y ≤ " + sel.effectiveTargetLowY()
             + " · " + sel.weLoadedPct + "% cargado", cw - 20), cx + 10, c1Y + 41, Theme428.TEXT_SECONDARY, false);
         if (sel.weHint != null && !sel.weHint.isEmpty()) {
-            c.text(font, Theme428.ellipsize(font, "Posible bloqueo: " + sel.weHint, cw - 20), cx + 10, c1Y + 58, Theme428.BRAND, false);
+            c.text(font, Theme428.ellipsize(font, "Posible bloqueo: " + sel.weHint, cw - 20), cx + 10, c1Y + 58, Theme428.WARN, false);
         } else {
             c.text(font, Theme428.ellipsize(font, "La detección de atascos se pausa sola si la zona se descarga.", cw - 20),
                 cx + 10, c1Y + 58, Theme428.TEXT_MUTED, false);

@@ -48,7 +48,6 @@ final class TableroScreen extends MenuSubScreen {
     private static final int PAD = 5;
     private static final int LINE_H = 10;
     private static final int MD_LINE_H = 11;
-    private static final int WARN = 0xFFE8B44A;
     private static final int GREEN = 0xFF6FCF7F;
     private static final int RED = 0xFFE5736A;
     private static final DateTimeFormatter DUE = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.forLanguageTag("es"));
@@ -728,7 +727,7 @@ final class TableroScreen extends MenuSubScreen {
         if (card.dueComplete()) return GREEN;
         Instant now = Instant.now();
         if (card.due().isBefore(now)) return RED;
-        if (card.due().isBefore(now.plusSeconds(86_400))) return WARN;
+        if (card.due().isBefore(now.plusSeconds(86_400))) return Theme428.WARN;
         return Theme428.TEXT_SECONDARY;
     }
 
@@ -1352,7 +1351,7 @@ final class TableroScreen extends MenuSubScreen {
             Instant now = Instant.now();
             if (card.dueComplete()) { estado = "Completada"; color = GREEN; }
             else if (card.due().isBefore(now)) { estado = "Vencida"; color = RED; }
-            else if (card.due().isBefore(now.plusSeconds(86_400))) { estado = "Vence pronto"; color = WARN; }
+            else if (card.due().isBefore(now.plusSeconds(86_400))) { estado = "Vence pronto"; color = Theme428.WARN; }
             String e = estado;
             int ec = color;
             int bw = font.width(f) + 14 + (e == null ? 0 : font.width(e) + 12) + (write ? 12 : 0);

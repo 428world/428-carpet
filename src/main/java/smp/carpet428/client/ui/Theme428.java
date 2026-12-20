@@ -66,6 +66,9 @@ public final class Theme428 {
     public static final int BRAND_BG_DIM = 0xFF1C1014;
     public static final int BRAND_BORDER = 0xFF6B2636;
 
+    /** Ámbar de los avisos: se distingue del rojo de los errores y del color de marca. */
+    public static final int WARN = 0xFFE8B44A;
+
     public static final int ACCENT_GOLD = 0xFFFFFFFF;
     public static final int ACCENT_CYAN = 0xFFE2E2EA;
     public static final int ACCENT_BLUE = 0xFFC8C8D2;
