@@ -3,6 +3,7 @@ package smp.carpet428.compat.syncmatica;
 import com.mojang.authlib.GameProfile;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -22,6 +23,11 @@ public final class SyncmaticaActors {
 	/** Devuelve y olvida quién quitó el placement, o null si no se sabe. */
 	public static GameProfile takeRemover(UUID placement) {
 		return REMOVERS.remove(placement);
+	}
+
+	/** Olvida quién quitó los placements que no estén en {@code placements}. */
+	public static void retainOnly(Set<UUID> placements) {
+		REMOVERS.keySet().retainAll(placements);
 	}
 
 	public static void clear() {

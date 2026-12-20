@@ -98,6 +98,8 @@ final class SyncmaticaBridge {
 
 	private static Field broadcastTargetsField;
 	private static Path linksFile;
+	/** Modo del tick anterior, para notar cuándo cambia. */
+	private static Mode lastMode;
 	private static boolean active;
 	private static boolean dirty;
 	private static int ticks;
@@ -128,37 +130,64 @@ final class SyncmaticaBridge {
 		failedProjects.clear();
 		deniedPlacements.clear();
 		SyncmaticaActors.clear();
+		lastMode = null;
 		dirty = false;
 		ticks = 0;
 	}
 
 	static void tick(MinecraftServer server) {
 		if (!active) return;
-		// Las reglas se miran en cada tick: un off breve entre dos ciclos también cuenta como arranque.
-		boolean running = tracker.tick(mode() != Mode.OFF, Settings428.commandProjects);
-		if (mode() == Mode.OFF) {
+		// Las reglas se miran en cada tick: un off breve entre dos ciclos también cuenta.
+		Mode mode = mode();
+		boolean running = tracker.tick(mode != Mode.OFF, Settings428.commandProjects, SyncmaticaBridge::existing);
+		if (mode != lastMode) {
+			// Lo que un modo deniega, otro puede aceptarlo: el siguiente ciclo lo vuelve a evaluar.
 			deniedPlacements.clear();
-			SyncmaticaActors.clear();
+			lastMode = mode;
 		}
+		// Quién quitó un plano solo importa si está emparejado: se guarda hasta que se decida su baja.
+		SyncmaticaActors.retainOnly(byPlacement.keySet());
 		ticks++;
 		if (ticks < STARTUP_DELAY_TICKS || ticks % INTERVAL_TICKS != 0) return;
 
 		// Con Proyectos apagado tampoco se sube, borra ni mueve nada desde Syncmatica.
 		if (!running) return;
 
-		Context ctx = Syncmatica.getContext(Syncmatica.SERVER_CONTEXT);
-		if (ctx == null || !ctx.isServer() || !ctx.isStarted()) return;
-		SyncmaticManager manager = ctx.getSyncmaticManager();
-		if (manager == null) return;
+		Context ctx = startedContext();
+		if (ctx == null) return;
 
 		Map<UUID, ServerPlacement> placements = new LinkedHashMap<>();
-		for (ServerPlacement p : new ArrayList<>(manager.getAll())) placements.put(p.getId(), p);
+		for (ServerPlacement p : new ArrayList<>(ctx.getSyncmaticManager().getAll())) placements.put(p.getId(), p);
 
 		applyDecisions(server, ctx, placements);
 		syncFromSyncmatica(server, ctx, placements);
 		syncFromProjects(server, ctx, placements);
 
 		if (dirty) saveLinks();
+	}
+
+	/** El contexto de servidor de Syncmatica, o null si aún no está listo. */
+	private static Context startedContext() {
+		Context ctx = Syncmatica.getContext(Syncmatica.SERVER_CONTEXT);
+		if (ctx == null || !ctx.isServer() || !ctx.isStarted() || ctx.getSyncmaticManager() == null) return null;
+		return ctx;
+	}
+
+	/** Lo que existe ahora en cada lado, o null si Syncmatica aún no está listo. */
+	private static PairingTracker.Existing existing() {
+		Context ctx = startedContext();
+		if (ctx == null) return null;
+		Set<UUID> sharedPlans = new HashSet<>();
+		for (ServerPlacement p : new ArrayList<>(ctx.getSyncmaticManager().getAll())) sharedPlans.add(p.getId());
+		return new PairingTracker.Existing(sharedPlans, existingProjects());
+	}
+
+	private static Set<String> existingProjects() {
+		Set<String> projects = new HashSet<>();
+		for (MaterialList list : MaterialsStore.all()) {
+			if (list != null && list.name != null && list.hasSchematic) projects.add(list.name);
+		}
+		return projects;
 	}
 
 	// ==================== Emparejamientos rotos ====================
@@ -172,12 +201,9 @@ final class SyncmaticaBridge {
 		for (Link link : byProject.values()) {
 			pairings.add(new PairingTracker.Pairing(link.project, link.placement, link.pending));
 		}
-		Set<String> projects = new HashSet<>();
-		for (MaterialList list : MaterialsStore.all()) {
-			if (list != null && list.name != null && list.hasSchematic) projects.add(list.name);
-		}
+		PairingTracker.Existing existing = new PairingTracker.Existing(placements.keySet(), existingProjects());
 
-		for (PairingTracker.Decision decision : tracker.decide(pairings, placements.keySet(), projects)) {
+		for (PairingTracker.Decision decision : tracker.decide(pairings, existing)) {
 			Link link = byProject.get(decision.pairing().project());
 			switch (decision.fate()) {
 				case REMOVED_IN_SYNCMATICA -> removedInSyncmatica(server, link);

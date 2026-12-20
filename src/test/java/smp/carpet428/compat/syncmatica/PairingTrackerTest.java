@@ -2,6 +2,7 @@ package smp.carpet428.compat.syncmatica;
 
 import org.junit.jupiter.api.Test;
 import smp.carpet428.compat.syncmatica.PairingTracker.Decision;
+import smp.carpet428.compat.syncmatica.PairingTracker.Existing;
 import smp.carpet428.compat.syncmatica.PairingTracker.Fate;
 import smp.carpet428.compat.syncmatica.PairingTracker.Pairing;
 
@@ -84,8 +85,8 @@ class PairingTrackerTest {
 
 	@Test
 	void conProyectosApagadoElPuenteEstaEnPausa() {
-		assertFalse(tracker.tick(true, false));
-		assertTrue(tracker.tick(true, true));
+		assertFalse(tick(true, false));
+		assertTrue(tick(true, true));
 	}
 
 	@Test
@@ -147,10 +148,24 @@ class PairingTrackerTest {
 	}
 
 	@Test
-	void trasSyncmaticaEnOffUnEmparejamientoRotoSeSuelta() {
+	void lasBajasAnterioresAlOffSePropagan() {
 		sinNovedad();
 		planos.remove(PLANO);
 		syncmaticaApagado();
+		cicloDecide(Fate.REMOVED_IN_SYNCMATICA);
+
+		planos.add(PLANO);
+		sinNovedad();
+		proyectos.remove(PROYECTO);
+		syncmaticaApagado();
+		cicloDecide(Fate.REMOVED_IN_PROJECTS);
+	}
+
+	@Test
+	void lasBajasDuranteElOffSeSueltan() {
+		sinNovedad();
+		syncmaticaApagado();
+		planos.remove(PLANO);
 		cicloDecide(Fate.RELEASE);
 
 		planos.add(PLANO);
@@ -161,21 +176,149 @@ class PairingTrackerTest {
 	}
 
 	@Test
-	void conLasDosReglasApagadasCuentaElOff() {
+	void unaBajaJustoDespuesDelOffSePropaga() {
 		sinNovedad();
+		syncmaticaApagado();
 		proyectosApagado();
 		planos.remove(PLANO);
-		assertFalse(tracker.tick(false, false));
+		cicloDecide(Fate.REMOVED_IN_SYNCMATICA);
+	}
+
+	@Test
+	void conLasDosReglasApagadasUnaBajaDuranteElOffSeSuelta() {
+		sinNovedad();
 		proyectosApagado();
+		todoApagado();
+		planos.remove(PLANO);
+		proyectosApagado();
+		cicloDecide(Fate.RELEASE);
+
+		planos.add(PLANO);
+		sinNovedad();
+		syncmaticaApagado();
+		todoApagado();
+		proyectos.remove(PROYECTO);
+		syncmaticaApagado();
 		cicloDecide(Fate.RELEASE);
 	}
 
+	@Test
+	void conLasDosReglasApagadasUnaBajaAnteriorAlOffSePropaga() {
+		sinNovedad();
+		proyectosApagado();
+		planos.remove(PLANO);
+		todoApagado();
+		proyectosApagado();
+		cicloDecide(Fate.REMOVED_IN_SYNCMATICA);
+
+		planos.add(PLANO);
+		sinNovedad();
+		proyectosApagado();
+		proyectos.remove(PROYECTO);
+		todoApagado();
+		syncmaticaApagado();
+		cicloDecide(Fate.REMOVED_IN_PROJECTS);
+	}
+
+	@Test
+	void unOffBreveSinBajasNoDecideNada() {
+		sinNovedad();
+		syncmaticaApagado();
+		sinNovedad();
+	}
+
+	@Test
+	void repetirElOffNoCambiaCuandoOcurrioLaBaja() {
+		sinNovedad();
+		planos.remove(PLANO);
+		syncmaticaApagado();
+		proyectosApagado();
+		syncmaticaApagado();
+		cicloDecide(Fate.REMOVED_IN_SYNCMATICA);
+
+		planos.add(PLANO);
+		sinNovedad();
+		syncmaticaApagado();
+		planos.remove(PLANO);
+		proyectosApagado();
+		syncmaticaApagado();
+		cicloDecide(Fate.RELEASE);
+	}
+
+	@Test
+	void unPlanoQuitadoDuranteElOffSeSueltaAunqueLaSubidaTermineDespues() {
+		empiezaLaSubida();
+		cicloDecide(Fate.WAIT);
+		syncmaticaApagado();
+		planos.remove(PLANO);
+		cicloDecide(Fate.WAIT);
+		syncmaticaApagado();
+		cicloDecide(Fate.WAIT);
+		terminaLaSubida();
+		cicloDecide(Fate.RELEASE);
+	}
+
+	@Test
+	void unPlanoQuitadoAntesDelOffConLaSubidaEnCursoEsUnaBaja() {
+		empiezaLaSubida();
+		cicloDecide(Fate.WAIT);
+		planos.remove(PLANO);
+		syncmaticaApagado();
+		terminaLaSubida();
+		cicloDecide(Fate.REMOVED_IN_SYNCMATICA);
+	}
+
+	@Test
+	void unProyectoSubidoYBorradoDuranteElOffSeSuelta() {
+		// Ya hubo otro Proyecto con ese nombre: su baja no cuenta para el nuevo.
+		sinNovedad();
+		empiezaLaSubida();
+		cicloDecide(Fate.WAIT);
+		syncmaticaApagado();
+		terminaLaSubida();
+		proyectos.remove(PROYECTO);
+		cicloDecide(Fate.RELEASE);
+	}
+
+	@Test
+	void unProyectoSubidoDuranteElOffYBorradoDespuesEsUnaBaja() {
+		empiezaLaSubida();
+		cicloDecide(Fate.WAIT);
+		syncmaticaApagado();
+		terminaLaSubida();
+		sinNovedad();
+		proyectos.remove(PROYECTO);
+		cicloDecide(Fate.REMOVED_IN_PROJECTS);
+	}
+
+	@Test
+	void unOffAntesDelPrimerCicloNoBorraNada() {
+		syncmaticaApagado();
+		planos.remove(PLANO);
+		proyectosApagado();
+		syncmaticaApagado();
+		cicloDecide(Fate.RELEASE);
+	}
+
+	@Test
+	void siSyncmaticaNoEstaListoAlCambiarLaReglaNoSeBorraNada() {
+		sinNovedad();
+		assertFalse(tracker.tick(false, true, () -> null));
+		planos.remove(PLANO);
+		assertTrue(tracker.tick(true, true, () -> null));
+		cicloDecide(Fate.RELEASE);
+	}
+
+	private void todoApagado() {
+		assertFalse(tick(false, false));
+	}
+
 	private void proyectosApagado() {
-		assertFalse(tracker.tick(true, false));
+		assertFalse(tick(true, false));
 	}
 
 	private void syncmaticaApagado() {
-		assertFalse(tracker.tick(false, true));
+		assertFalse(tick(false, true));
 	}
 
 	private void empiezaLaSubida() {
@@ -198,8 +341,16 @@ class PairingTrackerTest {
 	}
 
 	private List<Decision> ciclo() {
-		assertTrue(tracker.tick(true, true), "con las dos reglas encendidas el puente no está en pausa");
-		return tracker.decide(List.of(emparejamiento()), planos, proyectos);
+		assertTrue(tick(true, true), "con las dos reglas encendidas el puente no está en pausa");
+		return tracker.decide(List.of(emparejamiento()), existentes());
+	}
+
+	private boolean tick(boolean syncmatica, boolean conProyectos) {
+		return tracker.tick(syncmatica, conProyectos, this::existentes);
+	}
+
+	private Existing existentes() {
+		return new Existing(Set.copyOf(planos), Set.copyOf(proyectos));
 	}
 
 	private Pairing emparejamiento() {
