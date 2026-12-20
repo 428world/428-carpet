@@ -2,10 +2,14 @@ package smp.carpet428.exploration;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -82,7 +86,11 @@ public final class Favoritos {
             Files.createDirectories(archivo.getParent());
             Path temp = Files.createTempFile(archivo.getParent(), archivo.getFileName().toString(), ".tmp");
             try {
-                Files.writeString(temp, GSON.toJson(listas));
+                try (FileChannel canal = FileChannel.open(temp, StandardOpenOption.WRITE)) {
+                    ByteBuffer bytes = StandardCharsets.UTF_8.encode(GSON.toJson(listas));
+                    while (bytes.hasRemaining()) canal.write(bytes);
+                    canal.force(true); // Que esté en el disco antes de sustituir el otro: si no, un corte de luz puede dejarlo vacío.
+                }
                 try { Files.move(temp, archivo, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
                 catch (AtomicMoveNotSupportedException e) { Files.move(temp, archivo, StandardCopyOption.REPLACE_EXISTING); }
             } finally { Files.deleteIfExists(temp); }
