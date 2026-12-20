@@ -22,8 +22,11 @@ import smp.carpet428.mixin.client.HandledScreenAccessor;
 
 /** Botón con el logo de 428 en el inventario y en el menú de pausa que abre el menú 428 a pantalla completa. */
 public final class LogoButton428 extends AbstractButton {
-    private static final Identifier LOGO = Carpet428.id("textures/gui/carpet428_logo.png");
+    private static final Identifier LOGO = Carpet428.id("textures/gui/carpet428_logo_square.png");
     private static final int SIZE = 20;
+    /** Solo queda a la vista el borde exterior del botón; el logo cuadrado tapa el bisel. */
+    private static final int LOGO_MARGIN = 1;
+    private static final int LOGO_SIZE = SIZE - 2 * LOGO_MARGIN;
 
     private LogoButton428(int x, int y) {
         super(x, y, SIZE, SIZE, Component.literal("428"));
@@ -42,7 +45,7 @@ public final class LogoButton428 extends AbstractButton {
         int mouseY = context.mouseY();
         float delta = context.partialTicks();
         extractDefaultSprite(context);
-        context.blit(GuiPipeline.TEXTURED, LOGO, getX() + 2, getY() + 2, 0f, 0f, SIZE - 4, SIZE - 4, SIZE - 4, SIZE - 4);
+        context.blit(GuiPipeline.TEXTURED, LOGO, getX() + LOGO_MARGIN, getY() + LOGO_MARGIN, 0f, 0f, LOGO_SIZE, LOGO_SIZE, LOGO_SIZE, LOGO_SIZE);
     }
 
     @Override

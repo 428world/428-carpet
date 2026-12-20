@@ -57,7 +57,7 @@ public final class StatsScreen extends UiScreen {
     private static final int ROW_STRIDE = 22;
     private static final int VALUE_COL_W = 48;
     private static final int POPUP_ROW_H = 16;
-    private static final int AMBER = 0xFFE8C07A;
+    private static final int RANK_GOLD = 0xFFE8C07A;
     private static final int DANGER = 0xFFE56B6B;
     private static final long STATUS_MS = 6000L;
     private static final long ARM_MS = 5000L;
@@ -401,7 +401,7 @@ public final class StatsScreen extends UiScreen {
         return switch (badge) {
             case "HUMAN" -> 0xFF1A281E;
             case "BOT" -> 0xFF18222C;
-            case "AMBOS" -> 0xFF2D2414;
+            case "AMBOS" -> Theme428.BRAND_BG;
             default -> 0xFF1A1A20;
         };
     }
@@ -410,7 +410,7 @@ public final class StatsScreen extends UiScreen {
         return switch (badge) {
             case "HUMAN" -> 0xFF9DF0B4;
             case "BOT" -> 0xFF9CD0FF;
-            case "AMBOS" -> 0xFFFFC57A;
+            case "AMBOS" -> Theme428.BRAND;
             default -> Theme428.TEXT_SECONDARY;
         };
     }
@@ -831,8 +831,8 @@ public final class StatsScreen extends UiScreen {
                             String chip = slotLabel(obj.slots.get(0)) + (obj.slots.size() > 1 ? "+" : "");
                             rightW = font.width(chip) + 10;
                             Theme428.drawBadge(c, font, right - 3 - rightW, y + 3, chip,
-                                inSidebarSlot(obj) ? 0xFF2D2414 : Theme428.CARD_ALT_BG,
-                                inSidebarSlot(obj) ? AMBER : Theme428.TEXT_SECONDARY);
+                                inSidebarSlot(obj) ? Theme428.BRAND_BG : Theme428.CARD_ALT_BG,
+                                inSidebarSlot(obj) ? Theme428.BRAND : Theme428.TEXT_SECONDARY);
                         } else {
                             String count = abbrev(obj.entryCount);
                             rightW = font.width(count);
@@ -859,7 +859,7 @@ public final class StatsScreen extends UiScreen {
             if (hover) c.fill(panelX + 4, ay, panelX + SIDEBAR_W - 4, ay + 18, Theme428.CARD_HOVER);
             c.fill(panelX + 4, ay - 2, panelX + SIDEBAR_W - 4, ay - 1, Theme428.BORDER_SUBTLE);
             String dot = showAeObjectives ? "●" : "○";
-            c.text(font, dot, panelX + 10, ay + 5, showAeObjectives ? AMBER : Theme428.TEXT_MUTED, false);
+            c.text(font, dot, panelX + 10, ay + 5, showAeObjectives ? Theme428.BRAND : Theme428.TEXT_MUTED, false);
             c.text(font, "ae-* " + (showAeObjectives ? "visibles" : "ocultos") + " (" + ae + ")",
                 panelX + 10 + font.width("● "), ay + 5, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             if (hover) tip = showAeObjectives ? "Ocultar los objetivos ae-* de la lista" : "Mostrar los objetivos ae-* en la lista";
@@ -1015,7 +1015,7 @@ public final class StatsScreen extends UiScreen {
             Theme428.drawCard(c, rowX, y, rowW, ROW_H, hover ? Theme428.CARD_HOVER : Theme428.CARD_BG,
                 hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
             int rankColor = switch (e.rank) {
-                case 1 -> AMBER;
+                case 1 -> RANK_GOLD;
                 case 2 -> 0xFFD8DEE9;
                 case 3 -> 0xFFD08A4A;
                 default -> Theme428.TEXT_MUTED;
@@ -1124,7 +1124,7 @@ public final class StatsScreen extends UiScreen {
                 hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
             String val = RegistryScreen.formatStatValue(st.category, st.key, st.value);
             int vw = font.width(val);
-            c.text(font, val, valueRight - vw, y + 6, AMBER, false);
+            c.text(font, val, valueRight - vw, y + 6, Theme428.BRAND, false);
             ItemStack icon = RegistryScreen.resolveStatIconStack(st.category, st.key);
             int labelX = rowX + 8;
             if (!icon.isEmpty()) {
@@ -1320,10 +1320,10 @@ public final class StatsScreen extends UiScreen {
         if (totalRow) {
             int y = lTop - scroll;
             if (y + ROW_H >= lTop && y <= lBottom) {
-                Theme428.drawCard(c, rowX, y, rowW, ROW_H, 0xFF1E1A12, Theme428.withAlpha(AMBER, 0x80));
-                c.text(font, "Σ Total", rowX + 8, y + 6, AMBER, false);
+                Theme428.drawCard(c, rowX, y, rowW, ROW_H, Theme428.BRAND_BG_DIM, Theme428.withAlpha(Theme428.BRAND, 0x80));
+                c.text(font, "Σ Total", rowX + 8, y + 6, Theme428.BRAND, false);
                 String tot = exact(computeObjectiveTotal(sel));
-                c.text(font, tot, valueRight - font.width(tot), y + 6, AMBER, false);
+                c.text(font, tot, valueRight - font.width(tot), y + 6, Theme428.BRAND, false);
             }
         }
         for (int i = 0; i < shown.size(); i++) {
@@ -1336,7 +1336,7 @@ public final class StatsScreen extends UiScreen {
 
             Integer rank = globalRank.get(item.owner);
             int rankColor = rank == null ? Theme428.TEXT_MUTED : switch (rank) {
-                case 1 -> AMBER;
+                case 1 -> RANK_GOLD;
                 case 2 -> 0xFFD8DEE9;
                 case 3 -> 0xFFD08A4A;
                 default -> Theme428.TEXT_MUTED;
@@ -1358,9 +1358,9 @@ public final class StatsScreen extends UiScreen {
                 int ow = font.width(owner);
                 boolean overName = hover && mx >= faceX && mx < nameX + ow && my >= y + 2 && my < y + ROW_H - 2;
                 PlayerFaces.draw(c, item.owner, item.uuid, faceX, y + 5, 10);
-                c.text(font, owner, nameX, y + 6, overName ? AMBER : Theme428.TEXT_PRIMARY, false);
+                c.text(font, owner, nameX, y + 6, overName ? Theme428.BRAND : Theme428.TEXT_PRIMARY, false);
                 if (overName) {
-                    c.fill(nameX, y + 15, nameX + ow, y + 16, AMBER);
+                    c.fill(nameX, y + 15, nameX + ow, y + 16, Theme428.BRAND);
                     tip = "Ver stats de " + item.owner;
                 }
                 if (y >= lTop && y + ROW_H <= lBottom) nameHits.add(new NameHit(item.owner, faceX, y + 2, nameX + ow, y + ROW_H - 2));
@@ -2330,7 +2330,7 @@ public final class StatsScreen extends UiScreen {
                         if (ch == '.') continue;
                         int x0 = boxX + 2 + (gx * inner) / formAreaPreviewSize;
                         int x1 = boxX + 2 + ((gx + 1) * inner) / formAreaPreviewSize;
-                        int col = (ch == '#') ? 0xFFFFD166 : 0xFF4BA378;
+                        int col = (ch == '#') ? Theme428.BRAND : 0xFF4BA378;
                         c.fill(x0, y0, Math.max(x0 + 1, x1), Math.max(y0 + 1, y1), col);
                     }
                 }

@@ -13,6 +13,7 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.Style;
+import smp.carpet428.Carpet428;
 import smp.carpet428.Settings428;
 import smp.carpet428.materials.MaterialsStore;
 import smp.carpet428.materials.StorageRules;
@@ -72,7 +73,7 @@ public final class MaterialsCommand {
 			else source.sendSuccess(() -> Component.literal("No hay proyectos registrados.").withStyle(ChatFormatting.GRAY), false);
 			return name != null ? 0 : 1;
 		}
-		source.sendSuccess(() -> Component.literal("[Proyectos] Estado del motor:").withStyle(ChatFormatting.GOLD), false);
+		source.sendSuccess(() -> Component.literal("[Proyectos] Estado del motor:").withColor(Carpet428.BRAND_RGB), false);
 		for (String line : lines) {
 			source.sendSuccess(() -> Component.literal(" • " + line).withStyle(ChatFormatting.GRAY), false);
 		}
@@ -134,7 +135,7 @@ public final class MaterialsCommand {
 			List<MaterialsStore.StorageRegion> regions = MaterialsStore.getRegions(list.name);
 			if (regions.isEmpty()) continue;
 			found = true;
-			c.getSource().sendSuccess(() -> Component.literal(list.name + ":").withStyle(ChatFormatting.GOLD), false);
+			c.getSource().sendSuccess(() -> Component.literal(list.name + ":").withColor(Carpet428.BRAND_RGB), false);
 			for (int i = 0; i < regions.size(); i++) {
 				var region = regions.get(i);
 				final int idx = i;

@@ -50,4 +50,7 @@ public class Carpet428Settings {
     @Rule(categories = {"CARPET428", RuleCategory.FEATURE})
     public static boolean aeStackableShulkersFixes = false;
 
+    @Rule(categories = {"CARPET428", RuleCategory.FEATURE})
+    public static boolean unlockAllRecipes = false;
+
 }

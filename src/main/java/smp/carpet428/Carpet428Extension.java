@@ -5,11 +5,16 @@ import carpet.CarpetServer;
 
 import java.util.Map;
 
+import smp.carpet428.util.RecipeUnlocker;
+
 public class Carpet428Extension implements CarpetExtension {
     @Override
     public void onGameStarted() {
         CarpetServer.settingsManager.parseSettingsClass(Carpet428Settings.class);
         CarpetServer.settingsManager.parseSettingsClass(Settings428.class);
+        CarpetServer.settingsManager.registerRuleObserver((source, rule, value) -> {
+            if (rule.name().equals("unlockAllRecipes") && Carpet428Settings.unlockAllRecipes) RecipeUnlocker.unlockAll(CarpetServer.minecraft_server);
+        });
     }
 
     @Override
@@ -77,6 +82,8 @@ public class Carpet428Extension implements CarpetExtension {
             Map.entry("carpet.rule.commandStats.desc", "Enables /stats and the Quick Dock Stats button for OPs to manage the player/bot registry and statistics."),
             Map.entry("carpet.rule.aeStackableShulkersFixes.name", "AE Stackable Shulkers Fixes"),
             Map.entry("carpet.rule.aeStackableShulkersFixes.desc", "Companion fixes for Carpet's stackableShulkerBoxes: keeps hoppers transferring shulkers 1 by 1 and preserves non-stackable comparator signal when no slot has count > 1."),
+            Map.entry("carpet.rule.unlockAllRecipes.name", "Unlock All Recipes"),
+            Map.entry("carpet.rule.unlockAllRecipes.desc", "Gives every recipe to all players: those online when it is enabled, each player on join, and everyone after /reload. Carpet fake players are excluded. Disabling it does not take recipes away."),
             Map.entry("carpet.rule.commandWaypoints.name", "Command Waypoints"),
             Map.entry("carpet.rule.commandWaypoints.desc", "Enables /waypoints (list, add, del, tp) for global server waypoints. Teleporting (tp) only works in Creative mode.")
         );

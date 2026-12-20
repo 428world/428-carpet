@@ -38,3 +38,11 @@ Guía de referencia de todas las reglas técnicas de servidor, persistencia de b
 | `naturalIceFormation` | `true` | `true`, `false` | Controla si el agua se congela de forma natural. |
 | `phantomSpawning` | `"vanilla"` | `"vanilla"`, `"mobcap"`, `"disable"` | Controla el spawn de phantoms (`mobcap` los sujeta al mobcap, `disable` los desactiva). |
 | `endermanGriefing` | `"vanilla"` | `"vanilla"`, `"farm_only"`, `"disable"` | Controla el griefing de endermen (`farm_only`: no colocan bloques y solo recogen cultivos de granja). |
+
+---
+
+## 5. Recetas
+
+| Regla | Default | Opciones | Comportamiento |
+| --- | --- | --- | --- |
+| `unlockAllRecipes` | `false` | `true`, `false` | Da **todas las recetas** a los jugadores conectados al activarla, a cada jugador al entrar y a todos tras un `/reload`. Los bots quedan fuera. Al desactivarla, cada uno conserva las suyas. |

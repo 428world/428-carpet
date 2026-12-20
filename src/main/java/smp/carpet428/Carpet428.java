@@ -69,6 +69,7 @@ import smp.carpet428.camera.CameraModeStore;
 import smp.carpet428.carefulbreak.CarefulBreakStore;
 import smp.carpet428.stats.PlayerRegistryStore;
 import smp.carpet428.stats.ScoreboardConfigStore;
+import smp.carpet428.util.RecipeUnlocker;
 import smp.carpet428.waypoint.WaypointStore;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import smp.carpet428.bot.BotInventoryOpener;
@@ -78,6 +79,8 @@ import smp.carpet428.materials.MaterialsStore;
 
 public class Carpet428 implements ModInitializer {
 	public static final String MOD_ID = "carpet428";
+	/** Color de marca (el del logo), sin alfa. */
+	public static final int BRAND_RGB = 0xE74161;
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
 	@Override
@@ -121,6 +124,9 @@ public class Carpet428 implements ModInitializer {
 			CommandAvailabilityRefresher.initialize();
 		});
 		ServerLifecycleEvents.SERVER_STARTED.register(SyncmaticaCompat::onServerStarted);
+		ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resourceManager, success) -> {
+			if (success) RecipeUnlocker.unlockAll(server);
+		});
 		ServerLifecycleEvents.SERVER_STOPPED.register(server -> smp.carpet428.exploration.ExplorationMapService.onServerStopped());
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			FakePlayerReloadManager.onServerStopping(server);
@@ -153,6 +159,7 @@ public class Carpet428 implements ModInitializer {
 			ScreenOpenNetworking.sendDockState(handler.player, Settings428.joinMotd);
 			PerimeterNetworking.sendHud(handler.player);
 			MaterialsStore.onPlayerJoin(handler.player);
+			RecipeUnlocker.unlock(server, handler.player);
 			if (handler.player instanceof EntityPlayerMPFake bot) FakePlayerReloadManager.onFakePlayerJoin(bot);
 		});
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {

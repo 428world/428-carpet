@@ -42,8 +42,8 @@ final class CommandPackEditorScreen extends MenuSubScreen {
 
     private static final int VIOLET = 0xFFB48CFF;
     private static final int BLUE = 0xFF6AA7FF;
-    private static final int AMBER = 0xFFF0B44C;
     private static final int RED = 0xFFE0605A;
+    private static final int RED_DARK = 0xFF6A2A28;
 
     private record MenuItem(String text, boolean danger, Runnable action) {}
 
@@ -428,13 +428,13 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         String title = nz(pack.name).isBlank() ? "Paquete sin nombre" : pack.name.strip();
         title = Theme428.ellipsize(font, title, panelW - (tx - panelX) - 60);
         c.text(font, title, tx, panelY + 10, Theme428.TEXT_PRIMARY);
-        if (dirty) c.text(font, "●", tx + font.width(title) + 5, panelY + 10, AMBER, false);
+        if (dirty) c.text(font, "●", tx + font.width(title) + 5, panelY + 10, Theme428.BRAND, false);
         int cmds = commandCount();
         String sub = (!canEdit ? "Solo lectura" : dirty ? (isNew ? "Nuevo · sin guardar" : "Sin guardar") : "Guardado")
             + " · " + cmds + (cmds == 1 ? " comando" : " comandos");
         int secs = totalSeconds();
         if (secs > 0) sub += " · " + duration(secs) + " en total";
-        c.text(font, sub, tx, panelY + 25, dirty ? AMBER : Theme428.TEXT_SECONDARY, false);
+        c.text(font, sub, tx, panelY + 25, dirty ? Theme428.BRAND : Theme428.TEXT_SECONDARY, false);
         drawCloseButton(c, mx, my);
         hits.add(new Hit(panelX + panelW - 28, panelY + 10, 20, 20, () -> leave(null)));
 
@@ -548,7 +548,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
             String del = confirmDelete ? "¿Seguro? Pulsa otra vez" : "Eliminar";
             int dw = font.width(del) + 16;
             boolean hover = over(left, fy, dw, fh, mx, my) && menuFor < 0;
-            Theme428.drawCard(c, left, fy, dw, fh, confirmDelete ? 0xFF5A2229 : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG, 0xFF6A2A28);
+            Theme428.drawCard(c, left, fy, dw, fh, confirmDelete ? 0xFF5A2229 : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG, RED_DARK);
             c.text(font, del, left + 8, fy + (fh - 7) / 2, 0xFFFF9B95, false);
             deleteHit = new Hit(left, fy, dw, fh, () -> {
                 if (confirmDelete) deletePack();
@@ -568,7 +568,7 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         String warn = editing == i ? "" : check(s.value);
         boolean dragged = dragFrom == i;
         boolean hover = interactive && menuFor < 0 && dragFrom < 0 && over(x, y, w, CMD_H, mx, my);
-        int border = !warn.isEmpty() ? 0xFF6A2A28 : dragged || editing == i ? Theme428.BORDER_BRIGHT : hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE;
+        int border = !warn.isEmpty() ? RED_DARK : dragged || editing == i ? Theme428.BORDER_BRIGHT : hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE;
         Theme428.drawCard(c, x, y, w, CMD_H, dragged ? Theme428.CARD_SELECTED : hover ? Theme428.CARD_HOVER : Theme428.CARD_BG, border);
 
         int ty = y + (CMD_H - 7) / 2;
@@ -654,23 +654,34 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         }
     }
 
+    /** Una espera válida va de 0 a 3600 segundos, como exige el guardado. */
+    private static boolean validWait(@Nullable String value) {
+        String v = nz(value).strip();
+        return v.matches("\\d{1,4}") && Integer.parseInt(v) <= 3600;
+    }
+
     private void drawWait(GuiGraphicsExtractor c, int i, int x, int y, int w, boolean interactive, int mx, int my) {
         CommandStep s = pack.commands.get(i);
         int cx = x + 34;
         if (editing == i) {
-            c.text(font, "⏱", cx, y + 3, AMBER, false);
-            stepField.setBoxBounds(cx + 10, y, 40, WAIT_H);
-            stepField.renderBox(c, cx + 10, y, 40, WAIT_H, mx, my, 0);
-            c.text(font, "s · Enter para aceptar", cx + 56, y + 3, Theme428.TEXT_MUTED, false);
+            String hint = "s · Enter para aceptar";
+            boolean editValid = validWait(stepField.getValue());
+            int fieldX = cx + 10, fieldW = 40, hintX = fieldX + fieldW + 6;
+            // El recuadro rojo sobresale 1 px por arriba y por abajo para que el campo no tape su borde.
+            if (!editValid) Theme428.drawCard(c, cx - 4, y - 1, hintX + font.width(hint) + 4 - (cx - 4), WAIT_H + 2, RED_DARK, RED);
+            c.text(font, "⏱", cx, y + 3, editValid ? Theme428.BRAND : Theme428.TEXT_PRIMARY, false);
+            stepField.setBoxBounds(fieldX, y, fieldW, WAIT_H);
+            stepField.renderBox(c, fieldX, y, fieldW, WAIT_H, mx, my, 0);
+            c.text(font, hint, hintX, y + 3, editValid ? Theme428.TEXT_MUTED : Theme428.TEXT_PRIMARY, false);
             return;
         }
-        boolean valid = nz(s.value).strip().matches("\\d{1,4}") && Integer.parseInt(nz(s.value).strip()) <= 3600;
+        boolean valid = validWait(s.value);
         String label = "⏱ " + (valid ? duration(Integer.parseInt(s.value.strip())) : nz(s.value).strip() + " s?");
         int cw = font.width(label) + 10;
         boolean hover = interactive && menuFor < 0 && dragFrom < 0 && over(cx, y, cw, WAIT_H, mx, my);
-        int bc = valid ? 0xFF6B5426 : 0xFF6A2A28;
-        Theme428.drawCard(c, cx, y + 1, cw, WAIT_H - 2, hover ? 0xFF2A2416 : 0xFF1C1912, hover ? AMBER : bc);
-        c.text(font, label, cx + 5, y + 3, valid ? AMBER : RED, false);
+        int bc = valid ? Theme428.BRAND_BORDER : RED;
+        Theme428.drawCard(c, cx, y + 1, cw, WAIT_H - 2, !valid ? RED_DARK : hover ? Theme428.BRAND_BG : Theme428.BRAND_BG_DIM, hover ? Theme428.BRAND : bc);
+        c.text(font, label, cx + 5, y + 3, valid ? Theme428.BRAND : Theme428.TEXT_PRIMARY, false);
         if (canEdit && interactive) {
             hits.add(new Hit(cx, y, cw, WAIT_H, () -> startEdit(i)));
             boolean rowHover = menuFor < 0 && dragFrom < 0 && over(x, y, w, WAIT_H, mx, my);
