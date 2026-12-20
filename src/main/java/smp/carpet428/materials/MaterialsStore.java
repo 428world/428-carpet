@@ -113,6 +113,8 @@ public final class MaterialsStore {
 	// Dirty persistence flags
 	private static final Set<String> dirtyProgressProjects = new LinkedHashSet<>();
 	private static final Set<String> dirtyMetaProjects = new LinkedHashSet<>();
+	/** Proyectos con una subida en curso, entre la petición y su instalación. Solo desde el hilo del servidor. */
+	private static final Set<String> uploadsInFlight = new HashSet<>();
 	private static boolean dirtyStorageCache;
 
 	// Timers & lifecycle
@@ -136,6 +138,8 @@ public final class MaterialsStore {
 		claimsFile = dataDir.resolve("claims.json");
 		regionsFile = dataDir.resolve("regions.json");
 		storageCacheFile = dataDir.resolve("storage-cache.json");
+		// Una subida que no terminó con el servidor anterior ya no terminará.
+		uploadsInFlight.clear();
 		reloadSync();
 	}
 
@@ -991,6 +995,7 @@ public final class MaterialsStore {
 		MinecraftServer srv = server;
 		Path pDir = projectsDir;
 		Path litematicPath = pDir.resolve(name + ".litematic");
+		uploadsInFlight.add(name);
 		Path oldProgressPath = pDir.resolve(name + ".progress.json");
 
 		MaterialsAsyncIO.execute(() -> {
@@ -1002,6 +1007,7 @@ public final class MaterialsStore {
 				FileStamp stamp = new FileStamp(attrs.lastModifiedTime().toMillis(), attrs.size());
 
 				srv.execute(() -> {
+					uploadsInFlight.remove(name);
 					ProjectMeta meta = metas.get(name);
 					if (meta == null) meta = loadMetaFromDisk(pDir.resolve(name + ".meta.json"));
 					meta.uploadedBy = uploadedBy;
@@ -1025,9 +1031,17 @@ public final class MaterialsStore {
 				});
 			} catch (Throwable t) {
 				Carpet428.LOGGER.error("Failed to upload project {}", rawName, t);
-				srv.execute(() -> onError.accept(t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName()));
+				srv.execute(() -> {
+					uploadsInFlight.remove(name);
+					onError.accept(t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName());
+				});
 			}
 		});
+	}
+
+	/** Si hay una subida de ese Proyecto en curso: hasta que se instale, borrarlo alcanzaría al archivo nuevo. */
+	public static boolean isUploading(String projectName) {
+		return uploadsInFlight.contains(sanitizeName(projectName));
 	}
 
 	public static boolean updatePlacement(String projectName, MaterialList.PlacementInfo placement) {

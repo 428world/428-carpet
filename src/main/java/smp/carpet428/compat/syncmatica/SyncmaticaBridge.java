@@ -214,7 +214,9 @@ final class SyncmaticaBridge {
 	private static void applyDecisions(MinecraftServer server, Context ctx, Map<UUID, ServerPlacement> placements) {
 		List<PairingTracker.Pairing> pairings = new ArrayList<>();
 		for (Link link : byProject.values()) {
-			pairings.add(new PairingTracker.Pairing(link.project, link.placement, link.pending));
+			// También espera a una resubida desde /projects: si no, la baja borraría el archivo recién subido.
+			boolean uploading = link.pending || MaterialsStore.isUploading(link.project);
+			pairings.add(new PairingTracker.Pairing(link.project, link.placement, uploading));
 		}
 		PairingTracker.Existing existing = new PairingTracker.Existing(placements.keySet(), existingProjects());
 

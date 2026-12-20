@@ -320,6 +320,18 @@ class PairingTrackerTest {
 	}
 
 	@Test
+	void unaBajaAnteriorAlOffEsperaALaResubidaEnCursoYQuedaAnulada() {
+		sinNovedad();
+		planos.remove(PLANO);
+		syncmaticaApagado();
+		subiendo = true;
+		cicloDecide(Fate.WAIT);
+		subiendo = false;
+		resubeElProyecto();
+		cicloDecide(Fate.RELEASE);
+	}
+
+	@Test
 	void quitarElPlanoDespuesDeResubirElProyectoSigueSiendoUnaBaja() {
 		sinNovedad();
 		resubeElProyecto();
