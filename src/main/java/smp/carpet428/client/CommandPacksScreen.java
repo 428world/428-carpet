@@ -6,8 +6,6 @@ import net.minecraft.client.input.MouseButtonEvent;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import java.lang.reflect.Type;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -19,15 +17,13 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.multiplayer.ServerData;
 import org.jetbrains.annotations.Nullable;
 import smp.carpet428.actions.CommandPack;
 import smp.carpet428.actions.CommandStep;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiTextField;
+import smp.carpet428.exploration.IdentidadServidor.Favoritos;
 
 /**
  * Catálogo de paquetes de acciones. Los pares "X On" / "X Off" se agrupan en una fila con estado,
@@ -37,6 +33,8 @@ import smp.carpet428.client.ui.UiTextField;
 public final class CommandPacksScreen extends MenuSubScreen {
     private static final Gson GSON = new Gson();
     private static final Type TYPE = new TypeToken<List<CommandPack>>() {}.getType();
+    /** Paquetes favoritos, por servidor o, en un jugador, por mundo, en config/carpet428/action_favorites.json (solo en este cliente). */
+    private static final Favoritos FAVORITES = MapaActual.favoritos("action_favorites.json");
     private static final Pattern ON_OFF = Pattern.compile("^(.*?)[\\s_\\-]*(on|off|once|1x)$", Pattern.CASE_INSENSITIVE);
 
     private static final int ROW_H = 24;
@@ -214,7 +212,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
             if (!e.matches(q)) continue;
             if (scope == Scope.FARMS && !e.farm()) continue;
             if (scope == Scope.BOTS && !e.bot()) continue;
-            if (scope == Scope.FAV && !Favorites.has(e.key())) continue;
+            if (scope == Scope.FAV && !FAVORITES.lista().contains(e.key())) continue;
             shown.add(e);
         }
         List<Row> out = new ArrayList<>();
@@ -225,7 +223,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
         // Todos y sin filtro: agrupados por tipo.
         List<Entry> fav = new ArrayList<>(), farms = new ArrayList<>(), bots = new ArrayList<>(), rest = new ArrayList<>();
         for (Entry e : shown) {
-            if (Favorites.has(e.key())) fav.add(e);
+            if (FAVORITES.lista().contains(e.key())) fav.add(e);
             else if (e.farm()) farms.add(e);
             else if (e.bot()) bots.add(e);
             else rest.add(e);
@@ -284,7 +282,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
     private void delete(Entry e) {
         closeMenu();
         packs.removeAll(e.packs());
-        Favorites.remove(e.key());
+        FAVORITES.cambiar(l -> l.remove(e.key()));
         CommandPacksRequest.save(packs);
         setFooter("Borrado: " + e.title, false);
     }
@@ -315,8 +313,8 @@ public final class CommandPacksScreen extends MenuSubScreen {
         } else {
             items.add(new MenuItem(verb, false, () -> edit(e.single)));
         }
-        items.add(new MenuItem(Favorites.has(e.key()) ? "Quitar de favoritos" : "Añadir a favoritos ★", false, () -> {
-            Favorites.toggle(e.key());
+        items.add(new MenuItem(FAVORITES.lista().contains(e.key()) ? "Quitar de favoritos" : "Añadir a favoritos ★", false, () -> {
+            toggleFavorite(e.key());
             closeMenu();
         }));
         if (canEdit) {
@@ -476,7 +474,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
         int tx = x + 8;
         int ty = y + (ROW_H - 8) / 2;
         int limit = buttonsLeft - 6;
-        if (Favorites.has(e.key())) {
+        if (FAVORITES.lista().contains(e.key())) {
             c.text(font, "★", tx, ty, Theme428.TEXT_PRIMARY, false);
             tx += font.width("★") + 4;
         }
@@ -658,49 +656,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
         return r;
     }
 
-    /** Paquetes favoritos, por servidor, en config/carpet428/action_favorites.json (solo en este cliente). */
-    private static final class Favorites {
-        private static final Path CFG = FabricLoader.getInstance().getConfigDir().resolve("carpet428/action_favorites.json");
-        private static Map<String, List<String>> data;
-
-        private static String serverKey() {
-            ServerData info = Minecraft.getInstance().getCurrentServer();
-            if (info != null && info.ip != null) return info.ip.toLowerCase(Locale.ROOT);
-            return "local";
-        }
-
-        private static List<String> list() {
-            if (data == null) {
-                data = new LinkedHashMap<>();
-                try {
-                    if (Files.exists(CFG)) {
-                        Map<String, List<String>> read = GSON.fromJson(Files.readString(CFG), new TypeToken<Map<String, List<String>>>() {}.getType());
-                        if (read != null) read.forEach((k, v) -> data.put(k, new ArrayList<>(v != null ? v : List.of())));
-                    }
-                } catch (Exception ignored) { }
-            }
-            return data.computeIfAbsent(serverKey(), k -> new ArrayList<>());
-        }
-
-        static boolean has(String id) {
-            return list().contains(id);
-        }
-
-        static void toggle(String id) {
-            List<String> l = list();
-            if (!l.remove(id)) l.add(id);
-            save();
-        }
-
-        static void remove(String id) {
-            if (list().remove(id)) save();
-        }
-
-        private static void save() {
-            try {
-                Files.createDirectories(CFG.getParent());
-                Files.writeString(CFG, GSON.toJson(data));
-            } catch (Exception ignored) { }
-        }
+    private static void toggleFavorite(String key) {
+        FAVORITES.cambiar(l -> { if (!l.remove(key)) l.add(key); });
     }
 }

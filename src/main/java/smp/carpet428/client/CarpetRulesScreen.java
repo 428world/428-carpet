@@ -6,24 +6,20 @@ import net.minecraft.client.input.MouseButtonEvent;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import java.lang.reflect.Type;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.util.Util;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiScreen;
 import smp.carpet428.client.ui.UiTextField;
+import smp.carpet428.exploration.IdentidadServidor.Favoritos;
 import smp.carpet428.network.CarpetRuleSetPayload;
 import smp.carpet428.network.CarpetRulesNetworking.RuleSnapshot;
 
@@ -34,6 +30,8 @@ import smp.carpet428.network.CarpetRulesNetworking.RuleSnapshot;
 public final class CarpetRulesScreen extends UiScreen {
     private static final Gson GSON = new Gson();
     private static final Type TYPE = new TypeToken<List<RuleSnapshot>>() {}.getType();
+    /** Reglas favoritas, por servidor o, en un jugador, por mundo, en config/carpet428/rule_favorites.json (solo en este cliente). */
+    private static final Favoritos FAVORITES = MapaActual.favoritos("rule_favorites.json");
     private static final int AMBER = 0xFFE8C07A;
 
     private static final int SIDEBAR_W = 150;
@@ -215,7 +213,7 @@ public final class CarpetRulesScreen extends UiScreen {
         String q = searchField != null ? searchField.getValue().trim().toLowerCase(Locale.ROOT) : "";
         List<RuleSnapshot> out = new ArrayList<>();
         for (RuleSnapshot r : rules) {
-            if ("FAV".equals(scope) && !Favorites.has(key(r))) continue;
+            if ("FAV".equals(scope) && !FAVORITES.lista().contains(key(r))) continue;
             if ("MODIFIED".equals(scope) && r.isDefault) continue;
             if (scope.startsWith("CAT:") && (!is428(r) || !folder428(r).equals(scope.substring(4)))) continue;
             if (scope.startsWith("MOD:") && (is428(r) || !modLabel(r).equals(scope.substring(4)))) continue;
@@ -285,7 +283,7 @@ public final class CarpetRulesScreen extends UiScreen {
         Map<String, Integer> mods = new LinkedHashMap<>();
         Map<String, Map<String, Integer>> modCats = new LinkedHashMap<>();
         for (RuleSnapshot r : rules) {
-            if (Favorites.has(key(r))) fav++;
+            if (FAVORITES.lista().contains(key(r))) fav++;
             if (!r.isDefault) mod++;
             if (is428(r)) cats.merge(folder428(r), 1, Integer::sum);
             else {
@@ -691,7 +689,7 @@ public final class CarpetRulesScreen extends UiScreen {
         String tip = null;
 
         // Favorita
-        boolean fav = Favorites.has(key(r));
+        boolean fav = FAVORITES.lista().contains(key(r));
         boolean overStar = row.overStar(mx, my);
         if (fav || over) {
             c.text(font, "★", row.starX(), row.y + 8,
@@ -910,7 +908,7 @@ public final class CarpetRulesScreen extends UiScreen {
             if (mx < row.x() || mx >= row.x() + row.w() || my < row.y || my >= row.y + row.height) continue;
             RuleSnapshot r = row.r;
             if (row.overStar(mx, my)) {
-                Favorites.toggle(key(r));
+                toggleFavorite(key(r));
             } else if (row.overReset(mx, my)) {
                 resetRule(r);
             } else if (row.overCtrl(mx, my)) {
@@ -1006,41 +1004,7 @@ public final class CarpetRulesScreen extends UiScreen {
         return res == null ? new ArrayList<>() : res;
     }
 
-    /** Reglas favoritas, por servidor, en config/carpet428/rule_favorites.json. */
-    private static final class Favorites {
-        private static final Path CFG = FabricLoader.getInstance().getConfigDir().resolve("carpet428/rule_favorites.json");
-        private static Map<String, List<String>> data;
-
-        private static String serverKey() {
-            ServerData info = Minecraft.getInstance().getCurrentServer();
-            if (info != null && info.ip != null) return info.ip.toLowerCase(Locale.ROOT);
-            return "local";
-        }
-
-        private static List<String> list() {
-            if (data == null) {
-                data = new LinkedHashMap<>();
-                try {
-                    if (Files.exists(CFG)) {
-                        Map<String, List<String>> read = GSON.fromJson(Files.readString(CFG), new TypeToken<Map<String, List<String>>>() {}.getType());
-                        if (read != null) read.forEach((k, v) -> data.put(k, new ArrayList<>(v != null ? v : List.of())));
-                    }
-                } catch (Exception ignored) { }
-            }
-            return data.computeIfAbsent(serverKey(), k -> new ArrayList<>());
-        }
-
-        static boolean has(String key) {
-            return list().contains(key);
-        }
-
-        static void toggle(String key) {
-            List<String> l = list();
-            if (!l.remove(key)) l.add(key);
-            try {
-                Files.createDirectories(CFG.getParent());
-                Files.writeString(CFG, GSON.toJson(data));
-            } catch (Exception ignored) { }
-        }
+    private static void toggleFavorite(String key) {
+        FAVORITES.cambiar(l -> { if (!l.remove(key)) l.add(key); });
     }
 }

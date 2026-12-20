@@ -2,15 +2,19 @@ package smp.carpet428.exploration;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import smp.carpet428.exploration.IdentidadServidor.Conexion;
+import smp.carpet428.exploration.IdentidadServidor.Favoritos;
 import smp.carpet428.exploration.IdentidadServidor.Ids;
 import smp.carpet428.exploration.IdentidadServidor.Mapa;
 
-/** Qué Mapa toca en cada conexión. */
+/** Qué Mapa y qué favoritos tocan en cada conexión. */
 class IdentidadServidorTest {
     private static final String PROXY = "play.428.es";
 
@@ -109,6 +113,133 @@ class IdentidadServidorTest {
         assertEquals(porDireccion, entrar(PROXY, new Ids("servidor", " ")));
         assertEquals(porDireccion, entrar(PROXY, new Ids("servidor", largo)));
         assertEquals(porDireccion, entrar(PROXY, new Ids(largo, "mapa")));
+    }
+
+    // ---------- Favoritos ----------
+
+    private static final Ids SURVIVAL = new Ids("survival", "mapa-survival"), CREATIVO = new Ids("creativo", "mapa-creativo");
+
+    @TempDir Path config;
+
+    /** Los favoritos como los encuentra el juego al arrancar: leídos de su archivo. */
+    private Favoritos favoritos() { return identidad.favoritos(config.resolve("carpet428/favoritos.json")); }
+
+    private void guardado(String json) throws IOException {
+        Files.createDirectories(config.resolve("carpet428"));
+        Files.writeString(config.resolve("carpet428/favoritos.json"), json);
+    }
+
+    private void jugarEn(String direccion, Ids ids) {
+        identidad.olvidar();
+        if (ids != null) identidad.recibir(ids);
+        identidad.fijarFavoritosDeServidor(direccion);
+    }
+
+    @Test
+    void losFavoritosEmpiezanComoCopiaDeLosDeLaDireccionYLuegoSonIndependientes() throws IOException {
+        guardado("{\"play.428.es\":[\"a\",\"b\"]}");
+        Favoritos favoritos = favoritos();
+        jugarEn("Play.428.es", SURVIVAL);
+        assertEquals(List.of("a", "b"), favoritos.lista());
+        favoritos.cambiar(l -> l.remove("a"));
+        jugarEn(PROXY, CREATIVO);
+        assertEquals(List.of("a", "b"), favoritos.lista());
+        favoritos.cambiar(l -> l.add("c"));
+        jugarEn(PROXY, SURVIVAL);
+        assertEquals(List.of("b"), favoritos.lista());
+        jugarEn(PROXY, null);
+        assertEquals(List.of("a", "b"), favoritos.lista(), "la original se conserva");
+    }
+
+    @Test
+    void conSoloLeerLaCopiaYaQuedaHecha() throws IOException {
+        guardado("{\"play.428.es\":[\"a\"]}");
+        jugarEn(PROXY, SURVIVAL);
+        favoritos().lista();
+        jugarEn(PROXY, null);
+        favoritos().cambiar(List::clear);
+        jugarEn(PROXY, SURVIVAL);
+        assertEquals(List.of("a"), favoritos().lista());
+    }
+
+    @Test
+    void cadaMundoDeUnJugadorTieneSusFavoritosCopiadosDeLosLocales() throws IOException {
+        guardado("{\"local\":[\"a\"]}");
+        identidad.recibir(new Ids("mi-pc", "mi-mundo"));
+        identidad.fijarFavoritosDeUnJugador("/mundos/Casa");
+        favoritos().cambiar(l -> l.add("b"));
+        identidad.olvidar();
+        identidad.recibir(new Ids("mi-pc", "otro-mundo"));
+        identidad.fijarFavoritosDeUnJugador("/mundos/Pruebas");
+        assertEquals(List.of("a"), favoritos().lista());
+        identidad.olvidar();
+        identidad.fijarFavoritosDeUnJugador("/mundos/Casa");
+        assertEquals(List.of("a", "b"), favoritos().lista());
+    }
+
+    @Test
+    void unaTemporadaNuevaConservaLosFavoritos() {
+        jugarEn(PROXY, new Ids("survival", "temporada-1"));
+        favoritos().cambiar(l -> l.add("a"));
+        jugarEn("10.0.0.5:25566", new Ids("survival", "temporada-2"));
+        assertEquals(List.of("a"), favoritos().lista());
+    }
+
+    @Test
+    void unaListaVaciadaSigueVaciaAlVolverAEntrar() throws IOException {
+        guardado("{\"play.428.es\":[\"a\"],\"local\":[\"b\"]}");
+        jugarEn(PROXY, SURVIVAL);
+        favoritos().cambiar(List::clear);
+        identidad.olvidar();
+        identidad.fijarFavoritosDeUnJugador("/mundos/Casa");
+        favoritos().cambiar(List::clear);
+        assertEquals(List.of(), favoritos().lista());
+        jugarEn(PROXY, SURVIVAL);
+        assertEquals(List.of(), favoritos().lista());
+    }
+
+    @Test
+    void sinIdentidadLosFavoritosSonLosDeSiempre() throws IOException {
+        guardado("{\"play.428.es\":[\"a\"],\"local\":[\"b\"]}");
+        jugarEn("PLAY.428.es", null);
+        favoritos().cambiar(l -> l.add("c"));
+        assertEquals("{\"play.428.es\":[\"a\",\"c\"],\"local\":[\"b\"]}", Files.readString(config.resolve("carpet428/favoritos.json")));
+        jugarEn(null, null);
+        assertEquals(List.of("b"), favoritos().lista(), "sin dirección conocida");
+    }
+
+    @Test
+    void unMundoNoComparteFavoritosConUnaDireccionQueSeLlameIgual() {
+        identidad.fijarFavoritosDeUnJugador("casa");
+        favoritos().cambiar(l -> l.add("a"));
+        for (String direccion : new String[] {"casa", "Mundo:casa"}) {
+            jugarEn(direccion, null);
+            assertEquals(List.of(), favoritos().lista(), direccion);
+        }
+    }
+
+    @Test
+    void entreDosServidoresNoHayFavoritosNiSeCreaNada() throws IOException {
+        String antes = "{\"play.428.es\":[\"a\"],\"local\":[\"b\"]}";
+        guardado(antes);
+        Favoritos favoritos = favoritos();
+        jugarEn(PROXY, null);
+        assertEquals(List.of("a"), favoritos.lista());
+        identidad.olvidar();
+        identidad.recibir(CREATIVO);
+        assertEquals(List.of(), favoritos.lista());
+        favoritos.cambiar(l -> l.add("c"));
+        assertEquals(antes, Files.readString(config.resolve("carpet428/favoritos.json")));
+        identidad.fijarFavoritosDeServidor(PROXY);
+        assertEquals(List.of("a"), favoritos.lista());
+    }
+
+    @Test
+    void leerUnArchivoEstropeadoNoEscribeEncima() throws IOException {
+        guardado("{\"play.428.es\":[\"a\",");
+        jugarEn(PROXY, SURVIVAL);
+        assertEquals(List.of(), favoritos().lista());
+        assertEquals("{\"play.428.es\":[\"a\",", Files.readString(config.resolve("carpet428/favoritos.json")));
     }
 
     // ---------- Ids que manda el servidor ----------
