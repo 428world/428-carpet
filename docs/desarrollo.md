@@ -14,6 +14,7 @@ Cuando el servidor cambie de versión, se crea la rama nueva desde la principal 
 1. `git switch -c 26.5 26.4`
 2. En `gradle.properties`: `minecraft_version`, `loader_version`, `loom_version`, `fabric_api_version`, `carpet_core_version`.
 3. Arreglar lo que no compile y pasar `./gradlew test` antes de probar en el juego.
+4. Un admin añade la rama nueva al entorno `release`, con su nombre exacto.
 
 ### Port a 26.3: qué cambió
 
@@ -40,11 +41,35 @@ Nombres de Mojang (sin mappings), Java 25, Loom sin remapeo. Trampas que convien
 
 ## Releases
 
-1. Subir `mod_version` en `gradle.properties` (el jar sale como `carpet428-<mod>+<minecraft>.jar`).
-2. `git tag v2.3.0+26.3 origin/26.3` y `git push origin v2.3.0+26.3`.
-3. Release en GitHub con el jar, y el mismo jar a Modrinth.
+Las publican los admins y quien tenga rol `maintain`. Nadie crea tags `v*` ni sube jars a mano: lo hace el workflow **Release**.
+
+1. Subir `mod_version` en `gradle.properties` con una PR y fusionarla.
+2. En GitHub, **Actions > Release > Run workflow**, con la rama de la versión (`26.4`). No pide aprobación.
+3. Subir a Modrinth el jar de la release.
+
+El workflow comprueba la versión, compila, pasa los tests, crea la tag (`v1.3.0+26.4`) y publica la release con el jar (`carpet428-<mod>+<minecraft>.jar`).
+
+Las notas salen de los títulos de las PR desde la última release publicada: `feat:` va a Novedades y `fix:` a Arreglos. `docs:`, `chore:`, `refactor:`, `test:`, `ci:`, `build:` y `style:` no salen. Esos títulos los leen los jugadores.
+
+**Si falla:**
+
+- En `check` o `build`: no se ha creado nada. Arreglarlo con una PR y lanzarlo otra vez.
+- En `publish`: **Re-run failed jobs**. Reutiliza la tag y rehace el borrador.
+
+**Si sale mal una versión ya publicada**, publicar otra con un número mayor. El jar no se puede cambiar. Si es peligrosa, borrar la release entera; su tag no se puede volver a usar.
 
 Ramas con las mismas funciones comparten número de mod; solo cambia lo que va tras el `+`.
+
+### Configuración inicial
+
+La hace una vez un admin de la organización y del repo:
+
+1. **Settings > Actions > General > Workflow permissions:** solo lectura.
+2. **Settings > General > Releases:** activar **Enable release immutability**.
+3. Ruleset `default`: activar **Require review from Code Owners**, con 0 aprobaciones. `.github/CODEOWNERS` tiene que estar en cada rama protegida.
+4. GitHub App solo para este repo, sin webhook y con un único permiso, **Contents: Read and write**. No compartirla con `428-pack`.
+5. Entorno `release`, sin revisores y limitado a la rama exacta `26.4`. Lleva la variable `RELEASE_APP_ID` y el secreto `RELEASE_APP_PRIVATE_KEY`. Nunca usar un patrón como `26.*`: alguien podría crear una rama con el workflow cambiado y usar la clave.
+6. Ruleset `Protect release tags`: añadir la App a las excepciones. Cuando funcione la primera release, quitar **Repository admin**.
 
 ## Compilar y probar
 
@@ -52,7 +77,7 @@ Ramas con las mismas funciones comparten número de mod; solo cambia lo que va t
 ./gradlew build
 ```
 
-- Java 25. Tests con `./gradlew test`. El CI compila cada push y cada PR.
+- Java 25. Tests con `./gradlew test`. El CI compila cada PR.
 - Probar en el perfil «428 - 26.4» de Modrinth (mundo «Testing»).
 
 ## Convenciones
