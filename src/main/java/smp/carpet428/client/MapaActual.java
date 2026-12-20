@@ -7,6 +7,8 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.storage.LevelData;
 import net.minecraft.world.level.storage.LevelResource;
 import smp.carpet428.exploration.IdentidadServidor;
 import smp.carpet428.network.ServerIdentityPayload;
@@ -15,10 +17,10 @@ import smp.carpet428.network.ServerIdentityPayload;
  * Le cuenta a {@link IdentidadServidor} lo que pasa con la conexión. Al cambiar de servidor en un proxy no hay
  * desconexión: el cliente vuelve a la fase de configuración y Fabric solo avisa con el INIT de esa fase.
  */
-final class MapaActual {
+public final class MapaActual {
     private static final IdentidadServidor IDENTIDAD = new IdentidadServidor(Minecraft.getInstance().gameDirectory.toPath().resolve("carpet428/map-cache"));
     /** Quién atiende ahora la conexión: el aviso de desconexión de una anterior puede llegar tarde y no cuenta. */
-    private static Object listener;
+    private static volatile Object listener;
 
     private MapaActual() { }
 
@@ -43,7 +45,7 @@ final class MapaActual {
         ClientPlayConnectionEvents.INIT.register((handler, client) -> handOver(handler));
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             discard(); // Aún no ha llegado ningún chunk.
-            resolve(handler, client);
+            join(handler, client);
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             end(handler);
@@ -58,20 +60,35 @@ final class MapaActual {
 
     private static synchronized void end(Object handler) { if (listener == handler) { listener = null; IDENTIDAD.olvidar(); } }
 
-    private static void resolve(ClientPacketListener handler, Minecraft client) {
-        IdentidadServidor.Conexion conexion = IDENTIDAD.conexion();
+    /**
+     * En un jugador, al entrar ya se sabe el Mapa. En un servidor solo los favoritos: el Mapa espera al spawn
+     * ({@link #onSpawn}), que llega después.
+     */
+    private static void join(ClientPacketListener handler, Minecraft client) {
         if (client.getSingleplayerServer() != null) {
             String mundo = client.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().toString();
             IDENTIDAD.fijarFavoritosDeUnJugador(mundo);
             IDENTIDAD.resolverUnJugador(mundo);
-        } else {
-            ServerData server = handler.getServerData();
-            String direccion = server != null ? server.ip : null;
-            IDENTIDAD.fijarFavoritosDeServidor(direccion);
-            IDENTIDAD.resolverServidor(direccion);
-        }
+            MapTileCache.inherit(IDENTIDAD.conexion());
+        } else IDENTIDAD.fijarFavoritosDeServidor(direccion(handler));
+    }
+
+    /**
+     * Llega el spawn del mundo, en el hilo del juego. Se manda al entrar, antes de los chunks, y otra vez al cambiar de
+     * dimensión o moverlo: solo cuenta el primero. No se lee del nivel porque hasta que llega tiene uno inventado.
+     */
+    public static void onSpawn(ClientPacketListener handler, LevelData.RespawnData spawn) {
+        IdentidadServidor.Conexion conexion = IDENTIDAD.conexion();
+        if (listener != handler || conexion.mapa() != null || Minecraft.getInstance().getSingleplayerServer() != null) return;
+        BlockPos pos = spawn.pos();
+        IDENTIDAD.resolverServidor(direccion(handler), new IdentidadServidor.Spawn(spawn.dimension().identifier().toString(), pos.getX(), pos.getY(), pos.getZ()));
         // En el mismo momento en que se sabe el Mapa: nadie ha podido leerlo ni escribirlo aún en esta conexión.
         MapTileCache.inherit(conexion);
+    }
+
+    private static String direccion(ClientPacketListener handler) {
+        ServerData server = handler.getServerData();
+        return server != null ? server.ip : null;
     }
 
     /** Guarda lo pintado en el Mapa de la conexión en la que se pintó y olvida el resto de su estado. */

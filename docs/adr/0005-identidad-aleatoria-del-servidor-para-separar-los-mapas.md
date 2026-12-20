@@ -21,5 +21,5 @@ Detrás de un proxy se entra a todos los servidores por la misma dirección, y e
 - Si el secreto cambia, todos los jugadores empiezan con un Mapa vacío. Por eso, si la config existe pero no se puede leer, el servidor no genera otro ni escribe en el archivo, y en esa sesión no manda identidad. Tampoco usa un secreto que no haya podido guardar.
 - Un servidor copiado con su config y con la misma semilla comparte Mapa con el original hasta que se borre el secreto de la copia. Lo explica la guía del mapa.
 - Los ids van en un paquete de la fase de configuración, antes de que lleguen chunks. Cambiar de servidor en un proxy vuelve a pasar por esa fase sin que haya una desconexión, así que es ahí donde el cliente olvida la identidad anterior.
-- Solo se manda a los clientes que entienden el paquete. Un cliente anterior entra igual que antes, y un cliente nuevo en un servidor que no manda identidad sigue usando la dirección.
+- Solo se manda a los clientes que entienden el paquete. Un cliente anterior entra igual que antes, y un cliente nuevo en un servidor que no manda identidad usa la dirección y el spawn del mundo para el Mapa, y solo la dirección para los favoritos.
 - El cliente trata los ids como texto de fuera: tienen una longitud máxima y la carpeta del Mapa sale siempre de un hash suyo, nunca del propio texto.

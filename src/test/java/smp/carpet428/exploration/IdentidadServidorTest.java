@@ -14,6 +14,7 @@ import smp.carpet428.exploration.IdentidadServidor.Conexion;
 import smp.carpet428.exploration.IdentidadServidor.Favoritos;
 import smp.carpet428.exploration.IdentidadServidor.Ids;
 import smp.carpet428.exploration.IdentidadServidor.Mapa;
+import smp.carpet428.exploration.IdentidadServidor.Spawn;
 
 /** Qué Mapa y qué favoritos tocan en cada conexión. */
 class IdentidadServidorTest {
@@ -25,10 +26,14 @@ class IdentidadServidorTest {
     @BeforeEach
     void crear() { identidad = new IdentidadServidor(cache); }
 
-    private Mapa entrar(String direccion, Ids ids) {
+    private static final Spawn SPAWN = new Spawn("minecraft:overworld", 0, 64, 0), OTRO_SPAWN = new Spawn("minecraft:overworld", 100, 70, -200);
+
+    private Mapa entrar(String direccion, Ids ids) { return entrar(direccion, ids, SPAWN); }
+
+    private Mapa entrar(String direccion, Ids ids, Spawn spawn) {
         identidad.olvidar();
         if (ids != null) identidad.recibir(ids);
-        identidad.resolverServidor(direccion);
+        identidad.resolverServidor(direccion, spawn);
         return identidad.conexion().mapa();
     }
 
@@ -52,10 +57,31 @@ class IdentidadServidorTest {
     }
 
     @Test
-    void sinIdentidadSeSigueUsandoLaCarpetaDeSiempre() {
-        // Nombres que ya hay en los discos de los jugadores: si cambian, pierden lo explorado.
-        assertEquals(cache.resolve("e0f9db95bd4e0082"), entrar(PROXY, null).carpeta());
-        assertEquals(cache.resolve("af63b24c8601a52e"), entrar(null, null).carpeta(), "sin dirección conocida");
+    void sinIdentidadLaMismaDireccionConOtroSpawnEsOtroMapa() {
+        Mapa uno = entrar(PROXY, null, SPAWN);
+        assertNotEquals(uno, entrar(PROXY, null, OTRO_SPAWN));
+        assertNotEquals(uno, entrar(PROXY, null, new Spawn("minecraft:the_nether", 0, 64, 0)), "mismo sitio de otra dimensión");
+        assertEquals(uno, entrar(PROXY, null, SPAWN), "al volver está el mismo");
+    }
+
+    @Test
+    void sinIdentidadElMismoSpawnEnOtraDireccionEsOtroMapa() {
+        assertNotEquals(entrar(PROXY, null), entrar("otra.direccion", null));
+        assertNotEquals(entrar(PROXY, null), entrar(null, null), "sin dirección conocida");
+    }
+
+    @Test
+    void conIdentidadElSpawnNoCambiaElMapa() {
+        Ids ids = new Ids("survival", "mapa-survival");
+        assertEquals(entrar(PROXY, ids, SPAWN), entrar(PROXY, ids, OTRO_SPAWN));
+    }
+
+    @Test
+    void enCadaConexionValeElPrimerSpawn() {
+        Mapa mapa = entrar(PROXY, null, SPAWN);
+        identidad.resolverServidor(PROXY, OTRO_SPAWN);
+        assertEquals(mapa, identidad.conexion().mapa());
+        assertNotEquals(mapa, entrar(PROXY, null, OTRO_SPAWN), "en la siguiente conexión cuenta el nuevo");
     }
 
     @Test
@@ -77,15 +103,15 @@ class IdentidadServidorTest {
         entrar(PROXY, new Ids("survival", "mapa-survival"));
         identidad.olvidar();
         assertNull(identidad.conexion().mapa());
-        identidad.resolverServidor(PROXY);
-        assertEquals(cache.resolve("e0f9db95bd4e0082"), identidad.conexion().mapa().carpeta());
+        identidad.resolverServidor(PROXY, SPAWN);
+        assertEquals(entrar(PROXY, null), identidad.conexion().mapa());
     }
 
     @Test
     void unaVezResueltaLaIdentidadNoCambiaDuranteLaConexion() {
         Mapa mapa = entrar(PROXY, new Ids("survival", "mapa-survival"));
         identidad.recibir(new Ids("otro", "otro"));
-        identidad.resolverServidor("otra.direccion");
+        identidad.resolverServidor("otra.direccion", OTRO_SPAWN);
         assertEquals(mapa, identidad.conexion().mapa());
     }
 
@@ -132,8 +158,10 @@ class IdentidadServidorTest {
     }
 
     /** Entra a un servidor y hace lo que toca antes de leer o escribir su Mapa. */
-    private Path entrarYHeredar(String direccion, Ids ids) throws IOException {
-        Mapa mapa = entrar(direccion, ids);
+    private Path entrarYHeredar(String direccion, Ids ids) throws IOException { return entrarYHeredar(direccion, ids, SPAWN); }
+
+    private Path entrarYHeredar(String direccion, Ids ids, Spawn spawn) throws IOException {
+        Mapa mapa = entrar(direccion, ids, spawn);
         identidad.conexion().heredar();
         return mapa.carpeta();
     }
@@ -179,10 +207,32 @@ class IdentidadServidorTest {
     }
 
     @Test
-    void sinIdentidadElMapaAntiguoSeQuedaEnSuSitio() throws IOException {
+    void sinIdentidadElPrimerSpawnHeredaElMapaAntiguoYElSegundoEmpiezaVacio() throws IOException {
         Path antiguo = guardarMapaAntiguo();
-        assertEquals(antiguo, entrarYHeredar(PROXY, null));
-        assertEquals("servidor", Files.readString(antiguo.resolve("minecraft_overworld/0.0.0.bin")));
+        Path primero = entrarYHeredar(PROXY, null, SPAWN);
+        assertEquals("servidor", Files.readString(primero.resolve("minecraft_overworld/0.0.0.bin")));
+        assertEquals("cliente", Files.readString(primero.resolve("minecraft_overworld_cliente/0.0.0.bin")));
+        assertFalse(Files.exists(antiguo), "se mueve, no se copia");
+        assertFalse(Files.exists(entrarYHeredar(PROXY, null, OTRO_SPAWN)));
+    }
+
+    @Test
+    void alEmpezarAMandarIdentidadSeConservaElMapaDeEsaDireccionYSpawnAntesQueElAntiguo() throws IOException {
+        Path porSpawn = entrarYHeredar(PROXY, null, SPAWN);
+        guardar(porSpawn.resolve("minecraft_overworld/0.0.0.bin"), "por spawn");
+        Path antiguo = guardarMapaAntiguo();
+        Path survival = entrarYHeredar(PROXY, SURVIVAL, SPAWN);
+        assertEquals("por spawn", Files.readString(survival.resolve("minecraft_overworld/0.0.0.bin")));
+        assertFalse(Files.exists(porSpawn), "se mueve, no se copia");
+        assertTrue(Files.exists(antiguo), "solo hereda uno");
+    }
+
+    @Test
+    void unServidorConIdentidadNoHeredaElMapaDeOtroSpawn() throws IOException {
+        Path otro = entrarYHeredar(PROXY, null, OTRO_SPAWN);
+        guardar(otro.resolve("minecraft_overworld/0.0.0.bin"), "otro");
+        assertFalse(Files.exists(entrarYHeredar(PROXY, SURVIVAL, SPAWN)));
+        assertTrue(Files.exists(otro));
     }
 
     @Test

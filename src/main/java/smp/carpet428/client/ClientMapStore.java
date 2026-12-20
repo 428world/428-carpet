@@ -21,6 +21,11 @@ final class ClientMapStore {
     static final String LEGACY_SUFFIX = "#cliente";
     /** Cada cuánto se escriben los chunks pendientes. */
     private static final long FLUSH_MS = 2_000;
+    /**
+     * Chunks que esperan como mucho mientras no se sabe de qué Mapa son. El spawn llega antes que los chunks, así que solo
+     * se alcanza en un servidor que nunca lo mande: ahí no hay Mapa, y se sueltan los más viejos para no llenar la memoria.
+     */
+    private static final int MAX_WAITING = 8192;
 
     private record Pending(Conexion conexion, String dimension) { }
 
@@ -34,7 +39,9 @@ final class ClientMapStore {
     static String cacheDimension(String dimension) { return MapPainter.realDimension(dimension); }
 
     static void chunkPainted(Conexion conexion, String dimension, long chunk, MapPainter.Columns cols) {
-        PENDING.computeIfAbsent(new Pending(conexion, dimension), k -> new HashMap<>()).put(chunk, cols);
+        Map<Long, MapPainter.Columns> chunks = PENDING.computeIfAbsent(new Pending(conexion, dimension), k -> new LinkedHashMap<>());
+        chunks.put(chunk, cols);
+        if (conexion.mapa() == null && chunks.size() > MAX_WAITING) chunks.remove(chunks.keySet().iterator().next());
     }
 
     static void tick() {

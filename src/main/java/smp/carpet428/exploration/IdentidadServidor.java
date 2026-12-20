@@ -37,6 +37,9 @@ public final class IdentidadServidor {
         private static boolean vale(String id) { return id != null && !id.isBlank() && id.length() <= MAX_ID; }
     }
 
+    /** Spawn del mundo que manda el servidor al entrar. Lo tiene cualquier servidor, también sin el mod. */
+    public record Spawn(String dimension, int x, int y, int z) { }
+
     /** Un Mapa guardado: la carpeta con las teselas de todas sus dimensiones. */
     public record Mapa(Path carpeta) { }
 
@@ -118,11 +121,15 @@ public final class IdentidadServidor {
     /** Ids que manda el servidor antes de entrar al mundo. Los que no valen se ignoran, como si no los mandara. */
     public synchronized void recibir(Ids ids) { if (actual.mapa == null && ids.valen()) actual.ids = ids; }
 
-    /** Fija el Mapa al entrar a un servidor; {@code direccion} es {@code null} si no se conoce. */
-    public synchronized void resolverServidor(String direccion) {
-        String antigua = carpetaAntigua(direccion != null ? "mp:" + direccion : "?");
-        if (actual.ids != null) resolver("id-" + sha256(actual.ids.mapa), antigua);
-        else resolver(antigua);
+    /**
+     * Fija el Mapa de un servidor cuando llega su spawn, también si ha mandado ids; {@code direccion} es {@code null} si no
+     * se conoce. Vale el primer spawn de la conexión: los siguientes no cambian nada.
+     */
+    public synchronized void resolverServidor(String direccion, Spawn spawn) {
+        String clave = direccion != null ? "mp:" + direccion : "?", antigua = carpetaAntigua(clave);
+        String porSpawn = "spawn-" + sha256(spawn.x + " " + spawn.y + " " + spawn.z + " " + spawn.dimension + " " + clave);
+        if (actual.ids != null) resolver("id-" + sha256(actual.ids.mapa), porSpawn, antigua);
+        else resolver(porSpawn, antigua);
     }
 
     /** Fija el Mapa del anfitrión de un mundo de un jugador; los ids de su propio servidor no cuentan. */
