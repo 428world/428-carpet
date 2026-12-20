@@ -3,6 +3,7 @@ package smp.carpet428.client;
 import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientConfigurationNetworking;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.ServerData;
@@ -23,6 +24,11 @@ final class MapaActual {
 
     /** La conexión en curso. Quien empieza algo se la guarda, para terminarlo en el mismo Mapa. */
     static IdentidadServidor.Conexion conexion() { return IDENTIDAD.conexion(); }
+
+    /** Los favoritos que se guardan en ese archivo de config/carpet428. */
+    static IdentidadServidor.Favoritos favoritos(String archivo) {
+        return IDENTIDAD.favoritos(FabricLoader.getInstance().getConfigDir().resolve("carpet428").resolve(archivo));
+    }
 
     static void register() {
         // En la primera entrada llega desde el hilo de red y no hay nada que recoger; en un cambio de servidor, desde el del juego.
@@ -55,10 +61,14 @@ final class MapaActual {
     private static void resolve(ClientPacketListener handler, Minecraft client) {
         IdentidadServidor.Conexion conexion = IDENTIDAD.conexion();
         if (client.getSingleplayerServer() != null) {
-            IDENTIDAD.resolverUnJugador(client.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().toString());
+            String mundo = client.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().toString();
+            IDENTIDAD.fijarFavoritosDeUnJugador(mundo);
+            IDENTIDAD.resolverUnJugador(mundo);
         } else {
             ServerData server = handler.getServerData();
-            IDENTIDAD.resolverServidor(server != null ? server.ip : null);
+            String direccion = server != null ? server.ip : null;
+            IDENTIDAD.fijarFavoritosDeServidor(direccion);
+            IDENTIDAD.resolverServidor(direccion);
         }
         // En el mismo momento en que se sabe el Mapa: nadie ha podido leerlo ni escribirlo aún en esta conexión.
         MapTileCache.inherit(conexion);

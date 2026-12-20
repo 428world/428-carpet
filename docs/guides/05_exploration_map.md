@@ -69,11 +69,19 @@ El mapa que ves se guarda en tu PC (`.minecraft/carpet428/map-cache`). Cada serv
 - Si el servidor empieza una temporada con otra semilla, el mapa empieza vacío.
 - **El mapa que ya tenías** de una dirección, guardado con una versión anterior, se lo queda el primer servidor con identidad al que entres por ella. Los demás empiezan vacíos. Si ese mapa ya mezclaba terreno de varios servidores, sigue mezclado.
 
+### Waypoints fijados y favoritos
+
+Los waypoints fijados en el dock, las reglas favoritas y los paquetes favoritos también son de cada servidor y, en un jugador, de cada mundo.
+
+- La primera vez empiezan como copia de los que tenías para esa dirección o, en un jugador, de los que compartían todos tus mundos. Después, cambiar los de un sitio no cambia los de otro.
+- Una temporada nueva con otra semilla los conserva.
+- En un servidor que no manda su identidad van por dirección, como antes.
+
 ### Para admins: la identidad del servidor
 
 El servidor genera su identidad en el primer arranque y la guarda en `serverIdentitySecret`, dentro de `config/carpet428.json`. No hay que configurar nada.
 
-- **Consérvala** al actualizar el mod o al mover el servidor de máquina. Si cambia, todos los jugadores empiezan con un mapa vacío.
+- **Consérvala** al actualizar el mod o al mover el servidor de máquina. Si cambia, todos los jugadores empiezan con un mapa vacío y sus favoritos se vuelven a copiar de los de la dirección.
 - **No la publiques.** Es un secreto: a los clientes solo les llegan dos ids calculados a partir de ella, con los que no se puede averiguar la semilla.
 - **Si copias un servidor entero**, la copia tiene la misma identidad que el original y, con la misma semilla, los dos comparten mapa. Para darle una nueva:
   1. Para la copia.
