@@ -71,7 +71,7 @@ jobs:
           gh auth setup-git
           # Replaces a branch that an earlier, failed run left behind.
           git push --force origin "$branch"
-          if ! gh pr create --base "$GITHUB_REF_NAME" --head "$branch" --title "chore: versión $VERSION" \
+          if ! gh pr create --base "$GITHUB_REF_NAME" --head "$branch" --title "chore: versión $VERSION" --label release \
             --body "Sube \`mod_version\` a $VERSION. Fusionarla no publica nada: después, **Actions > Release** en \`$GITHUB_REF_NAME\`."; then
             echo "::error::The branch is ready, but GitHub refused the pull request. Open it at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$GITHUB_REF_NAME...$branch?expand=1"
             exit 1
