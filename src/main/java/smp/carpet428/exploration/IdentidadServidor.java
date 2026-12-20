@@ -132,8 +132,11 @@ public final class IdentidadServidor {
         else resolver(porSpawn, antigua);
     }
 
-    /** Fija el Mapa del anfitrión de un mundo de un jugador; los ids de su propio servidor no cuentan. */
-    public synchronized void resolverUnJugador(String mundo) { resolver(carpetaAntigua("sp:" + mundo)); }
+    /**
+     * Fija el Mapa del anfitrión de un mundo de un jugador: el de su carpeta y su semilla, para que un mundo recreado en la
+     * misma carpeta tenga otro. Hereda el antiguo, que iba solo por carpeta. Los ids de su propio servidor no cuentan.
+     */
+    public synchronized void resolverUnJugador(String mundo, long semilla) { resolver("sp-" + sha256(semilla + ":" + mundo), carpetaAntigua("sp:" + mundo)); }
 
     /** {@code origenes}: carpetas de las que puede heredar, por orden de preferencia. */
     private void resolver(String carpeta, String... origenes) {

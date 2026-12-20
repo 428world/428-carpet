@@ -84,11 +84,33 @@ class IdentidadServidorTest {
         assertNotEquals(mapa, entrar(PROXY, null, OTRO_SPAWN), "en la siguiente conexión cuenta el nuevo");
     }
 
+    private Mapa jugarSolo(String mundo, long semilla) {
+        identidad.olvidar();
+        identidad.resolverUnJugador(mundo, semilla);
+        return identidad.conexion().mapa();
+    }
+
     @Test
-    void enUnJugadorSeSigueUsandoLaCarpetaDeSiempreAunqueLleguenIds() {
+    void enUnJugadorLaMismaCarpetaConOtraSemillaEsOtroMapa() {
+        Mapa casa = jugarSolo("/mundos/Casa", 1);
+        assertNotEquals(casa, jugarSolo("/mundos/Casa", 2));
+        assertNotEquals(casa, jugarSolo("/mundos/Pruebas", 1), "otra carpeta con la misma semilla");
+        assertEquals(casa, jugarSolo("/mundos/Casa", 1), "al volver está el mismo");
+    }
+
+    @Test
+    void elAnfitrionNoUsaLosIdsDeSuPropioServidor() {
+        Mapa casa = jugarSolo("/mundos/Casa", 1);
+        identidad.olvidar();
         identidad.recibir(new Ids("mi-pc", "mi-mundo"));
-        identidad.resolverUnJugador("/mundos/Casa");
-        assertEquals(cache.resolve("4009e866301245a4"), identidad.conexion().mapa().carpeta());
+        identidad.resolverUnJugador("/mundos/Casa", 1);
+        assertEquals(casa, identidad.conexion().mapa());
+    }
+
+    @Test
+    void unInvitadoPorLanConservaElMapaAunqueCambieElPuerto() {
+        Ids anfitrion = new Ids("mi-pc", "mi-mundo");
+        assertEquals(entrar("192.168.1.10:51234", anfitrion), entrar("192.168.1.10:60001", anfitrion));
     }
 
     @Test
@@ -247,6 +269,21 @@ class IdentidadServidorTest {
         assertFalse(Files.exists(survival.carpeta()));
         assertEquals("servidor", Files.readString(antiguo.resolve("minecraft_overworld/0.0.0.bin")));
         assertEquals("cliente", Files.readString(antiguo.resolve("minecraft_overworld_cliente/0.0.0.bin")));
+    }
+
+    @Test
+    void unMundoQueYaExistiaHeredaSuMapaYUnoRecreadoEnSuCarpetaNo() throws IOException {
+        Path antiguo = cache.resolve("4009e866301245a4"); // El de /mundos/Casa en los discos de los jugadores.
+        guardar(antiguo.resolve("minecraft_overworld/0.0.0.bin"), "casa");
+        Path casa = jugarSolo("/mundos/Casa", 1).carpeta();
+        identidad.conexion().heredar();
+        assertEquals("casa", Files.readString(casa.resolve("minecraft_overworld/0.0.0.bin")));
+        assertFalse(Files.exists(antiguo), "se mueve, no se copia");
+
+        Path recreada = jugarSolo("/mundos/Casa", 2).carpeta();
+        identidad.conexion().heredar();
+        assertFalse(Files.exists(recreada));
+        assertEquals("casa", Files.readString(casa.resolve("minecraft_overworld/0.0.0.bin")));
     }
 
     @Test

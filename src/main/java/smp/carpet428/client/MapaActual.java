@@ -7,6 +7,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.storage.LevelData;
 import net.minecraft.world.level.storage.LevelResource;
@@ -65,10 +66,12 @@ public final class MapaActual {
      * ({@link #onSpawn}), que llega después.
      */
     private static void join(ClientPacketListener handler, Minecraft client) {
-        if (client.getSingleplayerServer() != null) {
-            String mundo = client.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().toString();
+        IntegratedServer anfitrion = client.getSingleplayerServer();
+        if (anfitrion != null) {
+            String mundo = anfitrion.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().toString();
             IDENTIDAD.fijarFavoritosDeUnJugador(mundo);
-            IDENTIDAD.resolverUnJugador(mundo);
+            // La semilla no cambia con el servidor en marcha, así que se puede leer desde el hilo del juego.
+            IDENTIDAD.resolverUnJugador(mundo, anfitrion.getWorldGenSettings().options().seed());
             MapTileCache.inherit(IDENTIDAD.conexion());
         } else IDENTIDAD.fijarFavoritosDeServidor(direccion(handler));
     }
