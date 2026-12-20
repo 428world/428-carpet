@@ -2,8 +2,10 @@ package smp.carpet428.exploration;
 
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -74,10 +76,16 @@ public final class Favoritos {
         } catch (Exception ignored) { }
     }
 
+    /** Escribe en un archivo aparte y lo pone en lugar del otro de una vez: un corte no deja a medias las listas de todos los servidores. */
     private void guardar() {
         try {
             Files.createDirectories(archivo.getParent());
-            Files.writeString(archivo, GSON.toJson(listas));
+            Path temp = Files.createTempFile(archivo.getParent(), archivo.getFileName().toString(), ".tmp");
+            try {
+                Files.writeString(temp, GSON.toJson(listas));
+                try { Files.move(temp, archivo, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
+                catch (AtomicMoveNotSupportedException e) { Files.move(temp, archivo, StandardCopyOption.REPLACE_EXISTING); }
+            } finally { Files.deleteIfExists(temp); }
         } catch (Exception ignored) { }
     }
 }

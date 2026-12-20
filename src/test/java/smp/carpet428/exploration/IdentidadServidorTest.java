@@ -121,11 +121,13 @@ class IdentidadServidorTest {
 
     @Test
     void laIdentidadNoPasaALaSiguienteConexion() {
-        entrar(PROXY, new Ids("survival", "mapa-survival"));
+        Mapa conIdentidad = entrar(PROXY, new Ids("survival", "mapa-survival"));
         identidad.olvidar();
         assertNull(identidad.conexion().mapa());
         identidad.resolverServidor(PROXY, SPAWN);
-        assertEquals(entrar(PROXY, null), identidad.conexion().mapa());
+        Mapa siguiente = identidad.conexion().mapa();
+        assertNotEquals(conIdentidad, siguiente);
+        assertEquals(entrar(PROXY, null), siguiente, "el de la dirección y el spawn");
     }
 
     @Test
