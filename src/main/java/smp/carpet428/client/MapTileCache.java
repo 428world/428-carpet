@@ -35,9 +35,11 @@ import smp.carpet428.exploration.MapPainter;
  */
 final class MapTileCache {
     private static final int MAX_TILES = 1024;
-    private static final int MAGIC = 0x428C0000 | MapPainter.FORMAT;
+    /** Cabecera de cada fichero: este prefijo y, en los 16 bits de abajo, el formato. */
+    private static final int MAGIC_PREFIX = 0x428C0000, MAGIC = MAGIC_PREFIX | MapPainter.FORMAT;
     /**
-     * Formato más antiguo que se sigue leyendo: el de 1.0.0 a 1.1.1, que guarda los píxeles igual. Al subir
+     * Formato más antiguo que se sigue leyendo: el de 1.0.0 a 1.1.1, que guarda los píxeles igual. Súbelo
+     * si cambia cómo se guardan en {@link smp.carpet428.exploration.MapTiles}: los de antes ya no se podrían leer. Al subir
      * {@link MapPainter#FORMAT} no se pierde lo guardado: se enseña y el servidor manda lo que haya pintado de otra forma.
      */
     private static final int OLDEST_FORMAT = 8;
@@ -98,7 +100,7 @@ final class MapTileCache {
         try (DataInputStream in = new DataInputStream(Files.newInputStream(f))) {
             int magic = in.readInt(), format = magic & 0xFFFF;
             if (magic == MAGIC) { long v = in.readLong(); return new Entry(v, in.readAllBytes()); }
-            if ((magic & 0xFFFF0000) == 0x428C0000 && format >= OLDEST_FORMAT && format < MapPainter.FORMAT) { in.readLong(); return new Entry(0, in.readAllBytes()); }
+            if ((magic & 0xFFFF0000) == MAGIC_PREFIX && format >= OLDEST_FORMAT && format < MapPainter.FORMAT) { in.readLong(); return new Entry(0, in.readAllBytes()); }
         } catch (IOException ignored) { }
         return null;
     }

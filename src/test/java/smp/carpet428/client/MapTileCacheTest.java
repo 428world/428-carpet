@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import smp.carpet428.exploration.MapPainter;
 
 /** Teselas guardadas en disco por el cliente, también las de versiones anteriores del mod. */
 class MapTileCacheTest {
@@ -23,7 +24,7 @@ class MapTileCacheTest {
 
     @Test
     void laTeselaDeAhoraConservaSuVersion() throws IOException {
-        MapTileCache.Entry e = MapTileCache.readFile(tesela(0x428C0009, 77));
+        MapTileCache.Entry e = MapTileCache.readFile(tesela(0x428C0000 | MapPainter.FORMAT, 77));
         assertEquals(77, e.version());
         assertArrayEquals(PIXELES, e.data());
     }
