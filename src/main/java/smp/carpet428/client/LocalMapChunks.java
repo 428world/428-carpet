@@ -130,7 +130,8 @@ public final class LocalMapChunks {
         MapPainter.paint(MapPainter.live(chunk), dimension, cols, 0, 0);
         Entry old = CHUNKS.get(key);
         boolean same = old != null && Arrays.equals(old.cols.colors, cols.colors) && Arrays.equals(old.cols.heights, cols.heights) && Arrays.equals(old.cols.flags, cols.flags);
-        if (!same | STORED.add(key)) ClientMapStore.chunkPainted(conexion, dimension, key, same ? old.cols : cols);
+        boolean unstored = STORED.add(key);
+        if (!same || unstored) ClientMapStore.chunkPainted(conexion, dimension, key, same ? old.cols : cols);
         if (same) return;
         CHUNKS.put(key, new Entry(cols));
         CHANGED.add(key);

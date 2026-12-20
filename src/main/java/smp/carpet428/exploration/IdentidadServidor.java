@@ -72,9 +72,11 @@ public final class IdentidadServidor {
 
     // ---------- En el servidor ----------
 
+    private static final SecureRandom RANDOM = new SecureRandom();
+
     /** Secreto aleatorio para un servidor que aún no lo tiene. */
     public static String nuevoSecreto() {
-        byte[] b = new byte[32]; new SecureRandom().nextBytes(b);
+        byte[] b = new byte[32]; RANDOM.nextBytes(b);
         return HexFormat.of().formatHex(b);
     }
 

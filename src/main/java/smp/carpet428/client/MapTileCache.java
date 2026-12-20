@@ -124,7 +124,8 @@ final class MapTileCache {
     /** Lee del disco en el hilo de lectura, cuando haya terminado {@code before}. */
     private static <T> T afterInheriting(Future<?> before, Supplier<T> read) {
         try { before.get(); }
-        catch (InterruptedException | ExecutionException e) { return null; }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); return null; }
+        catch (ExecutionException e) { return null; }
         MOVING.readLock().lock();
         try { return read.get(); } finally { MOVING.readLock().unlock(); }
     }
