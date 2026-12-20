@@ -63,11 +63,12 @@ El mapa que ves se guarda en tu PC (`.minecraft/carpet428/map-cache`). Cada serv
 | --- | --- |
 | Servidor con una versión de 428 Carpet que manda su identidad | El servidor y la semilla del mundo. Da igual por qué dirección entres. |
 | Servidor sin el mod o con una versión anterior | La dirección con la que entras. |
-| Un jugador | La carpeta del mundo. |
+| Un jugador, también si abres el mundo a LAN | La carpeta del mundo y su semilla. |
+| Invitado en un mundo abierto a LAN | Lo mismo que en un servidor: la identidad que manda el anfitrión si tiene el mod. Da igual que cambie el puerto. |
 
 - Cambiar de dimensión no cambia de mapa: el Overworld, el Nether y el End de un mundo van juntos.
-- Si el servidor empieza una temporada con otra semilla, el mapa empieza vacío.
-- **El mapa que ya tenías** de una dirección, guardado con una versión anterior, se lo queda el primer servidor con identidad al que entres por ella. Los demás empiezan vacíos. Si ese mapa ya mezclaba terreno de varios servidores, sigue mezclado.
+- Si el servidor empieza una temporada con otra semilla, el mapa empieza vacío. En un jugador pasa lo mismo si borras un mundo y creas otro en la misma carpeta con otra semilla.
+- **El mapa que ya tenías** de una dirección, guardado con una versión anterior, se lo queda el primer servidor con identidad al que entres por ella. Los demás empiezan vacíos. Si ese mapa ya mezclaba terreno de varios servidores, sigue mezclado. En un jugador, cada mundo se queda con el que tenía guardado por su carpeta la primera vez que entras en él.
 
 ### Waypoints fijados y favoritos
 
