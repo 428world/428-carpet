@@ -78,7 +78,8 @@ public final class CarpetRulesScreen extends UiScreen {
         Map.entry("endermanGriefing", "Mundo y mecánicas"),
         Map.entry("cameraMode", "Mundo y mecánicas"),
         Map.entry("carefulBreak", "Mundo y mecánicas"),
-        Map.entry("updateSuppressionCrashFix", "Mundo y mecánicas")
+        Map.entry("updateSuppressionCrashFix", "Mundo y mecánicas"),
+        Map.entry("unlockAllRecipes", "Mundo y mecánicas")
     );
 
     private enum Kind { BOOL, ENUM, TEXT }

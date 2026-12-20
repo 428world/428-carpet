@@ -30,7 +30,7 @@ Interfaz visual para buscar, filtrar y modificar en vivo todas las reglas de **F
   - `Bots` (`reloadFakePlayers`, `editBotInventory`)
   - `HUD y menú` (`allowPlayerExploration`)
   - `Comandos` (`commandDimension`, `commandHat`)
-  - `Mundo y mecánicas` (`cameraMode`, `carefulBreak`, `updateSuppressionCrashFix`, `phantomSpawning`, `endermanGriefing`, `aeStackableShulkersFixes`)
+  - `Mundo y mecánicas` (`cameraMode`, `carefulBreak`, `updateSuppressionCrashFix`, `phantomSpawning`, `endermanGriefing`, `aeStackableShulkersFixes`, `unlockAllRecipes`)
   - `Feature` (`instamineDeepslate`, `allowUnlimitedPlayerSpeed`, `naturalIceFormation`)
 
 ### Buscador Superior
