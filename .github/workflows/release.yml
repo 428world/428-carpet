@@ -1,0 +1,225 @@
+name: Release
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# One release at a time, and never stop one halfway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash # Also stops when a command inside a pipe fails.
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Stop unless a maintainer started this
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # .permission says "write" for maintainers, so read .role_name.
+          role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .role_name)
+          if [[ "$role" != admin && "$role" != maintain ]]; then
+            echo "::error::Only maintainers and admins can release."
+            exit 1
+          fi
+      - name: checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0 # The notes need the history and the tags.
+          persist-credentials: false
+      - name: Check the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          property() { sed -n "s/^$1=//p" gradle.properties | tr -d '\r'; }
+          mod=$(property mod_version)
+          minecraft=$(property minecraft_version)
+          if [[ ! "$mod" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "$minecraft" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+            echo "::error::gradle.properties has no valid version: $mod+$minecraft"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" != "refs/heads/$minecraft" ]]; then
+            echo "::error::Run this workflow on $minecraft, not on $GITHUB_REF_NAME."
+            exit 1
+          fi
+          version="$mod+$minecraft"
+          tag="v$version"
+
+          gh release list --limit 1000 --json tagName,isDraft --jq '.[] | select(.isDraft | not) | .tagName' > "$RUNNER_TEMP/published"
+          if grep -Fxq -- "$tag" "$RUNNER_TEMP/published"; then
+            echo "::error::$tag is already released. Raise mod_version in a pull request first."
+            exit 1
+          fi
+          # A failed release can leave its tag behind. It is only safe to reuse on the same commit.
+          if tagged=$(git rev-parse -q --verify "refs/tags/$tag^{commit}") && [[ "$tagged" != "$GITHUB_SHA" ]]; then
+            echo "::error::$tag already exists on another commit. Raise mod_version in a pull request first."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Write the release notes
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          property() { sed -n "s/^$1=//p" gradle.properties | tr -d '\r'; }
+          previous=
+          while read -r candidate; do
+            if git merge-base --is-ancestor "refs/tags/$candidate" HEAD; then
+              previous=$candidate
+              break
+            fi
+          done < "$RUNNER_TEMP/published"
+          # Pull requests are squashed, so each commit title is a pull request title.
+          git log --first-parent --format=%s "${previous:+refs/tags/$previous..}HEAD" > "$RUNNER_TEMP/titles"
+
+          section() {
+            [[ -n "$2" ]] || return 0
+            printf '### %s\n\n' "$1"
+            sed -E 's/^[a-z]+(\([^)]*\))?!?: *//' <<< "$2" | awk '{ print "- " toupper(substr($0, 1, 1)) substr($0, 2) }'
+            echo
+          }
+          titles() { grep -E "$@" "$RUNNER_TEMP/titles" || true; }
+          {
+            section Novedades "$(titles '^feat(\([^)]*\))?!?:')"
+            section Arreglos "$(titles '^fix(\([^)]*\))?!?:')"
+            section "Otros cambios" "$(titles -v '^(feat|fix|docs|chore|refactor|test|ci|build|style)(\([^)]*\))?!?:')"
+            printf '### Requisitos\n\n'
+            echo "- Minecraft $(property minecraft_version)"
+            echo "- Fabric Loader $(property loader_version) o superior"
+            echo "- Fabric API $(property fabric_api_version)"
+            echo "- Carpet $(property carpet_core_version)"
+            if [[ -n "$previous" ]]; then
+              printf '\n[Cambios completos](%s)\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/${previous/+/%2B}...${TAG/+/%2B}"
+            fi
+          } > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: notes
+          path: notes.md
+          if-no-files-found: error
+          overwrite: true
+
+  # Gradle runs code from the repo, so this job must never get the key of the app.
+  build:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: validate gradle wrapper
+        uses: gradle/actions/wrapper-validation@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
+      - name: setup jdk
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          java-version: '25'
+          distribution: 'microsoft'
+      - name: build
+        run: |
+          chmod +x ./gradlew
+          ./gradlew build
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: jar
+          path: build/libs/carpet428-${{ needs.check.outputs.version }}.jar
+          if-no-files-found: error
+          overwrite: true
+
+  # No checkout here: this job has the key, so it only runs the code in this file.
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Stop unless a maintainer started this
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # "Re-run failed jobs" skips the check job, and somebody else can select it.
+          role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .role_name)
+          if [[ "$role" != admin && "$role" != maintain ]]; then
+            echo "::error::Only maintainers and admins can release."
+            exit 1
+          fi
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          path: release
+      - name: Publish the release as the GitHub App
+        env:
+          APP_ID: ${{ vars.RELEASE_APP_ID }}
+          APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          IS_DEFAULT_BRANCH: ${{ github.ref_name == github.event.repository.default_branch }}
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          jar="release/jar/carpet428-$VERSION.jar"
+
+          base64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          now=$(date +%s)
+          header=$(printf '{"alg":"RS256","typ":"JWT"}' | base64url)
+          claims=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 300))" "$APP_ID" | base64url)
+          signature=$(printf '%s' "$header.$claims" | openssl dgst -sha256 -sign <(printf '%s\n' "$APP_KEY") -binary | base64url)
+          jwt="$header.$claims.$signature"
+          echo "::add-mask::$jwt"
+          installation=$(gh api "repos/$GITHUB_REPOSITORY/installation" -H "Authorization: Bearer $jwt" --jq .id)
+          token=$(gh api "app/installations/$installation/access_tokens" -H "Authorization: Bearer $jwt" \
+            -f "repositories[]=${GITHUB_REPOSITORY#*/}" -f "permissions[contents]=write" --jq .token)
+          echo "::add-mask::$token"
+          export GH_TOKEN=$token
+
+          releases() { gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | $1"; }
+          published=$(releases 'select(.draft | not) | .id')
+          if [[ -n "$published" ]]; then
+            echo "::error::$TAG is already released."
+            exit 1
+          fi
+
+          # Tag the commit that was built, even if the branch has moved on. An earlier attempt may have tagged it.
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/${TAG/+/%2B}" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")
+          if [[ -z "$tagged" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" --jq .ref
+          elif [[ "$tagged" != "$GITHUB_SHA" ]]; then
+            echo "::error::$TAG already exists on another commit."
+            exit 1
+          fi
+
+          # A draft from a failed attempt can lack the JAR.
+          drafts=$(releases .id)
+          for draft in $drafts; do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$draft"
+          done
+
+          # 428-pack finds releases by their target branch, so it must not be a commit.
+          gh release create "$TAG" "$jar" --draft --verify-tag --target "$GITHUB_REF_NAME" \
+            --title "carpet428 ${VERSION%%+*} para ${VERSION#*+}" --notes-file release/notes/notes.md
+
+          # An immutable release cannot be fixed later, so check the JAR before publishing.
+          uploaded=$(releases '.assets[].digest')
+          if [[ "$uploaded" != "sha256:$(sha256sum "$jar" | cut -d ' ' -f 1)" ]]; then
+            echo "::error::The draft does not have the JAR that was built."
+            exit 1
+          fi
+          gh release edit "$TAG" --verify-tag --draft=false --latest="$IS_DEFAULT_BRANCH"

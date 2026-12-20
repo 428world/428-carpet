@@ -7,13 +7,11 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.TreeSet;
-import net.fabricmc.loader.api.FabricLoader;
 import smp.carpet428.config.Carpet428Config;
 import smp.carpet428.config.AllowedGenerationArea;
 
 /** Keeps the ExplorerManager selection files as a derived view of configured regions. */
 public final class ExplorationSelectionExporter {
-    private static final Path DIRECTORY = FabricLoader.getInstance().getConfigDir();
     private static final List<Target> TARGETS = List.of(
         new Target("minecraft:overworld", "ExplorerManagerOverworldSelection.csv"),
         new Target("minecraft:the_nether", "ExplorerManagerNetherSelection.csv"),
@@ -22,9 +20,9 @@ public final class ExplorationSelectionExporter {
 
     private ExplorationSelectionExporter() {}
 
-    public static void exportAll() throws IOException {
-        Files.createDirectories(DIRECTORY);
-        for (Target target : TARGETS) write(DIRECTORY.resolve(target.fileName()), target.dimension());
+    public static void exportAll(Path directory) throws IOException {
+        Files.createDirectories(directory);
+        for (Target target : TARGETS) write(directory.resolve(target.fileName()), target.dimension());
     }
 
     private static void write(Path file, String dimension) throws IOException {

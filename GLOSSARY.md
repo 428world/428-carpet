@@ -47,3 +47,19 @@ _Avoid_: placement, syncmatic
 **Emparejamiento**:
 La relación entre un **Proyecto** y su **Plano compartido**, por la que los cambios de uno llegan al otro.
 _Avoid_: enlace, link, vínculo
+
+## Mapa
+
+**Mapa**:
+El terreno que un jugador ve en la **Sección** del mapa de exploración. Cada mundo de cada servidor tiene el suyo, y nunca se mezclan.
+_Avoid_: minimapa, caché
+
+**Identidad del servidor**:
+Lo que distingue a un servidor de los demás aunque se entre a todos por la misma dirección, como detrás de un proxy.
+_Avoid_: dirección, IP, nombre del servidor
+
+## Favoritos
+
+**Favoritos**:
+Lo que un jugador marca para tenerlo a mano: los waypoints fijados en el dock, las reglas favoritas y los paquetes de acciones favoritos. Son de cada servidor, según su **Identidad del servidor**, o de cada mundo en un jugador, y se conservan en una temporada nueva.
+_Avoid_: marcadores, pines

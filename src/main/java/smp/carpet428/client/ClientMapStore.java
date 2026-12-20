@@ -6,12 +6,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
+import smp.carpet428.exploration.IdentidadServidor.Conexion;
+import smp.carpet428.exploration.IdentidadServidor.Mapa;
 import smp.carpet428.exploration.MapPainter;
 import smp.carpet428.exploration.MapTiles;
 
 /**
  * Mapa guardado por el propio cliente (regla mapSource en client), como los minimapas: cada chunk que el cliente pinta se
- * copia en las teselas de todos los niveles y se guarda en disco, separado por servidor o mundo, para siempre.
+ * copia en las teselas de todos los niveles y se guarda en disco, separado por Mapa, para siempre.
  * Las teselas son las mismas que las que manda el servidor: cada chunk pintado se copia encima de lo que hubiera.
  */
 final class ClientMapStore {
@@ -19,10 +21,15 @@ final class ClientMapStore {
     static final String LEGACY_SUFFIX = "#cliente";
     /** Cada cuánto se escriben los chunks pendientes. */
     private static final long FLUSH_MS = 2_000;
+    /**
+     * Chunks que esperan como mucho mientras no se sabe de qué Mapa son. El spawn llega antes que los chunks, así que solo
+     * se alcanza en un servidor que nunca lo mande: ahí no hay Mapa, y se sueltan los más viejos para no llenar la memoria.
+     */
+    private static final int MAX_WAITING = 8192;
 
-    private record Pending(String world, String dimension) { }
+    private record Pending(Conexion conexion, String dimension) { }
 
-    /** Chunks pintados y aún sin guardar, por mundo y dimensión. Las columnas no cambian una vez pintadas. */
+    /** Chunks pintados y aún sin guardar, por la conexión en la que se pintaron y dimensión. Las columnas no cambian una vez pintadas. */
     private static final Map<Pending, Map<Long, MapPainter.Columns>> PENDING = new LinkedHashMap<>();
     private static long lastFlush;
 
@@ -31,8 +38,10 @@ final class ClientMapStore {
     /** Dimensión con la que se guardan en la caché las teselas del mapa de cliente (la misma que las del servidor). */
     static String cacheDimension(String dimension) { return MapPainter.realDimension(dimension); }
 
-    static void chunkPainted(String dimension, long chunk, MapPainter.Columns cols) {
-        PENDING.computeIfAbsent(new Pending(MapTileCache.world(), dimension), k -> new HashMap<>()).put(chunk, cols);
+    static void chunkPainted(Conexion conexion, String dimension, long chunk, MapPainter.Columns cols) {
+        Map<Long, MapPainter.Columns> chunks = PENDING.computeIfAbsent(new Pending(conexion, dimension), k -> new LinkedHashMap<>());
+        chunks.put(chunk, cols);
+        if (conexion.mapa() == null && chunks.size() > MAX_WAITING) chunks.remove(chunks.keySet().iterator().next());
     }
 
     static void tick() {
@@ -42,11 +51,19 @@ final class ClientMapStore {
         flush();
     }
 
-    /** Escribe ya todo lo pendiente (también al salir del mundo). */
+    /**
+     * Escribe ya todo lo pendiente (también al salir del mundo), cada cosa en el Mapa de su conexión. Lo de la conexión en
+     * curso espera en memoria mientras no se sepa cuál es; si ya acabó sin saberse, se descarta.
+     */
     static void flush() {
         if (PENDING.isEmpty()) return;
-        for (var e : PENDING.entrySet()) {
-            String world = e.getKey().world(), dim = cacheDimension(e.getKey().dimension());
+        for (var it = PENDING.entrySet().iterator(); it.hasNext(); ) {
+            var e = it.next();
+            Mapa mapa = e.getKey().conexion().mapa();
+            if (mapa == null && e.getKey().conexion() == ConexionActual.conexion()) continue;
+            it.remove();
+            if (mapa == null) continue;
+            String dim = cacheDimension(e.getKey().dimension());
             Map<Long, MapPainter.Columns> chunks = e.getValue();
             for (int level = 0; level <= MapTiles.MAX_LEVEL; level++) {
                 int size = MapTiles.blocks(level);
@@ -59,17 +76,16 @@ final class ClientMapStore {
                 for (var t : byTile.entrySet()) {
                     int tx = MapTiles.unpackX(t.getKey()), tz = MapTiles.unpackZ(t.getKey());
                     List<Map.Entry<Long, MapPainter.Columns>> list = t.getValue();
-                    MapTileCache.update(world, dim, lv, tx, tz, cols -> {
+                    MapTileCache.update(mapa, dim, lv, tx, tz, cols -> {
                         boolean changed = false;
                         for (var c : list) changed |= overlay(cols, lv, tx, tz, c.getKey(), c.getValue());
                         return changed;
                     }, cols -> {
-                        if (Minecraft.getInstance().gui.screen() instanceof ExplorationMapScreen screen) screen.clientTileSaved(world, dim, lv, tx, tz, cols);
+                        if (Minecraft.getInstance().gui.screen() instanceof ExplorationMapScreen screen) screen.clientTileSaved(mapa, dim, lv, tx, tz, cols);
                     });
                 }
             }
         }
-        PENDING.clear();
     }
 
     /** Guarda lo pendiente y suelta la memoria del guardado (al salir del mundo o cambiar de dimensión). */

@@ -9,31 +9,34 @@ import com.google.gson.annotations.SerializedName;
 import net.fabricmc.loader.api.FabricLoader;
 import smp.carpet428.Carpet428;
 import smp.carpet428.exploration.ExplorationSelectionExporter;
+import smp.carpet428.exploration.IdentidadServidor;
 
 import java.io.IOException;
-import java.io.Writer;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 public final class Carpet428Config {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting()
         .registerTypeAdapter(AllowedGenerationArea.class, (JsonDeserializer<AllowedGenerationArea>)(json, type, context) -> {
-            JsonObject obj = json.getAsJsonObject();
-            String name = obj.get("name").getAsString();
-            String dim = obj.has("dimension") ? obj.get("dimension").getAsString() : "minecraft:overworld";
-            if (obj.has("minChunkX")) {
-                return new AllowedGenerationArea(name, dim,
-                    obj.get("minChunkX").getAsInt(), obj.get("minChunkZ").getAsInt(),
-                    obj.get("maxChunkX").getAsInt(), obj.get("maxChunkZ").getAsInt());
-            }
-            int cx = obj.get("centerX").getAsInt(), cz = obj.get("centerZ").getAsInt(), s = obj.has("size") ? obj.get("size").getAsInt() : 0;
-            return AllowedGenerationArea.fromCenter(name, dim, cx, cz, s);
+            try { return readArea(json.getAsJsonObject()); }
+            catch (RuntimeException e) { throw new JsonParseException("Área mal escrita: " + json, e); } // Falta un campo o no es del tipo que toca.
         })
         .create();
-    private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("carpet428.json");
+    private static Path configPath = FabricLoader.getInstance().getConfigDir().resolve("carpet428.json");
 
     private static List<AllowedGenerationArea> allowedGenerationAreas = List.of();
     /** Teselas del mapa pedidas a la vez. Antes era 2; un 2 guardado se toma como el valor por defecto viejo y pasa a 8. */
@@ -46,38 +49,70 @@ public final class Carpet428Config {
     /** Token de la Cuenta del servidor (ADR 0004): lee el Tablero para quien no inicia sesión. Secreto: lo pone a mano un admin y nunca sale del servidor. */
     private static String trelloToken = "";
 
+    /** De él salen los ids de la Identidad del servidor (ADR 0005). Vacío si en esta sesión no hay identidad. */
+    private static volatile String serverIdentitySecret = "";
+    /** El archivo existe pero no se pudo leer: no se escribe encima, para no perder el secreto. */
+    private static boolean unreadable;
+
     private Carpet428Config() {
     }
 
-    public static void load() {
-        if (Files.notExists(CONFIG_PATH)) {
+    private static AllowedGenerationArea readArea(JsonObject obj) {
+        String name = obj.get("name").getAsString();
+        String dim = obj.has("dimension") ? obj.get("dimension").getAsString() : "minecraft:overworld";
+        if (obj.has("minChunkX")) {
+            return new AllowedGenerationArea(name, dim,
+                obj.get("minChunkX").getAsInt(), obj.get("minChunkZ").getAsInt(),
+                obj.get("maxChunkX").getAsInt(), obj.get("maxChunkZ").getAsInt());
+        }
+        int cx = obj.get("centerX").getAsInt(), cz = obj.get("centerZ").getAsInt(), s = obj.has("size") ? obj.get("size").getAsInt() : 0;
+        return AllowedGenerationArea.fromCenter(name, dim, cx, cz, s);
+    }
+
+    public static void load() { loadFrom(configPath); }
+
+    static void loadFrom(Path path) {
+        configPath = path;
+        unreadable = false;
+        serverIdentitySecret = "";
+        if (Files.notExists(configPath)) {
             allowedGenerationAreas = List.of();
             mapMaxRequests = DEFAULT_MAP_MAX_REQUESTS;
             trelloApiKey = "";
             tableroBoardId = "";
             trelloToken = "";
-            save();
-            exportSelections();
+            createServerIdentity();
             return;
         }
 
         try {
-            String raw = Files.readString(CONFIG_PATH);
+            String raw = Files.readString(configPath);
             boolean migrated = raw.contains("\"centerX\"");
             ConfigData configData = GSON.fromJson(raw, ConfigData.class);
-            allowedGenerationAreas = sanitize(configData == null ? null : configData.allowedGenerationAreas);
-            mapMaxRequests = clampMapMaxRequests(configData == null || configData.mapMaxRequests == 2 ? DEFAULT_MAP_MAX_REQUESTS : configData.mapMaxRequests);
-            trelloApiKey = configData == null || configData.trelloApiKey == null ? "" : configData.trelloApiKey.strip();
-            tableroBoardId = configData == null || configData.tableroBoardId == null ? "" : configData.tableroBoardId.strip();
-            trelloToken = configData == null || configData.trelloToken == null ? "" : configData.trelloToken.strip();
+            if (configData == null) throw new JsonParseException("El archivo está vacío");
+            allowedGenerationAreas = sanitize(configData.allowedGenerationAreas);
+            mapMaxRequests = clampMapMaxRequests(configData.mapMaxRequests == 2 ? DEFAULT_MAP_MAX_REQUESTS : configData.mapMaxRequests);
+            trelloApiKey = configData.trelloApiKey == null ? "" : configData.trelloApiKey.strip();
+            tableroBoardId = configData.tableroBoardId == null ? "" : configData.tableroBoardId.strip();
+            trelloToken = configData.trelloToken == null ? "" : configData.trelloToken.strip();
+            serverIdentitySecret = configData.serverIdentitySecret == null ? "" : configData.serverIdentitySecret.strip();
+            if (serverIdentitySecret.isEmpty()) createServerIdentity();
             // Escribe las claves nuevas en archivos antiguos para que el admin vea dónde van la API key y el token.
-            if (configData != null && (configData.trelloApiKey == null || configData.tableroBoardId == null || configData.trelloToken == null)) save();
+            else if (configData.trelloApiKey == null || configData.tableroBoardId == null || configData.trelloToken == null) save();
             exportSelections();
             if (migrated && !allowedGenerationAreas.isEmpty()) { save(); Carpet428.LOGGER.info("Configuración de áreas migrada al nuevo formato (minChunk/maxChunk)."); }
         } catch (IOException | JsonParseException exception) {
             allowedGenerationAreas = List.of();
-            Carpet428.LOGGER.error("Failed to read config from {}", CONFIG_PATH, exception);
+            unreadable = true;
+            Carpet428.LOGGER.error("Failed to read config from {}", configPath, exception);
+            Carpet428.LOGGER.error("Arregla {} y reinicia el servidor. Mientras tanto no se guardan cambios en él y el servidor no manda su identidad a los clientes.", configPath);
         }
+    }
+
+    /** Genera el secreto. Si no se puede guardar no se usa: cambiaría en cada arranque y los jugadores perderían su Mapa. */
+    private static void createServerIdentity() {
+        serverIdentitySecret = IdentidadServidor.nuevoSecreto();
+        if (!save()) serverIdentitySecret = "";
     }
 
     public static List<AllowedGenerationArea> getAllowedGenerationAreas() {
@@ -98,6 +133,9 @@ public final class Carpet428Config {
     /** El token de la Cuenta del servidor. Solo para {@link smp.carpet428.tablero.TableroServicio}: nunca se manda ni se escribe en logs. */
     public static String getTrelloToken() { return trelloToken; }
 
+    /** El secreto de la Identidad del servidor. Solo para {@link IdentidadServidor#ids}: nunca se manda ni se escribe en logs. */
+    public static String getServerIdentitySecret() { return serverIdentitySecret; }
+
     /** Si el servidor puede leer el Tablero: API key, token y Tablero puestos. */
     public static boolean tableroListo() { return !trelloApiKey.isEmpty() && !trelloToken.isEmpty() && !tableroBoardId.isEmpty(); }
 
@@ -113,11 +151,19 @@ public final class Carpet428Config {
 
         List<AllowedGenerationArea> updatedAreas = new ArrayList<>(allowedGenerationAreas);
         updatedAreas.add(normalize(area));
-        allowedGenerationAreas = List.copyOf(updatedAreas);
-        save();
-        return true;
+        return saveAreas(updatedAreas);
     }
 
+    /** Cambia las áreas y las guarda. Si no se pueden guardar se quedan como estaban y devuelve {@code false}. */
+    private static boolean saveAreas(List<AllowedGenerationArea> areas) {
+        List<AllowedGenerationArea> previous = allowedGenerationAreas;
+        allowedGenerationAreas = List.copyOf(areas);
+        if (save()) return true;
+        allowedGenerationAreas = previous;
+        return false;
+    }
+
+    /** Devuelve el área quitada, o {@code null} si no estaba o no se pudo guardar el cambio. */
     public static AllowedGenerationArea removeAllowedGenerationAreaByName(String name) {
         if (name == null || name.isBlank()) {
             return null;
@@ -128,9 +174,7 @@ public final class Carpet428Config {
             AllowedGenerationArea area = updatedAreas.get(i);
             if (area.name().equals(name)) {
                 updatedAreas.remove(i);
-                allowedGenerationAreas = List.copyOf(updatedAreas);
-                save();
-                return area;
+                return saveAreas(updatedAreas) ? area : null;
             }
         }
 
@@ -153,9 +197,7 @@ public final class Carpet428Config {
                 return false;
             }
             updatedAreas.set(i, normalize(replacement));
-            allowedGenerationAreas = List.copyOf(updatedAreas);
-            save();
-            return true;
+            return saveAreas(updatedAreas);
         }
         return false;
     }
@@ -184,14 +226,16 @@ public final class Carpet428Config {
         return List.copyOf(matchingAreas);
     }
 
-    public static void save() {
-        writeConfig(new ConfigData(allowedGenerationAreas, mapMaxRequests, trelloApiKey, trelloToken, tableroBoardId));
-        exportSelections();
+    /** Devuelve si se pudo escribir el archivo. Si no, tampoco se tocan las selecciones, que salen de él. */
+    public static boolean save() {
+        boolean written = writeConfig(new ConfigData(allowedGenerationAreas, mapMaxRequests, trelloApiKey, trelloToken, tableroBoardId, serverIdentitySecret));
+        if (written) exportSelections();
+        return written;
     }
 
     private static void exportSelections() {
         try {
-            ExplorationSelectionExporter.exportAll();
+            ExplorationSelectionExporter.exportAll(configPath.getParent());
         } catch (IOException exception) {
             Carpet428.LOGGER.error("Failed to export exploration selections", exception);
         }
@@ -231,15 +275,54 @@ public final class Carpet428Config {
         return Optional.empty();
     }
 
-    private static void writeConfig(ConfigData configData) {
-        try {
-            Files.createDirectories(CONFIG_PATH.getParent());
-            try (Writer writer = Files.newBufferedWriter(CONFIG_PATH)) {
-                GSON.toJson(configData, writer);
-            }
-        } catch (IOException exception) {
-            Carpet428.LOGGER.error("Failed to write config to {}", CONFIG_PATH, exception);
+    private static boolean writeConfig(ConfigData configData) {
+        if (unreadable) {
+            Carpet428.LOGGER.warn("No se guarda la configuración: {} no se pudo leer al arrancar.", configPath);
+            return false;
         }
+        try {
+            replaceFile(configPath, GSON.toJson(configData));
+            return true;
+        } catch (IOException exception) {
+            Carpet428.LOGGER.error("Failed to write config to {}", configPath, exception);
+            return false;
+        }
+    }
+
+    /** Escribe el texto en un archivo aparte y lo pone en lugar del otro de una vez: un corte o un disco lleno no lo dejan a medias. */
+    private static void replaceFile(Path file, String text) throws IOException {
+        // Si es un enlace se cambia su destino, que puede no existir todavía.
+        if (Files.isSymbolicLink(file)) file = Files.exists(file) ? file.toRealPath() : file.resolveSibling(Files.readSymbolicLink(file));
+        Files.createDirectories(file.getParent());
+        Path temp = Files.createTempFile(file.getParent(), file.getFileName().toString(), ".tmp"); // Solo lo puede leer quien lo crea.
+        try {
+            try (FileChannel channel = FileChannel.open(temp, StandardOpenOption.WRITE)) {
+                ByteBuffer bytes = StandardCharsets.UTF_8.encode(text);
+                while (bytes.hasRemaining()) channel.write(bytes);
+                channel.force(true);
+            }
+            if (Files.exists(file)) copyPermissions(file, temp);
+            try { Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
+            catch (AtomicMoveNotSupportedException e) { Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING); }
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+
+    private static void copyPermissions(Path from, Path to) throws IOException {
+        PosixFileAttributeView source = Files.getFileAttributeView(from, PosixFileAttributeView.class), target = Files.getFileAttributeView(to, PosixFileAttributeView.class);
+        if (source == null || target == null) return; // Windows: hereda los de la carpeta.
+        PosixFileAttributes original = source.readAttributes();
+        Set<PosixFilePermission> permissions = EnumSet.noneOf(PosixFilePermission.class);
+        permissions.addAll(original.permissions());
+        try { if (!original.owner().equals(target.readAttributes().owner())) target.setOwner(original.owner()); }
+        catch (IOException ignored) { } // Solo puede root.
+        try { if (!original.group().equals(target.readAttributes().group())) target.setGroup(original.group()); }
+        catch (IOException e) {
+            // Los permisos de grupo eran para otro grupo: al de ahora no se le dan.
+            permissions.removeAll(EnumSet.of(PosixFilePermission.GROUP_READ, PosixFilePermission.GROUP_WRITE, PosixFilePermission.GROUP_EXECUTE));
+        }
+        target.setPermissions(permissions);
     }
 
     private static final class ConfigData {
@@ -253,13 +336,16 @@ public final class Carpet428Config {
         private final String trelloToken;
         @SerializedName("tableroBoardId")
         private final String tableroBoardId;
+        @SerializedName("serverIdentitySecret")
+        private final String serverIdentitySecret;
 
-        private ConfigData(List<AllowedGenerationArea> allowedGenerationAreas, int mapMaxRequests, String trelloApiKey, String trelloToken, String tableroBoardId) {
+        private ConfigData(List<AllowedGenerationArea> allowedGenerationAreas, int mapMaxRequests, String trelloApiKey, String trelloToken, String tableroBoardId, String serverIdentitySecret) {
             this.allowedGenerationAreas = allowedGenerationAreas == null ? List.of() : List.copyOf(allowedGenerationAreas);
             this.mapMaxRequests = clampMapMaxRequests(mapMaxRequests);
             this.trelloApiKey = trelloApiKey;
             this.trelloToken = trelloToken;
             this.tableroBoardId = tableroBoardId;
+            this.serverIdentitySecret = serverIdentitySecret;
         }
     }
 }

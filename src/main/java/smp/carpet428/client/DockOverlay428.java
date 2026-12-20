@@ -67,7 +67,6 @@ public final class DockOverlay428 {
     private static final int TODO_LINE_H = 10;
     private static final int TODO_ITEM_GAP = 4;
 
-    private static final int AMBER = 0xFFF0B44C;
     private static final int RED = 0xFFE55353;
     private static final int OP_VIOLET = 0xFFB48CFF;
     private static final int OP_BORDER = 0xFF4B3A73;
@@ -346,8 +345,8 @@ public final class DockOverlay428 {
             }
             String mode = cachedState.carefulBreakMode == null ? "off" : cachedState.carefulBreakMode;
             int accent = switch (mode) {
-                case "sneak" -> 0xFFF6E66D;
-                case "always" -> 0xFFE69A28;
+                case "sneak" -> Theme428.BRAND_LIGHT;
+                case "always" -> Theme428.BRAND;
                 default -> 0;
             };
             boolean active = !"off".equals(mode);
@@ -730,7 +729,7 @@ public final class DockOverlay428 {
             int bw = f.main ? f.mainW : SIDE_W;
             int by = f.main ? f.mainY + f.mainH : f.sideY + f.sideH;
             int barW = Math.round((bw - 2) * progress);
-            if (barW > 0) c.fill(bx + 1, by - 2, bx + 1 + barW, by - 1, AMBER);
+            if (barW > 0) c.fill(bx + 1, by - 2, bx + 1 + barW, by - 1, Theme428.BRAND);
         }
 
         List<Component> tip = hovered != null ? tooltipFor(client, f, hovered) : null;
@@ -855,7 +854,7 @@ public final class DockOverlay428 {
         Theme428.drawCard(c, b.x, b.y, b.w, b.h, over ? Theme428.CARD_SELECTED : Theme428.CARD_BG, border);
         if (over) c.fill(b.x + 1, b.y + 1, b.x + b.w - 1, b.y + 2, op ? OP_VIOLET : Theme428.TEXT_PRIMARY);
         if (t.key != null) c.text(tr, t.key, b.x + 4, b.y + 4, op ? OP_VIOLET : Theme428.TEXT_MUTED, false);
-        if (t.rule != null) c.fill(b.x + b.w - 6, b.y + 4, b.x + b.w - 3, b.y + 7, AMBER);
+        if (t.rule != null) c.fill(b.x + b.w - 6, b.y + 4, b.x + b.w - 3, b.y + 7, Theme428.BRAND);
         c.item(t.icon, b.x + (b.w - 16) / 2, b.y + 4);
         c.text(tr, t.label, b.x + (b.w - tr.width(t.label)) / 2, b.y + 23,
             over ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
@@ -884,10 +883,10 @@ public final class DockOverlay428 {
     }
 
     private static void renderSmallButton(GuiGraphicsExtractor c, Font tr, Btn b, String glyph, boolean over, boolean on) {
-        int bg = on ? 0xFF2A2416 : (over ? 0xFF2C2C36 : 0xFF17171D);
-        int border = on ? AMBER : (over ? Theme428.TEXT_PRIMARY : Theme428.BORDER_SUBTLE);
+        int bg = on ? Theme428.BRAND_BG : (over ? 0xFF2C2C36 : 0xFF17171D);
+        int border = on ? Theme428.BRAND : (over ? Theme428.TEXT_PRIMARY : Theme428.BORDER_SUBTLE);
         Theme428.drawCard(c, b.x, b.y, b.w, b.h, bg, border);
-        int color = on ? AMBER : (over ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
+        int color = on ? Theme428.BRAND : (over ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY);
         c.text(tr, glyph, b.x + (b.w - tr.width(glyph) + 1) / 2, b.y + 2, color, false);
     }
 
@@ -902,7 +901,7 @@ public final class DockOverlay428 {
                 c.text(tr, "Sin tareas.", x, f.tasksTitleY + TITLE_H, Theme428.TEXT_MUTED, false);
             }
             for (TaskRow r : f.taskRows) {
-                c.text(tr, r.prefix, x, r.y, AMBER, false);
+                c.text(tr, r.prefix, x, r.y, Theme428.BRAND, false);
                 for (int li = 0; li < r.lines.size(); li++) {
                     c.text(tr, r.lines.get(li), x + r.prefixW, r.y + li * LINE_H, Theme428.TEXT_PRIMARY);
                 }
@@ -972,7 +971,7 @@ public final class DockOverlay428 {
                 if (t.rule == null) return null;
                 lines.add(Component.literal(t.label));
                 lines.add(Component.literal("§7La regla " + t.rule + " está apagada"));
-                lines.add(Component.literal("§eClic: activarla y abrir"));
+                lines.add(Component.literal("Clic: activarla y abrir").withColor(Theme428.BRAND));
             }
             case MICRO -> {
                 MicroItem m = f.micro.get(b.index);
@@ -1042,7 +1041,7 @@ public final class DockOverlay428 {
         c.fill(x - 2, y + 2, x + w + 2, y + h + 3, 0x45000000);
         c.fill(x, y, x + w, y + h, 0xB80D0D10);
         c.outline(x, y, w, h, Theme428.BORDER_SUBTLE);
-        c.fill(x + 1, y + 1, x + w - 1, y + 2, AMBER);
+        c.fill(x + 1, y + 1, x + w - 1, y + 2, Theme428.BRAND);
         List<String> todos = todos();
         c.text(tr, "Notas (" + todos.size() + ")", x + 8, y + 7, Theme428.TEXT_PRIMARY);
         int sepY = y + 21;

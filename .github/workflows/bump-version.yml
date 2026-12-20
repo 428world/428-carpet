@@ -1,0 +1,78 @@
+name: Bump the version
+
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        description: Part of the version to raise
+        required: true
+        type: choice
+        options: [patch, minor, major]
+
+permissions: {}
+
+jobs:
+  bump:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    defaults:
+      run:
+        shell: bash # Also stops when a command inside a pipe fails.
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Raise mod_version
+        id: bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PART: ${{ inputs.part }}
+        run: |
+          property() { sed -n "s/^$1=//p" gradle.properties | tr -d '\r'; }
+          current=$(property mod_version)
+          minecraft=$(property minecraft_version)
+          if [[ "$GITHUB_REF" != "refs/heads/$minecraft" ]]; then
+            echo "::error::Run this workflow on $minecraft, not on $GITHUB_REF_NAME."
+            exit 1
+          fi
+          if [[ ! "$current" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::mod_version is not a version like 1.2.3: $current"
+            exit 1
+          fi
+          major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
+          tag="v$current+$minecraft"
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/${tag/+/%2B}" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")
+          if [[ -z "$tagged" ]]; then
+            echo "::error::$current is not released yet, so it needs no bump. Run Release."
+            exit 1
+          fi
+          case "$PART" in
+            major) version="$((major + 1)).0.0" ;;
+            minor) version="$major.$((minor + 1)).0" ;;
+            patch) version="$major.$minor.$((patch + 1))" ;;
+            *) echo "::error::Unknown part: $PART"; exit 1 ;;
+          esac
+          sed -i "s/^mod_version=[0-9.]*/mod_version=$version/" gradle.properties
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          branch="chore/release-$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -m "chore: versión $VERSION" -- gradle.properties
+          gh auth setup-git
+          # Replaces a branch that an earlier, failed run left behind.
+          git push --force origin "$branch"
+          if ! gh pr create --base "$GITHUB_REF_NAME" --head "$branch" --title "chore: versión $VERSION" --label release \
+            --body "Sube \`mod_version\` a $VERSION. Fusionarla no publica nada: después, **Actions > Release** en \`$GITHUB_REF_NAME\`."; then
+            echo "::error::The branch is ready, but GitHub refused the pull request. Open it at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$GITHUB_REF_NAME...$branch?expand=1"
+            exit 1
+          fi

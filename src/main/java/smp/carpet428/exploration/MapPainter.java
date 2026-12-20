@@ -22,7 +22,10 @@ import net.minecraft.world.level.material.MapColor;
  * Cada columna se resume en color sin relieve, altura y si es agua; el relieve se aplica al final, en el cliente.
  */
 public final class MapPainter {
-    /** Sube esto cuando cambie cómo se pinta una columna: invalida los resúmenes guardados en servidor y cliente. */
+    /**
+     * Sube esto cuando cambie cómo se pinta una columna: invalida los resúmenes guardados en servidor y cliente. El
+     * cliente sigue enseñando sus teselas de antes mientras llegan las nuevas (ver {@code OLDEST_FORMAT} en MapTileCache).
+     */
     public static final int FORMAT = 9;
     public static final byte PRESENT = 1, WATER = 2;
 

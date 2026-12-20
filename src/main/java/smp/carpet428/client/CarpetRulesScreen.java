@@ -6,24 +6,20 @@ import net.minecraft.client.input.MouseButtonEvent;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import java.lang.reflect.Type;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.util.Util;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiScreen;
 import smp.carpet428.client.ui.UiTextField;
+import smp.carpet428.exploration.Favoritos;
 import smp.carpet428.network.CarpetRuleSetPayload;
 import smp.carpet428.network.CarpetRulesNetworking.RuleSnapshot;
 
@@ -34,7 +30,8 @@ import smp.carpet428.network.CarpetRulesNetworking.RuleSnapshot;
 public final class CarpetRulesScreen extends UiScreen {
     private static final Gson GSON = new Gson();
     private static final Type TYPE = new TypeToken<List<RuleSnapshot>>() {}.getType();
-    private static final int AMBER = 0xFFE8C07A;
+    /** Reglas favoritas, por servidor o, en un jugador, por mundo, en config/carpet428/rule_favorites.json (solo en este cliente). */
+    private static final Favoritos FAVORITES = ConexionActual.favoritos("rule_favorites.json");
 
     private static final int SIDEBAR_W = 150;
     private static final int SIDE_ROW_H = 18;
@@ -46,6 +43,7 @@ public final class CarpetRulesScreen extends UiScreen {
     private static final int FIELD_W = 70;
     private static final int POPUP_ROW_H = 14;
     private static final int POPUP_MAX_ROWS = 9;
+    private static final int RED = 0xFFE06464;
 
     /** Se mantiene entre aperturas de la pantalla durante la sesión. */
     private static boolean saveDefault = true;
@@ -78,7 +76,8 @@ public final class CarpetRulesScreen extends UiScreen {
         Map.entry("endermanGriefing", "Mundo y mecánicas"),
         Map.entry("cameraMode", "Mundo y mecánicas"),
         Map.entry("carefulBreak", "Mundo y mecánicas"),
-        Map.entry("updateSuppressionCrashFix", "Mundo y mecánicas")
+        Map.entry("updateSuppressionCrashFix", "Mundo y mecánicas"),
+        Map.entry("unlockAllRecipes", "Mundo y mecánicas")
     );
 
     private enum Kind { BOOL, ENUM, TEXT }
@@ -215,7 +214,7 @@ public final class CarpetRulesScreen extends UiScreen {
         String q = searchField != null ? searchField.getValue().trim().toLowerCase(Locale.ROOT) : "";
         List<RuleSnapshot> out = new ArrayList<>();
         for (RuleSnapshot r : rules) {
-            if ("FAV".equals(scope) && !Favorites.has(key(r))) continue;
+            if ("FAV".equals(scope) && !FAVORITES.tiene(key(r))) continue;
             if ("MODIFIED".equals(scope) && r.isDefault) continue;
             if (scope.startsWith("CAT:") && (!is428(r) || !folder428(r).equals(scope.substring(4)))) continue;
             if (scope.startsWith("MOD:") && (is428(r) || !modLabel(r).equals(scope.substring(4)))) continue;
@@ -285,7 +284,7 @@ public final class CarpetRulesScreen extends UiScreen {
         Map<String, Integer> mods = new LinkedHashMap<>();
         Map<String, Map<String, Integer>> modCats = new LinkedHashMap<>();
         for (RuleSnapshot r : rules) {
-            if (Favorites.has(key(r))) fav++;
+            if (FAVORITES.tiene(key(r))) fav++;
             if (!r.isDefault) mod++;
             if (is428(r)) cats.merge(folder428(r), 1, Integer::sum);
             else {
@@ -664,7 +663,7 @@ public final class CarpetRulesScreen extends UiScreen {
                         tx += 10;
                     }
                     if (it.dot) {
-                        c.fill(tx, y + 6, tx + 4, y + 10, AMBER);
+                        c.fill(tx, y + 6, tx + 4, y + 10, Theme428.BRAND);
                         tx += 8;
                     }
                     String count = String.valueOf(it.count);
@@ -691,18 +690,18 @@ public final class CarpetRulesScreen extends UiScreen {
         String tip = null;
 
         // Favorita
-        boolean fav = Favorites.has(key(r));
+        boolean fav = FAVORITES.tiene(key(r));
         boolean overStar = row.overStar(mx, my);
         if (fav || over) {
             c.text(font, "★", row.starX(), row.y + 8,
-                fav ? (overStar ? Theme428.TEXT_SECONDARY : AMBER) : (overStar ? Theme428.TEXT_PRIMARY : Theme428.BORDER_BRIGHT), false);
+                fav ? (overStar ? Theme428.TEXT_SECONDARY : Theme428.BRAND) : (overStar ? Theme428.TEXT_PRIMARY : Theme428.BORDER_BRIGHT), false);
         }
         if (overStar) tip = fav ? "Quitar de favoritas" : "Añadir a favoritas";
 
         // Nombre, mod y descripción
         int tx = row.textX();
         if (modified) {
-            c.fill(tx, row.y + 9, tx + 4, row.y + 13, AMBER);
+            c.fill(tx, row.y + 9, tx + 4, row.y + 13, Theme428.BRAND);
             tx += 8;
         }
         int maxW = row.textMaxW() - (tx - row.textX());
@@ -792,11 +791,11 @@ public final class CarpetRulesScreen extends UiScreen {
         int ty = fy + 12;
         if (!statusMessage.isEmpty() && Util.getMillis() < statusUntil) {
             c.text(font, Theme428.ellipsize(font, statusMessage, panelW - 28), panelX + 14, ty,
-                statusError ? AMBER : Theme428.TEXT_PRIMARY, false);
+                statusError ? RED : Theme428.TEXT_PRIMARY, false);
             return;
         }
         int x = panelX + 14;
-        c.text(font, "●", x, ty, AMBER, false);
+        c.text(font, "●", x, ty, Theme428.BRAND, false);
         x += font.width("● ");
         String hint = "modificada respecto al default  ·  clic en la fila para ver la descripción completa  ·  ★ para fijar";
         c.text(font, Theme428.ellipsize(font, hint, panelX + panelW - 14 - x), x, ty, Theme428.TEXT_MUTED, false);
@@ -910,7 +909,7 @@ public final class CarpetRulesScreen extends UiScreen {
             if (mx < row.x() || mx >= row.x() + row.w() || my < row.y || my >= row.y + row.height) continue;
             RuleSnapshot r = row.r;
             if (row.overStar(mx, my)) {
-                Favorites.toggle(key(r));
+                FAVORITES.alternar(key(r));
             } else if (row.overReset(mx, my)) {
                 resetRule(r);
             } else if (row.overCtrl(mx, my)) {
@@ -1004,43 +1003,5 @@ public final class CarpetRulesScreen extends UiScreen {
     private static List<RuleSnapshot> decode(String json) {
         List<RuleSnapshot> res = GSON.fromJson(json, TYPE);
         return res == null ? new ArrayList<>() : res;
-    }
-
-    /** Reglas favoritas, por servidor, en config/carpet428/rule_favorites.json. */
-    private static final class Favorites {
-        private static final Path CFG = FabricLoader.getInstance().getConfigDir().resolve("carpet428/rule_favorites.json");
-        private static Map<String, List<String>> data;
-
-        private static String serverKey() {
-            ServerData info = Minecraft.getInstance().getCurrentServer();
-            if (info != null && info.ip != null) return info.ip.toLowerCase(Locale.ROOT);
-            return "local";
-        }
-
-        private static List<String> list() {
-            if (data == null) {
-                data = new LinkedHashMap<>();
-                try {
-                    if (Files.exists(CFG)) {
-                        Map<String, List<String>> read = GSON.fromJson(Files.readString(CFG), new TypeToken<Map<String, List<String>>>() {}.getType());
-                        if (read != null) read.forEach((k, v) -> data.put(k, new ArrayList<>(v != null ? v : List.of())));
-                    }
-                } catch (Exception ignored) { }
-            }
-            return data.computeIfAbsent(serverKey(), k -> new ArrayList<>());
-        }
-
-        static boolean has(String key) {
-            return list().contains(key);
-        }
-
-        static void toggle(String key) {
-            List<String> l = list();
-            if (!l.remove(key)) l.add(key);
-            try {
-                Files.createDirectories(CFG.getParent());
-                Files.writeString(CFG, GSON.toJson(data));
-            } catch (Exception ignored) { }
-        }
     }
 }

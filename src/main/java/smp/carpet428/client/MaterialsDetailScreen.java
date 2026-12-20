@@ -33,7 +33,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 	private static final int MAT_ROW_H = 24, MAT_GAP = 3, MAT_STRIDE = MAT_ROW_H + MAT_GAP;
 	private static final int SUB_ROW_H = 22, SUB_GAP = 3, SUB_STRIDE = SUB_ROW_H + SUB_GAP;
 	private static final int CELL_GAP = 3, SIDE_W_MAX = 184;
-	private static final int AMBER = 0xFFE8C07A, DONE_GREEN = 0xFF8FD6A0;
+	private static final int DONE_GREEN = 0xFF8FD6A0;
 	private static final int CELL_FREE = 0xFF2A2A33, CELL_FREE_BORDER = 0xFF3C3C48;
 	private static final int BTN_W = 60, BTN_H = 16;
 
@@ -613,7 +613,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 	}
 
 	private int subColor(MaterialList.SubregionInfo s) {
-		return subDone(s) ? DONE_GREEN : subClaimed(s) ? AMBER : Theme428.TEXT_SECONDARY;
+		return subDone(s) ? DONE_GREEN : subClaimed(s) ? Theme428.BRAND : Theme428.TEXT_SECONDARY;
 	}
 
 	private int materialIndexAt(List<MaterialEntry> entries, double mx, double my) {
@@ -740,8 +740,8 @@ public final class MaterialsDetailScreen extends UiScreen {
 			c.text(font, Theme428.ellipsize(font, entry.itemName, px - 10 - (rowX + 28)), rowX + 28, ty,
 				done ? Theme428.TEXT_MUTED : Theme428.TEXT_PRIMARY, false);
 
-			Theme428.drawProgressBar(c, px, rowY + MAT_ROW_H / 2 - 2, 100, 4, ratio, done ? DONE_GREEN : AMBER);
-			c.text(font, done ? "\u2713 Listo" : formatAmount(missing), fx, ty, done ? DONE_GREEN : AMBER, false);
+			Theme428.drawProgressBar(c, px, rowY + MAT_ROW_H / 2 - 2, 100, 4, ratio, done ? DONE_GREEN : Theme428.BRAND);
+			c.text(font, done ? "\u2713 Listo" : formatAmount(missing), fx, ty, done ? DONE_GREEN : Theme428.BRAND, false);
 
 			if (claimed(entry)) {
 				PlayerInfo online = minecraft.getConnection() != null ? minecraft.getConnection().getPlayerInfo(entry.claimedBy) : null;
@@ -829,8 +829,8 @@ public final class MaterialsDetailScreen extends UiScreen {
 		int ly = lTop - 14;
 		int lx = x0;
 		lx = legend(c, lx, ly, CELL_FREE, CELL_FREE_BORDER, "libre");
-		lx = legend(c, lx, ly, AMBER, AMBER, "en obra");
-		lx = legend(c, lx, ly, AMBER, Theme428.TEXT_PRIMARY, "tuya");
+		lx = legend(c, lx, ly, Theme428.BRAND, Theme428.BRAND, "en obra");
+		lx = legend(c, lx, ly, Theme428.BRAND, Theme428.TEXT_PRIMARY, "tuya");
 		legend(c, lx, ly, DONE_GREEN, DONE_GREEN, "lista");
 
 		// Pie
@@ -862,14 +862,14 @@ public final class MaterialsDetailScreen extends UiScreen {
 				var s = subs.get(i);
 				boolean mine = player.equals(s.claimedBy);
 				boolean sel = subSel.contains(s.name);
-				int fill = subDone(s) ? DONE_GREEN : subClaimed(s) ? AMBER : CELL_FREE;
+				int fill = subDone(s) ? DONE_GREEN : subClaimed(s) ? Theme428.BRAND : CELL_FREE;
 				int border = sel ? Theme428.TEXT_PRIMARY : mine && !subDone(s) ? Theme428.TEXT_PRIMARY
 					: i == hoverIdx ? Theme428.BORDER_BRIGHT : subFree(s) ? CELL_FREE_BORDER : fill;
 				c.fill(p[0], p[1], p[0] + cell, p[1] + cell, fill);
 				// Progreso de bloques: franja inferior en las que aún no están listas.
 				if (!subDone(s) && s.totalBlocks > 0 && s.placedBlocks > 0 && cell >= 10) {
 					int w = Math.max(1, (int) ((cell - 2) * Math.min(1.0, s.placedBlocks / (double) s.totalBlocks)));
-					c.fill(p[0] + 1, p[1] + cell - 3, p[0] + 1 + w, p[1] + cell - 1, subClaimed(s) ? 0xFF7A5E30 : 0xFF6A6A78);
+					c.fill(p[0] + 1, p[1] + cell - 3, p[0] + 1 + w, p[1] + cell - 1, subClaimed(s) ? Theme428.BRAND_BORDER : 0xFF6A6A78);
 				}
 				c.outline(p[0], p[1], cell, cell, border);
 				if (sel) c.outline(p[0] + 1, p[1] + 1, cell - 2, cell - 2, 0xFF101014);
@@ -890,7 +890,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 				Theme428.drawCard(c, x0, p[1], cw, SUB_ROW_H, bg, sel || hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
 				if (sel) c.fill(x0, p[1], x0 + 2, p[1] + SUB_ROW_H, Theme428.TEXT_PRIMARY);
 				int ty = p[1] + (SUB_ROW_H - 8) / 2;
-				c.fill(x0 + 8, p[1] + SUB_ROW_H / 2 - 3, x0 + 14, p[1] + SUB_ROW_H / 2 + 3, subDone(s) ? DONE_GREEN : subClaimed(s) ? AMBER : CELL_FREE_BORDER);
+				c.fill(x0 + 8, p[1] + SUB_ROW_H / 2 - 3, x0 + 14, p[1] + SUB_ROW_H / 2 + 3, subDone(s) ? DONE_GREEN : subClaimed(s) ? Theme428.BRAND : CELL_FREE_BORDER);
 				c.text(font, Theme428.ellipsize(font, s.name, statusX - 10 - (x0 + 20)), x0 + 20, ty,
 					subDone(s) ? Theme428.TEXT_MUTED : Theme428.TEXT_PRIMARY, false);
 				c.text(font, statusLabel(s), statusX, ty, subColor(s), false);
@@ -910,7 +910,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 					c.text(font, "—", whoX, ty, Theme428.TEXT_MUTED, false);
 				}
 				float ratio = s.totalBlocks <= 0 ? 1f : Math.min(1f, s.placedBlocks / (float) s.totalBlocks);
-				if (!compact) Theme428.drawProgressBar(c, barX, p[1] + SUB_ROW_H / 2 - 2, 60, 4, ratio, subDone(s) ? DONE_GREEN : subClaimed(s) ? AMBER : Theme428.TEXT_SECONDARY);
+				if (!compact) Theme428.drawProgressBar(c, barX, p[1] + SUB_ROW_H / 2 - 2, 60, 4, ratio, subDone(s) ? DONE_GREEN : subClaimed(s) ? Theme428.BRAND : Theme428.TEXT_SECONDARY);
 				String pc = pct(s) + "%";
 				c.text(font, pc, x0 + cw - 6 - font.width(pc), ty, Theme428.TEXT_MUTED, false);
 			}
@@ -953,7 +953,7 @@ public final class MaterialsDetailScreen extends UiScreen {
 			c.text(font, formatCount(s.placedBlocks) + " / " + formatCount(s.totalBlocks) + " bloques · " + pct(s) + "%",
 				tx, top + 54, Theme428.TEXT_SECONDARY, false);
 			float ratio = s.totalBlocks <= 0 ? 1f : Math.min(1f, s.placedBlocks / (float) s.totalBlocks);
-			Theme428.drawProgressBar(c, tx, top + 66, tw, 4, ratio, subDone(s) ? DONE_GREEN : subClaimed(s) ? AMBER : Theme428.TEXT_SECONDARY);
+			Theme428.drawProgressBar(c, tx, top + 66, tw, 4, ratio, subDone(s) ? DONE_GREEN : subClaimed(s) ? Theme428.BRAND : Theme428.TEXT_SECONDARY);
 			String who = subClaimed(s) ? "La lleva: " + whoLabel(s) : "Nadie la lleva";
 			c.text(font, Theme428.ellipsize(font, who, tw), tx, top + 75, subClaimed(s) ? Theme428.TEXT_PRIMARY : Theme428.TEXT_MUTED, false);
 			return;

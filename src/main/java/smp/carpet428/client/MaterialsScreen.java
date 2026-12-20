@@ -41,7 +41,7 @@ public final class MaterialsScreen extends UiScreen {
 	}
 
 	private enum Status { NEW("NUEVO", 0xFF202028, Theme428.TEXT_SECONDARY), ACTIVE("EN OBRA", 0xFF1B2433, 0xFF8AB4F8),
-		ALMOST("CASI", 0xFF2D2514, 0xFFE8C07A), DONE("COMPLETO", 0xFF152920, Theme428.ACCENT_GREEN);
+		ALMOST("CASI", Theme428.BRAND_BG, Theme428.BRAND), DONE("COMPLETO", 0xFF152920, Theme428.ACCENT_GREEN);
 		final String label;
 		final int bg, fg;
 		Status(String l, int bg, int fg) { label = l; this.bg = bg; this.fg = fg; }
