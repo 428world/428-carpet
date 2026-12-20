@@ -90,8 +90,7 @@ final class SyncmaticaBridge {
 
 	private static final Map<String, Link> byProject = new LinkedHashMap<>();
 	private static final Map<UUID, Link> byPlacement = new HashMap<>();
-	private static final Set<UUID> seenPlacements = new HashSet<>();
-	private static final Set<String> seenProjects = new HashSet<>();
+	private static final PairingTracker tracker = new PairingTracker();
 	private static final Set<UUID> failedPlacements = new HashSet<>();
 	private static final Set<String> failedProjects = new HashSet<>();
 	/** Placements de no-OP ya avisados en modo "op" (para no repetir el aviso). */
@@ -100,9 +99,7 @@ final class SyncmaticaBridge {
 	private static Field broadcastTargetsField;
 	private static Path linksFile;
 	private static boolean active;
-	private static boolean reconciled;
 	private static boolean dirty;
-	private static boolean paused;
 	private static int ticks;
 
 	private SyncmaticaBridge() {}
@@ -126,39 +123,28 @@ final class SyncmaticaBridge {
 	private static void clear() {
 		byProject.clear();
 		byPlacement.clear();
-		seenPlacements.clear();
-		seenProjects.clear();
+		tracker.reset();
 		failedPlacements.clear();
 		failedProjects.clear();
 		deniedPlacements.clear();
 		SyncmaticaActors.clear();
-		paused = false;
-		reconciled = false;
 		dirty = false;
 		ticks = 0;
 	}
 
 	static void tick(MinecraftServer server) {
 		if (!active) return;
-		// La pausa se anota en cada tick: un apagado breve entre dos ciclos también cuenta como arranque.
-		if (mode() == Mode.OFF || !Settings428.commandProjects) paused = true;
+		// Las reglas se miran en cada tick: un off breve entre dos ciclos también cuenta como arranque.
+		boolean running = tracker.tick(mode() != Mode.OFF, Settings428.commandProjects);
+		if (mode() == Mode.OFF) {
+			deniedPlacements.clear();
+			SyncmaticaActors.clear();
+		}
 		ticks++;
 		if (ticks < STARTUP_DELAY_TICKS || ticks % INTERVAL_TICKS != 0) return;
 
 		// Con Proyectos apagado tampoco se sube, borra ni mueve nada desde Syncmatica.
-		if (mode() == Mode.OFF || !Settings428.commandProjects) {
-			paused = true;
-			return;
-		}
-		if (paused) {
-			// Lo que pasó con la regla apagada se trata como un arranque: no se borra nada.
-			paused = false;
-			reconciled = false;
-			seenPlacements.clear();
-			seenProjects.clear();
-			deniedPlacements.clear();
-			SyncmaticaActors.clear();
-		}
+		if (!running) return;
 
 		Context ctx = Syncmatica.getContext(Syncmatica.SERVER_CONTEXT);
 		if (ctx == null || !ctx.isServer() || !ctx.isStarted()) return;
@@ -168,28 +154,68 @@ final class SyncmaticaBridge {
 		Map<UUID, ServerPlacement> placements = new LinkedHashMap<>();
 		for (ServerPlacement p : new ArrayList<>(manager.getAll())) placements.put(p.getId(), p);
 
-		if (!reconciled) {
-			reconcileAfterStartup(placements);
-			reconciled = true;
-		}
-
+		applyDecisions(server, ctx, placements);
 		syncFromSyncmatica(server, ctx, placements);
 		syncFromProjects(server, ctx, placements);
 
 		if (dirty) saveLinks();
 	}
 
+	// ==================== Emparejamientos rotos ====================
+
 	/**
-	 * Lo que cambió con el servidor apagado no se puede saber con certeza: se sueltan los enlaces rotos
-	 * (sin borrar nada) y el ciclo normal vuelve a emparejar o recompartir lo que haga falta.
+	 * Va antes que el resto del ciclo: lo que se suelta aquí, el mismo ciclo lo vuelve a emparejar
+	 * o compartir si hace falta.
 	 */
-	private static void reconcileAfterStartup(Map<UUID, ServerPlacement> placements) {
-		for (Link link : new ArrayList<>(byProject.values())) {
-			if (link.pending) continue; // subida en curso: el proyecto aún no existe
-			MaterialList list = MaterialsStore.get(link.project);
-			if (!placements.containsKey(link.placement) || list == null || !list.hasSchematic) {
-				unlink(link);
+	private static void applyDecisions(MinecraftServer server, Context ctx, Map<UUID, ServerPlacement> placements) {
+		List<PairingTracker.Pairing> pairings = new ArrayList<>();
+		for (Link link : byProject.values()) {
+			pairings.add(new PairingTracker.Pairing(link.project, link.placement, link.pending));
+		}
+		Set<String> projects = new HashSet<>();
+		for (MaterialList list : MaterialsStore.all()) {
+			if (list != null && list.name != null && list.hasSchematic) projects.add(list.name);
+		}
+
+		for (PairingTracker.Decision decision : tracker.decide(pairings, placements.keySet(), projects)) {
+			Link link = byProject.get(decision.pairing().project());
+			switch (decision.fate()) {
+				case REMOVED_IN_SYNCMATICA -> removedInSyncmatica(server, link);
+				case REMOVED_IN_PROJECTS -> removedInProjects(server, ctx, link, placements);
+				case RELEASE -> {
+					unlink(link);
+					SyncmaticaActors.takeRemover(link.placement);
+				}
+				case WAIT -> { }
 			}
+		}
+	}
+
+	private static void removedInSyncmatica(MinecraftServer server, Link link) {
+		unlink(link);
+		GameProfile remover = SyncmaticaActors.takeRemover(link.placement);
+		if (!allowed(server, remover)) {
+			// Modo "op": el proyecto se queda y se vuelve a compartir.
+			tell(server, remover, "Solo los OP pueden borrar proyectos desde Syncmatica: «" + link.project + "» se vuelve a compartir.");
+			Carpet428.LOGGER.info("[428] {} quitó '{}' de Syncmatica sin ser OP; se recomparte", nameOf(remover), link.project);
+			return;
+		}
+		MaterialsStore.delete(link.project);
+		MaterialsNetworking.broadcastData(server);
+		announce(server, nameOf(remover) + " quitó «" + link.project + "» de Syncmatica → borrado de Proyectos");
+		Carpet428.LOGGER.info("[428] Proyecto '{}' borrado porque {} lo quitó de Syncmatica", link.project, nameOf(remover));
+	}
+
+	private static void removedInProjects(MinecraftServer server, Context ctx, Link link, Map<UUID, ServerPlacement> placements) {
+		unlink(link);
+		// Fuera también de este ciclo, o se volvería a añadir a Proyectos como un plano nuevo.
+		ServerPlacement sp = placements.remove(link.placement);
+		try {
+			removeFromSyncmatica(ctx, sp);
+			announce(server, "Proyecto «" + link.project + "» borrado → quitado de Syncmatica");
+			Carpet428.LOGGER.info("[428] Placement '{}' quitado de Syncmatica porque se borró el proyecto", sp.getName());
+		} catch (Exception e) {
+			Carpet428.LOGGER.error("[428] No se pudo quitar '{}' de Syncmatica", sp.getName(), e);
 		}
 	}
 
@@ -198,7 +224,6 @@ final class SyncmaticaBridge {
 	private static void syncFromSyncmatica(MinecraftServer server, Context ctx, Map<UUID, ServerPlacement> placements) {
 		for (ServerPlacement p : placements.values()) {
 			UUID id = p.getId();
-			seenPlacements.add(id);
 			Link link = byPlacement.get(id);
 			try {
 				if (link == null) {
@@ -211,26 +236,6 @@ final class SyncmaticaBridge {
 				failedPlacements.add(id);
 				Carpet428.LOGGER.error("[428] Syncmatica → Proyectos: fallo con el placement '{}'", p.getName(), e);
 			}
-		}
-
-		// Placements que existían en esta sesión y ya no están: se borró en Syncmatica.
-		for (Link link : new ArrayList<>(byPlacement.values())) {
-			if (link.pending || placements.containsKey(link.placement) || !seenPlacements.contains(link.placement)) continue;
-			seenPlacements.remove(link.placement);
-			unlink(link);
-			GameProfile remover = SyncmaticaActors.takeRemover(link.placement);
-			if (MaterialsStore.get(link.project) == null) continue;
-			if (!allowed(server, remover)) {
-				// Modo "op": el proyecto se queda y en el siguiente ciclo se vuelve a compartir.
-				tell(server, remover, "Solo los OP pueden borrar proyectos desde Syncmatica: «" + link.project + "» se vuelve a compartir.");
-				Carpet428.LOGGER.info("[428] {} quitó '{}' de Syncmatica sin ser OP; se recomparte", nameOf(remover), link.project);
-				continue;
-			}
-			MaterialsStore.delete(link.project);
-			seenProjects.remove(link.project);
-			MaterialsNetworking.broadcastData(server);
-			announce(server, nameOf(remover) + " quitó «" + link.project + "» de Syncmatica → borrado de Proyectos");
-			Carpet428.LOGGER.info("[428] Proyecto '{}' borrado porque {} lo quitó de Syncmatica", link.project, nameOf(remover));
 		}
 	}
 
@@ -279,6 +284,7 @@ final class SyncmaticaBridge {
 		MaterialsStore.uploadProjectAsync(name, bytes, ownerName, info,
 			ok -> {
 				link.pending = false;
+				tracker.projectCreated(link.project);
 				dirty = true;
 				announce(server, ownerName + " compartió «" + p.getName() + "» en Syncmatica → añadido a Proyectos como «" + ok + "»");
 				Carpet428.LOGGER.info("[428] Proyecto '{}' creado desde Syncmatica ('{}')", ok, p.getName());
@@ -313,12 +319,9 @@ final class SyncmaticaBridge {
 	// ==================== Proyectos → Syncmatica ====================
 
 	private static void syncFromProjects(MinecraftServer server, Context ctx, Map<UUID, ServerPlacement> placements) {
-		Set<String> present = new HashSet<>();
 		for (MaterialList list : new ArrayList<>(MaterialsStore.all())) {
 			if (list == null || list.name == null || !list.hasSchematic) continue;
 			String name = list.name;
-			present.add(name);
-			seenProjects.add(name);
 			Link link = byProject.get(name);
 			try {
 				if (link == null) {
@@ -335,7 +338,6 @@ final class SyncmaticaBridge {
 					// El .litematic del proyecto se ha resubido: Syncmatica no permite cambiar el archivo de un
 					// placement, así que se quita el viejo y se comparte uno nuevo.
 					removeFromSyncmatica(ctx, sp);
-					seenPlacements.remove(link.placement);
 					unlink(link);
 					if (isConfigured(list.placement)) pushNewProject(server, ctx, list);
 					continue;
@@ -352,24 +354,6 @@ final class SyncmaticaBridge {
 			} catch (Exception e) {
 				failedProjects.add(name);
 				Carpet428.LOGGER.error("[428] Proyectos → Syncmatica: fallo con el proyecto '{}'", name, e);
-			}
-		}
-
-		// Proyectos que existían en esta sesión y ya no están: se borró desde /projects.
-		for (Link link : new ArrayList<>(byProject.values())) {
-			if (link.pending || present.contains(link.project) || !seenProjects.contains(link.project)) continue;
-			seenProjects.remove(link.project);
-			unlink(link);
-			ServerPlacement sp = placements.get(link.placement);
-			if (sp != null) {
-				try {
-					removeFromSyncmatica(ctx, sp);
-					seenPlacements.remove(link.placement);
-					announce(server, "Proyecto «" + link.project + "» borrado → quitado de Syncmatica");
-					Carpet428.LOGGER.info("[428] Placement '{}' quitado de Syncmatica porque se borró el proyecto", sp.getName());
-				} catch (Exception e) {
-					Carpet428.LOGGER.error("[428] No se pudo quitar '{}' de Syncmatica", sp.getName(), e);
-				}
 			}
 		}
 	}
@@ -395,7 +379,7 @@ final class SyncmaticaBridge {
 		link.sig = sigOf(list.placement);
 		recordStamp(link);
 		putLink(link);
-		seenPlacements.add(sp.getId());
+		tracker.sharedPlanCreated(sp.getId());
 
 		CommunicationManager com = ctx.getCommunicationManager();
 		if (com instanceof ServerCommunicationManager scm) {
