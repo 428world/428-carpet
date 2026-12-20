@@ -66,7 +66,7 @@ final class MapTileLayer {
 
     private final Minecraft mc = Minecraft.getInstance();
     /** La conexión en la que se abrió el mapa: todo lo que se lee y se guarda desde él va a su Mapa. */
-    private final Conexion conexion = MapaActual.conexion();
+    private final Conexion conexion = ConexionActual.conexion();
     private final Map<Key, View> views = new HashMap<>();
     private final Map<Key, Ask> inFlight = new HashMap<>();
     /** Versión esperada con la que el servidor ya contestó: no se vuelve a pedir hasta que cambie. */

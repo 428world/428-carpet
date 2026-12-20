@@ -11,25 +11,27 @@ import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.storage.LevelData;
 import net.minecraft.world.level.storage.LevelResource;
+import smp.carpet428.exploration.Favoritos;
 import smp.carpet428.exploration.IdentidadServidor;
 import smp.carpet428.network.ServerIdentityPayload;
 
 /**
- * Le cuenta a {@link IdentidadServidor} lo que pasa con la conexión. Al cambiar de servidor en un proxy no hay
- * desconexión: el cliente vuelve a la fase de configuración y Fabric solo avisa con el INIT de esa fase.
+ * La conexión en curso: le cuenta a {@link IdentidadServidor} cuándo empieza, cuándo se sabe su Mapa y cuándo acaba.
+ * Al cambiar de servidor en un proxy no hay desconexión: el cliente vuelve a la fase de configuración y Fabric solo
+ * avisa con el INIT de esa fase.
  */
-public final class MapaActual {
+public final class ConexionActual {
     private static final IdentidadServidor IDENTIDAD = new IdentidadServidor(Minecraft.getInstance().gameDirectory.toPath().resolve("carpet428/map-cache"));
     /** Quién atiende ahora la conexión: el aviso de desconexión de una anterior puede llegar tarde y no cuenta. */
     private static volatile Object listener;
 
-    private MapaActual() { }
+    private ConexionActual() { }
 
     /** La conexión en curso. Quien empieza algo se la guarda, para terminarlo en el mismo Mapa. */
     static IdentidadServidor.Conexion conexion() { return IDENTIDAD.conexion(); }
 
     /** Los favoritos que se guardan en ese archivo de config/carpet428. */
-    static IdentidadServidor.Favoritos favoritos(String archivo) {
+    static Favoritos favoritos(String archivo) {
         return IDENTIDAD.favoritos(FabricLoader.getInstance().getConfigDir().resolve("carpet428").resolve(archivo));
     }
 
@@ -50,7 +52,7 @@ public final class MapaActual {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             end(handler);
-            client.execute(MapaActual::discard);
+            client.execute(ConexionActual::discard);
         });
     }
 
@@ -71,8 +73,8 @@ public final class MapaActual {
             String mundo = anfitrion.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().toString();
             IDENTIDAD.fijarFavoritosDeUnJugador(mundo);
             // La semilla no cambia con el servidor en marcha, así que se puede leer desde el hilo del juego.
-            IDENTIDAD.resolverUnJugador(mundo, anfitrion.getWorldGenSettings().options().seed());
-            MapTileCache.inherit(IDENTIDAD.conexion());
+            long semilla = anfitrion.getWorldGenSettings().options().seed();
+            fijarMapa(IDENTIDAD.conexion(), () -> IDENTIDAD.resolverUnJugador(mundo, semilla));
         } else IDENTIDAD.fijarFavoritosDeServidor(direccion(handler));
     }
 
@@ -84,8 +86,13 @@ public final class MapaActual {
         IdentidadServidor.Conexion conexion = IDENTIDAD.conexion();
         if (listener != handler || conexion.mapa() != null || Minecraft.getInstance().getSingleplayerServer() != null) return;
         BlockPos pos = spawn.pos();
-        IDENTIDAD.resolverServidor(direccion(handler), new IdentidadServidor.Spawn(spawn.dimension().identifier().toString(), pos.getX(), pos.getY(), pos.getZ()));
-        // En el mismo momento en que se sabe el Mapa: nadie ha podido leerlo ni escribirlo aún en esta conexión.
+        fijarMapa(conexion, () -> IDENTIDAD.resolverServidor(direccion(handler),
+            new IdentidadServidor.Spawn(spawn.dimension().identifier().toString(), pos.getX(), pos.getY(), pos.getZ())));
+    }
+
+    /** Hereda en el mismo momento en que se sabe el Mapa: nadie ha podido leerlo ni escribirlo aún en esta conexión. */
+    private static void fijarMapa(IdentidadServidor.Conexion conexion, Runnable resolver) {
+        resolver.run();
         MapTileCache.inherit(conexion);
     }
 

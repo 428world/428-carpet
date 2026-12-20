@@ -133,7 +133,7 @@ public final class LocalMapChunks {
         reset();
         level = l;
         dimension = l == null ? null : l.dimension().identifier().toString();
-        conexion = l == null ? null : MapaActual.conexion();
+        conexion = l == null ? null : ConexionActual.conexion();
     }
 
     static void reset() {

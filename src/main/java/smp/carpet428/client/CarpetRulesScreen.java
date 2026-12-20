@@ -19,7 +19,7 @@ import net.minecraft.util.FormattedCharSequence;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiScreen;
 import smp.carpet428.client.ui.UiTextField;
-import smp.carpet428.exploration.IdentidadServidor.Favoritos;
+import smp.carpet428.exploration.Favoritos;
 import smp.carpet428.network.CarpetRuleSetPayload;
 import smp.carpet428.network.CarpetRulesNetworking.RuleSnapshot;
 
@@ -31,7 +31,7 @@ public final class CarpetRulesScreen extends UiScreen {
     private static final Gson GSON = new Gson();
     private static final Type TYPE = new TypeToken<List<RuleSnapshot>>() {}.getType();
     /** Reglas favoritas, por servidor o, en un jugador, por mundo, en config/carpet428/rule_favorites.json (solo en este cliente). */
-    private static final Favoritos FAVORITES = MapaActual.favoritos("rule_favorites.json");
+    private static final Favoritos FAVORITES = ConexionActual.favoritos("rule_favorites.json");
     private static final int AMBER = 0xFFE8C07A;
 
     private static final int SIDEBAR_W = 150;
@@ -213,7 +213,7 @@ public final class CarpetRulesScreen extends UiScreen {
         String q = searchField != null ? searchField.getValue().trim().toLowerCase(Locale.ROOT) : "";
         List<RuleSnapshot> out = new ArrayList<>();
         for (RuleSnapshot r : rules) {
-            if ("FAV".equals(scope) && !FAVORITES.lista().contains(key(r))) continue;
+            if ("FAV".equals(scope) && !FAVORITES.tiene(key(r))) continue;
             if ("MODIFIED".equals(scope) && r.isDefault) continue;
             if (scope.startsWith("CAT:") && (!is428(r) || !folder428(r).equals(scope.substring(4)))) continue;
             if (scope.startsWith("MOD:") && (is428(r) || !modLabel(r).equals(scope.substring(4)))) continue;
@@ -283,7 +283,7 @@ public final class CarpetRulesScreen extends UiScreen {
         Map<String, Integer> mods = new LinkedHashMap<>();
         Map<String, Map<String, Integer>> modCats = new LinkedHashMap<>();
         for (RuleSnapshot r : rules) {
-            if (FAVORITES.lista().contains(key(r))) fav++;
+            if (FAVORITES.tiene(key(r))) fav++;
             if (!r.isDefault) mod++;
             if (is428(r)) cats.merge(folder428(r), 1, Integer::sum);
             else {
@@ -689,7 +689,7 @@ public final class CarpetRulesScreen extends UiScreen {
         String tip = null;
 
         // Favorita
-        boolean fav = FAVORITES.lista().contains(key(r));
+        boolean fav = FAVORITES.tiene(key(r));
         boolean overStar = row.overStar(mx, my);
         if (fav || over) {
             c.text(font, "★", row.starX(), row.y + 8,
@@ -908,7 +908,7 @@ public final class CarpetRulesScreen extends UiScreen {
             if (mx < row.x() || mx >= row.x() + row.w() || my < row.y || my >= row.y + row.height) continue;
             RuleSnapshot r = row.r;
             if (row.overStar(mx, my)) {
-                toggleFavorite(key(r));
+                FAVORITES.alternar(key(r));
             } else if (row.overReset(mx, my)) {
                 resetRule(r);
             } else if (row.overCtrl(mx, my)) {
@@ -1002,9 +1002,5 @@ public final class CarpetRulesScreen extends UiScreen {
     private static List<RuleSnapshot> decode(String json) {
         List<RuleSnapshot> res = GSON.fromJson(json, TYPE);
         return res == null ? new ArrayList<>() : res;
-    }
-
-    private static void toggleFavorite(String key) {
-        FAVORITES.cambiar(l -> { if (!l.remove(key)) l.add(key); });
     }
 }

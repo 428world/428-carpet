@@ -60,7 +60,7 @@ final class ClientMapStore {
         for (var it = PENDING.entrySet().iterator(); it.hasNext(); ) {
             var e = it.next();
             Mapa mapa = e.getKey().conexion().mapa();
-            if (mapa == null && e.getKey().conexion() == MapaActual.conexion()) continue;
+            if (mapa == null && e.getKey().conexion() == ConexionActual.conexion()) continue;
             it.remove();
             if (mapa == null) continue;
             String dim = cacheDimension(e.getKey().dimension());

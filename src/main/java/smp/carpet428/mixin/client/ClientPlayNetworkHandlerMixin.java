@@ -12,14 +12,14 @@ import smp.carpet428.bot.BotInventoryScreenHandler;
 import smp.carpet428.bot.BotOpenData;
 import smp.carpet428.client.Carpet428Client;
 import smp.carpet428.client.BotInventoryScreen;
-import smp.carpet428.client.MapaActual;
+import smp.carpet428.client.ConexionActual;
 
 @Mixin(ClientPacketListener.class)
 public abstract class ClientPlayNetworkHandlerMixin {
     /** Al final: lo de antes puede ser aún el hilo de red, que solo reenvía el paquete al del juego. */
     @Inject(method = "handleSetSpawn", at = @At("TAIL"))
     private void carpet428$worldSpawn(ClientboundSetDefaultSpawnPositionPacket packet, CallbackInfo ci) {
-        MapaActual.onSpawn((ClientPacketListener) (Object) this, packet.respawnData());
+        ConexionActual.onSpawn((ClientPacketListener) (Object) this, packet.respawnData());
     }
 
     @Inject(

@@ -23,7 +23,7 @@ import smp.carpet428.actions.CommandPack;
 import smp.carpet428.actions.CommandStep;
 import smp.carpet428.client.ui.Theme428;
 import smp.carpet428.client.ui.UiTextField;
-import smp.carpet428.exploration.IdentidadServidor.Favoritos;
+import smp.carpet428.exploration.Favoritos;
 
 /**
  * Catálogo de paquetes de acciones. Los pares "X On" / "X Off" se agrupan en una fila con estado,
@@ -34,7 +34,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
     private static final Gson GSON = new Gson();
     private static final Type TYPE = new TypeToken<List<CommandPack>>() {}.getType();
     /** Paquetes favoritos, por servidor o, en un jugador, por mundo, en config/carpet428/action_favorites.json (solo en este cliente). */
-    private static final Favoritos FAVORITES = MapaActual.favoritos("action_favorites.json");
+    private static final Favoritos FAVORITES = ConexionActual.favoritos("action_favorites.json");
     private static final Pattern ON_OFF = Pattern.compile("^(.*?)[\\s_\\-]*(on|off|once|1x)$", Pattern.CASE_INSENSITIVE);
 
     private static final int ROW_H = 24;
@@ -212,7 +212,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
             if (!e.matches(q)) continue;
             if (scope == Scope.FARMS && !e.farm()) continue;
             if (scope == Scope.BOTS && !e.bot()) continue;
-            if (scope == Scope.FAV && !FAVORITES.lista().contains(e.key())) continue;
+            if (scope == Scope.FAV && !FAVORITES.tiene(e.key())) continue;
             shown.add(e);
         }
         List<Row> out = new ArrayList<>();
@@ -223,7 +223,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
         // Todos y sin filtro: agrupados por tipo.
         List<Entry> fav = new ArrayList<>(), farms = new ArrayList<>(), bots = new ArrayList<>(), rest = new ArrayList<>();
         for (Entry e : shown) {
-            if (FAVORITES.lista().contains(e.key())) fav.add(e);
+            if (FAVORITES.tiene(e.key())) fav.add(e);
             else if (e.farm()) farms.add(e);
             else if (e.bot()) bots.add(e);
             else rest.add(e);
@@ -313,8 +313,8 @@ public final class CommandPacksScreen extends MenuSubScreen {
         } else {
             items.add(new MenuItem(verb, false, () -> edit(e.single)));
         }
-        items.add(new MenuItem(FAVORITES.lista().contains(e.key()) ? "Quitar de favoritos" : "Añadir a favoritos ★", false, () -> {
-            toggleFavorite(e.key());
+        items.add(new MenuItem(FAVORITES.tiene(e.key()) ? "Quitar de favoritos" : "Añadir a favoritos ★", false, () -> {
+            FAVORITES.alternar(e.key());
             closeMenu();
         }));
         if (canEdit) {
@@ -474,7 +474,7 @@ public final class CommandPacksScreen extends MenuSubScreen {
         int tx = x + 8;
         int ty = y + (ROW_H - 8) / 2;
         int limit = buttonsLeft - 6;
-        if (FAVORITES.lista().contains(e.key())) {
+        if (FAVORITES.tiene(e.key())) {
             c.text(font, "★", tx, ty, Theme428.TEXT_PRIMARY, false);
             tx += font.width("★") + 4;
         }
@@ -654,9 +654,5 @@ public final class CommandPacksScreen extends MenuSubScreen {
         r = new ArrayList<>(r);
         r.sort(Comparator.comparing(p -> p.name == null ? "" : p.name, String.CASE_INSENSITIVE_ORDER));
         return r;
-    }
-
-    private static void toggleFavorite(String key) {
-        FAVORITES.cambiar(l -> { if (!l.remove(key)) l.add(key); });
     }
 }

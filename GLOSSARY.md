@@ -43,3 +43,9 @@ _Avoid_: minimapa, caché
 **Identidad del servidor**:
 Lo que distingue a un servidor de los demás aunque se entre a todos por la misma dirección, como detrás de un proxy.
 _Avoid_: dirección, IP, nombre del servidor
+
+## Favoritos
+
+**Favoritos**:
+Lo que un jugador marca para tenerlo a mano: los waypoints fijados en el dock, las reglas favoritas y los paquetes de acciones favoritos. Son de cada servidor, según su **Identidad del servidor**, o de cada mundo en un jugador, y se conservan en una temporada nueva.
+_Avoid_: marcadores, pines

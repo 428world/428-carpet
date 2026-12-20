@@ -6,7 +6,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import smp.carpet428.exploration.IdentidadServidor.Favoritos;
+import smp.carpet428.exploration.Favoritos;
 import smp.carpet428.network.ScreenOpenNetworking.DockState;
 import smp.carpet428.network.ScreenOpenNetworking.WaypointInfo;
 
@@ -14,7 +14,7 @@ import smp.carpet428.network.ScreenOpenNetworking.WaypointInfo;
  * Waypoints fijados en el dock (por servidor o, en un jugador, por mundo, en config/carpet428/dock_waypoints.json) e iconos de los waypoints.
  */
 final class WaypointDock {
-    private static final Favoritos PINNED = MapaActual.favoritos("dock_waypoints.json");
+    private static final Favoritos PINNED = ConexionActual.favoritos("dock_waypoints.json");
 
     private WaypointDock() {}
 

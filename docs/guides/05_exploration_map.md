@@ -86,7 +86,7 @@ El servidor genera su identidad en el primer arranque y la guarda en `serverIden
 
 - **Consérvala** al actualizar el mod o al mover el servidor de máquina. Si cambia, todos los jugadores empiezan con un mapa vacío y sus favoritos se vuelven a copiar de los de la dirección.
 - **No la publiques.** Es un secreto: a los clientes solo les llegan dos ids calculados a partir de ella, con los que no se puede averiguar la semilla.
-- **Si copias un servidor entero**, la copia tiene la misma identidad que el original y, con la misma semilla, los dos comparten mapa. Para darle una nueva:
+- **Si copias un servidor entero**, la copia tiene la misma identidad que el original. Los dos comparten favoritos, aunque cambies la semilla de la copia, y con la misma semilla también comparten mapa. Para darle una nueva:
   1. Para la copia.
   2. En su `config/carpet428.json`, deja `serverIdentitySecret` vacío (`""`) o borra esa línea. El archivo tiene que seguir siendo un JSON válido.
   3. Arráncala: genera una identidad nueva.

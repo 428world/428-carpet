@@ -57,7 +57,7 @@ public final class Carpet428Client implements ClientModInitializer {
         ChestGuide.register();
         LogoButton428.register();
         ScreenKeybinds.register();
-        MapaActual.register();
+        ConexionActual.register();
         // Guides and list selections belong to this connection only, never to the next /server target.
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             clearClientSession(client, false);

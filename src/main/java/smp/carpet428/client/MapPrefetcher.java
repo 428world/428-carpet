@@ -56,7 +56,7 @@ final class MapPrefetcher {
     static void tick(Minecraft mc) {
         String dim = mc.player == null || mc.level == null ? null : mc.level.dimension().identifier().toString();
         // Sin saber aún de qué Mapa se trata no se baja nada.
-        Mapa actual = MapaActual.conexion().mapa();
+        Mapa actual = ConexionActual.conexion().mapa();
         if (dim == null || actual == null || !ClientPlayNetworking.canSend(ExplorationMapRegionsRequestPayload.ID) || !DockOverlay428.state().mapFromServer()) { if (current != null) reset(); return; }
         if (current != null && !actual.equals(mapa)) reset();
         mapa = actual;

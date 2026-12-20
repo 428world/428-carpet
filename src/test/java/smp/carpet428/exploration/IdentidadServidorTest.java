@@ -11,7 +11,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import smp.carpet428.exploration.IdentidadServidor.Conexion;
-import smp.carpet428.exploration.IdentidadServidor.Favoritos;
 import smp.carpet428.exploration.IdentidadServidor.Ids;
 import smp.carpet428.exploration.IdentidadServidor.Mapa;
 import smp.carpet428.exploration.IdentidadServidor.Spawn;
@@ -411,6 +410,21 @@ class IdentidadServidorTest {
         assertEquals(antes, Files.readString(config.resolve("carpet428/favoritos.json")));
         identidad.fijarFavoritosDeServidor(PROXY);
         assertEquals(List.of("a"), favoritos.lista());
+    }
+
+    @Test
+    void alternarAnadeElFavoritoYOtraVezLoQuita() {
+        jugarEn(PROXY, SURVIVAL);
+        favoritos().alternar("a");
+        favoritos().alternar("b");
+        assertTrue(favoritos().tiene("a"));
+        favoritos().alternar("a");
+        assertFalse(favoritos().tiene("a"));
+        assertEquals(List.of("b"), favoritos().lista());
+        identidad.olvidar();
+        favoritos().alternar("c");
+        assertFalse(favoritos().tiene("b"));
+        assertFalse(favoritos().tiene("c"), "sin conexión");
     }
 
     @Test

@@ -1,7 +1,5 @@
 package smp.carpet428.exploration;
 
-import com.google.gson.Gson;
-import com.google.gson.reflect.TypeToken;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,21 +9,16 @@ import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.function.Consumer;
 import java.util.stream.Stream;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Decide qué Mapa y qué favoritos tocan en cada conexión a partir de la Identidad del servidor (ADR 0005). No usa clases de Minecraft:
- * quien la llama le da los datos de la conexión y la carpeta de caché. Se puede usar desde cualquier hilo.
+ * quien la llama le da los datos de la conexión y la carpeta de los Mapas. Se puede usar desde cualquier hilo.
  */
 public final class IdentidadServidor {
     /** Longitud máxima de cada id que manda el servidor. */
@@ -51,7 +44,7 @@ public final class IdentidadServidor {
         private Ids ids;
         private List<Mapa> origenes = List.of();
         private volatile Mapa mapa;
-        private volatile ClaveFavoritos favoritos;
+        private volatile Favoritos.Clave favoritos;
         private Conexion() { }
 
         /** {@code null} hasta que la identidad está resuelta: mientras tanto no se lee ni se escribe ningún Mapa. */
@@ -76,9 +69,6 @@ public final class IdentidadServidor {
             }
         }
     }
-
-    /** Qué lista de favoritos toca y de cuál se copia la primera vez; {@code origen} es {@code null} si no se copia. */
-    private record ClaveFavoritos(String clave, String origen) { }
 
     // ---------- En el servidor ----------
 
@@ -151,16 +141,16 @@ public final class IdentidadServidor {
      */
     public synchronized void fijarFavoritosDeServidor(String direccion) {
         String antigua = direccion != null ? direccion.toLowerCase(Locale.ROOT) : "local";
-        fijarFavoritos(actual.ids != null ? new ClaveFavoritos("Servidor:" + sha256(actual.ids.servidor), antigua) : new ClaveFavoritos(antigua, null));
+        fijarFavoritos(actual.ids != null ? new Favoritos.Clave("Servidor:" + sha256(actual.ids.servidor), antigua) : new Favoritos.Clave(antigua, null));
     }
 
     /** Fija los favoritos del anfitrión de un mundo de un jugador: los de su carpeta, aunque cambie la semilla. */
-    public synchronized void fijarFavoritosDeUnJugador(String mundo) { fijarFavoritos(new ClaveFavoritos("Mundo:" + mundo, "local")); }
+    public synchronized void fijarFavoritosDeUnJugador(String mundo) { fijarFavoritos(new Favoritos.Clave("Mundo:" + mundo, "local")); }
 
-    private void fijarFavoritos(ClaveFavoritos clave) { if (actual.favoritos == null) actual.favoritos = clave; }
+    private void fijarFavoritos(Favoritos.Clave clave) { if (actual.favoritos == null) actual.favoritos = clave; }
 
     /** Los favoritos que se guardan en ese archivo. */
-    public Favoritos favoritos(Path archivo) { return new Favoritos(archivo); }
+    public Favoritos favoritos(Path archivo) { return new Favoritos(archivo, () -> actual.favoritos); }
 
     /** Nombre de carpeta de antes de la Identidad del servidor (FNV-1a). No se puede cambiar: ya hay Mapas guardados así. */
     private static String carpetaAntigua(String clave) {
@@ -172,67 +162,5 @@ public final class IdentidadServidor {
     private static String sha256(String texto) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(texto.getBytes(StandardCharsets.UTF_8))); }
         catch (GeneralSecurityException e) { throw new IllegalStateException(e); }
-    }
-
-    // ---------- Favoritos ----------
-
-    /**
-     * Un archivo con una lista de favoritos por clave. Siempre trabaja con la de la conexión en curso; sin conexión, la
-     * lista está vacía y no se puede cambiar.
-     */
-    public final class Favoritos {
-        private static final Gson GSON = new Gson();
-        private final Path archivo;
-        private Map<String, List<String>> listas;
-        /** {@code false} si el archivo existe y no se pudo leer: entonces solo se escribe encima cuando el jugador cambia algo. */
-        private boolean leido;
-
-        private Favoritos(Path archivo) { this.archivo = archivo; }
-
-        /** Solo para leerla en el momento: en otra conexión es otra lista. */
-        public synchronized List<String> lista() {
-            List<String> lista = actual();
-            return lista == null ? List.of() : Collections.unmodifiableList(lista);
-        }
-
-        /** Cambia la lista y la guarda si ha quedado distinta. */
-        public synchronized void cambiar(Consumer<List<String>> cambio) {
-            List<String> lista = actual();
-            if (lista == null) return;
-            List<String> antes = new ArrayList<>(lista);
-            cambio.accept(lista);
-            if (!antes.equals(lista)) guardar();
-        }
-
-        private List<String> actual() {
-            ClaveFavoritos clave = actual.favoritos;
-            if (clave == null) return null;
-            if (listas == null) leer();
-            List<String> lista = listas.get(clave.clave);
-            if (lista == null) {
-                lista = new ArrayList<>(clave.origen == null ? List.of() : listas.getOrDefault(clave.origen, List.of()));
-                listas.put(clave.clave, lista);
-                // La copia se guarda ya, aunque esté vacía: que la clave exista es lo que evita copiar otra vez.
-                if (clave.origen != null && leido) guardar();
-            }
-            return lista;
-        }
-
-        private void leer() {
-            listas = new LinkedHashMap<>();
-            try {
-                if (!Files.exists(archivo)) { leido = true; return; }
-                Map<String, List<String>> leidas = GSON.fromJson(Files.readString(archivo), new TypeToken<Map<String, List<String>>>() { }.getType());
-                if (leidas != null) leidas.forEach((k, v) -> listas.put(k, new ArrayList<>(v != null ? v : List.of())));
-                leido = true;
-            } catch (Exception ignored) { }
-        }
-
-        private void guardar() {
-            try {
-                Files.createDirectories(archivo.getParent());
-                Files.writeString(archivo, GSON.toJson(listas));
-            } catch (Exception ignored) { }
-        }
     }
 }
