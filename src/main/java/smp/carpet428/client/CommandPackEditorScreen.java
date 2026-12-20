@@ -654,17 +654,26 @@ final class CommandPackEditorScreen extends MenuSubScreen {
         }
     }
 
+    /** Una espera válida va de 0 a 3600 segundos, como exige el guardado. */
+    private static boolean validWait(@Nullable String value) {
+        String v = nz(value).strip();
+        return v.matches("\\d{1,4}") && Integer.parseInt(v) <= 3600;
+    }
+
     private void drawWait(GuiGraphicsExtractor c, int i, int x, int y, int w, boolean interactive, int mx, int my) {
         CommandStep s = pack.commands.get(i);
         int cx = x + 34;
         if (editing == i) {
-            c.text(font, "⏱", cx, y + 3, Theme428.BRAND, false);
+            String hint = "s · Enter para aceptar";
+            boolean editValid = validWait(stepField.getValue());
+            if (!editValid) Theme428.drawCard(c, cx - 4, y, 64 + font.width(hint), WAIT_H, RED_DARK, RED);
+            c.text(font, "⏱", cx, y + 3, editValid ? Theme428.BRAND : Theme428.TEXT_PRIMARY, false);
             stepField.setBoxBounds(cx + 10, y, 40, WAIT_H);
             stepField.renderBox(c, cx + 10, y, 40, WAIT_H, mx, my, 0);
-            c.text(font, "s · Enter para aceptar", cx + 56, y + 3, Theme428.TEXT_MUTED, false);
+            c.text(font, hint, cx + 56, y + 3, editValid ? Theme428.TEXT_MUTED : Theme428.TEXT_PRIMARY, false);
             return;
         }
-        boolean valid = nz(s.value).strip().matches("\\d{1,4}") && Integer.parseInt(nz(s.value).strip()) <= 3600;
+        boolean valid = validWait(s.value);
         String label = "⏱ " + (valid ? duration(Integer.parseInt(s.value.strip())) : nz(s.value).strip() + " s?");
         int cw = font.width(label) + 10;
         boolean hover = interactive && menuFor < 0 && dragFrom < 0 && over(cx, y, cw, WAIT_H, mx, my);
