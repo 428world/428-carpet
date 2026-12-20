@@ -37,7 +37,7 @@ public final class GuideScreen extends UiScreen {
     private static final int FOLDER_ROW_H = 20;
     private static final int LINE_H = 11;
     private static final int INDEX_W = 120;
-    private static final int HIGHLIGHT = 0x40FFFFFF;
+    private static final int HIGHLIGHT = 0x33FFFFFF;
     private static final int CODE_BG = 0xFF0E0E12;
     private static final int TABLE_HEAD_BG = 0xFF1F1F27;
 
