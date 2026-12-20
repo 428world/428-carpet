@@ -12,6 +12,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import smp.carpet428.Settings428;
 import smp.carpet428.Carpet428;
+import smp.carpet428.compat.syncmatica.SyncmaticaCompat;
 import smp.carpet428.materials.MaterialEntry;
 import smp.carpet428.materials.MaterialList;
 import smp.carpet428.materials.MaterialsStore;
@@ -104,6 +105,7 @@ public final class MaterialsNetworking {
 				uploader,
 				placement,
 				savedName -> {
+					SyncmaticaCompat.onProjectUploaded(savedName);
 					if (!player.hasDisconnected()) {
 						player.sendSystemMessage(Component.literal("[Proyectos] Proyecto '" + savedName + "' cargado correctamente.").withStyle(ChatFormatting.GREEN));
 					}

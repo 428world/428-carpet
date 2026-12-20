@@ -292,6 +292,42 @@ class PairingTrackerTest {
 	}
 
 	@Test
+	void resubirElProyectoAnulaLaBajaDelPlano() {
+		sinNovedad();
+		planos.remove(PLANO);
+		resubeElProyecto();
+		cicloDecide(Fate.RELEASE);
+	}
+
+	@Test
+	void resubirElProyectoDuranteElOffAnulaLaBajaAnteriorDelPlano() {
+		sinNovedad();
+		planos.remove(PLANO);
+		syncmaticaApagado();
+		resubeElProyecto();
+		cicloDecide(Fate.RELEASE);
+	}
+
+	@Test
+	void resubirYBorrarElProyectoDuranteElOffAnulaSuBajaAnterior() {
+		sinNovedad();
+		proyectos.remove(PROYECTO);
+		syncmaticaApagado();
+		resubeElProyecto();
+		syncmaticaApagado();
+		proyectos.remove(PROYECTO);
+		cicloDecide(Fate.RELEASE);
+	}
+
+	@Test
+	void quitarElPlanoDespuesDeResubirElProyectoSigueSiendoUnaBaja() {
+		sinNovedad();
+		resubeElProyecto();
+		planos.remove(PLANO);
+		cicloDecide(Fate.REMOVED_IN_SYNCMATICA);
+	}
+
+	@Test
 	void unOffAntesDelPrimerCicloNoBorraNada() {
 		syncmaticaApagado();
 		planos.remove(PLANO);
@@ -330,6 +366,11 @@ class PairingTrackerTest {
 		subiendo = false;
 		proyectos.add(PROYECTO);
 		tracker.projectCreated(PROYECTO);
+	}
+
+	private void resubeElProyecto() {
+		proyectos.add(PROYECTO);
+		tracker.projectReuploaded(PROYECTO, PLANO, existentes());
 	}
 
 	private void sinNovedad() {

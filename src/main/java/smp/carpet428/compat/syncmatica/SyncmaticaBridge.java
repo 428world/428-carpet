@@ -135,6 +135,13 @@ final class SyncmaticaBridge {
 		ticks = 0;
 	}
 
+	/** Un jugador ha subido un Proyecto desde /projects, nuevo o encima de otro. */
+	static void projectUploaded(String project) {
+		if (!active) return;
+		Link link = byProject.get(project);
+		if (link != null) tracker.projectReuploaded(project, link.placement, existing());
+	}
+
 	static void tick(MinecraftServer server) {
 		if (!active) return;
 		// Las reglas se miran en cada tick: un off breve entre dos ciclos también cuenta.

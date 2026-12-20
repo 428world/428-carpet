@@ -97,6 +97,19 @@ final class PairingTracker {
 		projectsGoneBeforeOff.remove(project);
 	}
 
+	/**
+	 * Alguien ha subido a mano un Proyecto ya emparejado. Si su Plano compartido falta, esa baja queda anulada
+	 * y el Emparejamiento se suelta: borrar el Proyecto perdería lo recién subido.
+	 *
+	 * @param existing lo que existe ahora, o null si aún no se sabe
+	 */
+	void projectReuploaded(String project, UUID sharedPlan, Existing existing) {
+		projectCreated(project);
+		if (existing != null && existing.sharedPlans().contains(sharedPlan)) return;
+		seenPlans.remove(sharedPlan);
+		plansGoneBeforeOff.remove(sharedPlan);
+	}
+
 	/** El Plano compartido acaba de crearse: si se quita antes del siguiente ciclo también es una baja. */
 	void sharedPlanCreated(UUID sharedPlan) {
 		seenPlans.add(sharedPlan);

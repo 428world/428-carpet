@@ -33,6 +33,17 @@ public final class SyncmaticaCompat {
 		}
 	}
 
+	/** Un jugador ha subido un Proyecto: anula la baja que tuviera pendiente. */
+	public static void onProjectUploaded(String project) {
+		if (!LOADED || failed) return;
+		try {
+			SyncmaticaBridge.projectUploaded(project);
+		} catch (Throwable t) {
+			failed = true;
+			Carpet428.LOGGER.error("[428] Puente con Syncmatica desactivado tras un error", t);
+		}
+	}
+
 	public static void tick(MinecraftServer server) {
 		if (!LOADED || failed) return;
 		try {
