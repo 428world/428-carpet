@@ -22,10 +22,10 @@ import smp.carpet428.mixin.client.HandledScreenAccessor;
 
 /** Botón con el logo de 428 en el inventario y en el menú de pausa que abre el menú 428 a pantalla completa. */
 public final class LogoButton428 extends AbstractButton {
-    private static final Identifier LOGO = Carpet428.id("textures/gui/carpet428_logo.png");
+    private static final Identifier LOGO = Carpet428.id("textures/gui/carpet428_logo_square.png");
     private static final int SIZE = 20;
-    /** Aire entre el logo, que tiene las esquinas redondeadas, y el bisel del botón. */
-    private static final int LOGO_MARGIN = 4;
+    /** Solo queda a la vista el borde exterior del botón; el logo cuadrado tapa el bisel. */
+    private static final int LOGO_MARGIN = 1;
     private static final int LOGO_SIZE = SIZE - 2 * LOGO_MARGIN;
 
     private LogoButton428(int x, int y) {
