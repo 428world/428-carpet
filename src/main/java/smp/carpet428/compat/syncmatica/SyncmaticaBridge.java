@@ -503,7 +503,7 @@ final class SyncmaticaBridge {
 	}
 
 	private static MutableComponent prefix() {
-		return Component.literal("[428] ").withStyle(ChatFormatting.GOLD);
+		return Component.literal("[428] ").withColor(Carpet428.BRAND_RGB);
 	}
 
 	/** Aviso para todos los jugadores conectados. */

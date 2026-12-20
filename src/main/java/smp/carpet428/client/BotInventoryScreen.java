@@ -34,7 +34,6 @@ public final class BotInventoryScreen extends AbstractContainerScreen<BotInvento
 
     private static final int GREEN = 0xFF5FD38A, GREEN_BG = 0xFF1F3A2A, GREEN_TEXT = 0xFFC8F5D8;
     private static final int VIOLET = 0xFFB48CFF;
-    private static final int AMBER = 0xFFF0B44C;
     private static final int RED = 0xFFE06464;
     private static final int SLOT_BG = 0xFF0E0E12;
 
@@ -118,7 +117,7 @@ public final class BotInventoryScreen extends AbstractContainerScreen<BotInvento
         for (int i = 0; i < menu.slots.size(); i++) {
             Slot slot = menu.slots.get(i);
             boolean active = i == HOTBAR_FIRST + selected;
-            Theme428.drawCard(c, x + slot.x - 1, y + slot.y - 1, 18, 18, SLOT_BG, active ? AMBER : Theme428.BORDER_SUBTLE);
+            Theme428.drawCard(c, x + slot.x - 1, y + slot.y - 1, 18, 18, SLOT_BG, active ? Theme428.BRAND : Theme428.BORDER_SUBTLE);
         }
 
         drawActions(c, x, y, mx, my);
@@ -138,7 +137,7 @@ public final class BotInventoryScreen extends AbstractContainerScreen<BotInvento
 
         int tx = x + 6 + bw + 8;
         String chip = isBot() ? "BOT" : isOffline() ? "OFFLINE" : "EN LÍNEA";
-        int chipColor = isBot() ? VIOLET : isOffline() ? AMBER : GREEN;
+        int chipColor = isBot() ? VIOLET : isOffline() ? Theme428.BRAND : GREEN;
         int chipW = font.width(chip) + 8;
         int maxName = W - (tx - x) - chipW - 58;
         String name = Theme428.ellipsize(font, title.getString(), maxName);
@@ -148,8 +147,8 @@ public final class BotInventoryScreen extends AbstractContainerScreen<BotInvento
         c.text(font, chip, cx + 4, y + 5, chipColor, false);
         if (!isOffline() && menu.isTargetOp()) {
             int ox = cx + chipW + 4;
-            Theme428.drawCard(c, ox, y + 3, font.width("OP") + 8, 11, 0xFF15151B, Theme428.withAlpha(AMBER & 0xFFFFFF, 0x80));
-            c.text(font, "OP", ox + 4, y + 5, AMBER, false);
+            Theme428.drawCard(c, ox, y + 3, font.width("OP") + 8, 11, 0xFF15151B, Theme428.withAlpha(Theme428.BRAND & 0xFFFFFF, 0x80));
+            c.text(font, "OP", ox + 4, y + 5, Theme428.BRAND, false);
         }
         c.text(font, Theme428.ellipsize(font, subtitle(), W - (tx - x) - 26), tx, y + 18, Theme428.TEXT_MUTED, false);
 
@@ -178,12 +177,12 @@ public final class BotInventoryScreen extends AbstractContainerScreen<BotInvento
             int bx = x + HAND_X + i * 18, by = y + HAND_Y;
             boolean active = i == selected;
             boolean hover = over(bx, by, 18, 18, mx, my);
-            Theme428.drawCard(c, bx, by, 18, 18, active ? 0xFF2A2418 : hover ? Theme428.CARD_HOVER : SLOT_BG,
-                active ? AMBER : hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+            Theme428.drawCard(c, bx, by, 18, 18, active ? Theme428.BRAND_BG : hover ? Theme428.CARD_HOVER : SLOT_BG,
+                active ? Theme428.BRAND : hover ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
             ItemStack stack = menu.getSlot(HOTBAR_FIRST + i).getItem();
             if (stack.isEmpty()) {
                 String n = String.valueOf(i + 1);
-                c.text(font, n, bx + (18 - font.width(n)) / 2, by + 5, active ? AMBER : Theme428.TEXT_MUTED, false);
+                c.text(font, n, bx + (18 - font.width(n)) / 2, by + 5, active ? Theme428.BRAND : Theme428.TEXT_MUTED, false);
             } else {
                 c.item(stack, bx + 1, by + 1);
                 c.itemDecorations(font, stack, bx + 1, by + 1);
@@ -267,8 +266,8 @@ public final class BotInventoryScreen extends AbstractContainerScreen<BotInvento
             // Fila propia encima: con Traer aquí y Expulsar no cabe en la misma.
             int ox = right - ow, oy = by - 20;
             boolean ho = over(ox, oy, ow, 16, mx, my);
-            Theme428.drawCard(c, ox, oy, ow, 16, ho ? Theme428.CARD_HOVER : Theme428.CARD_BG, op ? AMBER : ho ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
-            c.text(font, ol, ox + 8, oy + 4, op ? AMBER : ho ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
+            Theme428.drawCard(c, ox, oy, ow, 16, ho ? Theme428.CARD_HOVER : Theme428.CARD_BG, op ? Theme428.BRAND : ho ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
+            c.text(font, ol, ox + 8, oy + 4, op ? Theme428.BRAND : ho ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
             hits.add(new Hit(ox, oy, ow, 16, () -> button(BotInventoryScreenHandler.OP_BUTTON_ID)));
             if (ho) tooltip = Component.literal(op ? "/deop " + title.getString() : "/op " + title.getString());
         }

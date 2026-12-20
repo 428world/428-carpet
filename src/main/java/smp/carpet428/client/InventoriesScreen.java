@@ -271,8 +271,8 @@ final class InventoriesScreen extends MenuSubScreen {
                 int mw = font.width(mode) + 8;
                 right -= mw;
                 boolean creative = gm == GameType.CREATIVE;
-                Theme428.drawCard(c, right, cy + 6, mw, 12, 0xFF141820, creative ? 0xFF6B5426 : Theme428.BORDER_SUBTLE);
-                c.text(font, mode, right + 4, cy + 8, creative ? 0xFFF0B44C : Theme428.TEXT_SECONDARY, false);
+                Theme428.drawCard(c, right, cy + 6, mw, 12, 0xFF141820, creative ? Theme428.BRAND_BORDER : Theme428.BORDER_SUBTLE);
+                c.text(font, mode, right + 4, cy + 8, creative ? Theme428.BRAND : Theme428.TEXT_SECONDARY, false);
                 if (hover && over(right, cy + 6, mw, 12, mx, my)) tooltip = modeName(gm);
                 right -= 4;
             }

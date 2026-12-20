@@ -78,6 +78,8 @@ import smp.carpet428.materials.MaterialsStore;
 
 public class Carpet428 implements ModInitializer {
 	public static final String MOD_ID = "carpet428";
+	/** Color de marca (el del logo), sin alfa. */
+	public static final int BRAND_RGB = 0xE74161;
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
 	@Override

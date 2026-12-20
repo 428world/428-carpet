@@ -17,6 +17,7 @@ import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import smp.carpet428.Carpet428;
 import smp.carpet428.network.BotOpenPayload;
 import smp.carpet428.network.DockStatePayload;
 
@@ -136,7 +137,7 @@ public final class BotInventoryOpener {
             if (slot == HAND_SELECTOR_SLOT) {
                 ItemStack icon = new ItemStack(Items.BLAZE_ROD);
                 icon.set(DataComponents.CUSTOM_NAME,
-                    Component.literal("Mano principal: Slot " + (bot.getInventory().getSelectedSlot() + 1) + " (clic)").withStyle(ChatFormatting.GOLD));
+                    Component.literal("Mano principal: Slot " + (bot.getInventory().getSelectedSlot() + 1) + " (clic)").withColor(Carpet428.BRAND_RGB));
                 return icon;
             }
             ItemStack pane = new ItemStack(Items.STAINED_GLASS_PANE.gray());

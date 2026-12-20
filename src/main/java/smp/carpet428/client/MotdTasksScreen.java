@@ -29,7 +29,6 @@ public final class MotdTasksScreen extends MenuSubScreen {
     private static final int SHOWN_IN_BANNER = 3;
     private static final int ROW_H = 22;
     private static final int GREEN = 0xFF5FD38A, GREEN_BG = 0xFF1F3A2A, GREEN_TEXT = 0xFFC8F5D8;
-    private static final int AMBER = 0xFFF0B44C;
 
     private record Swatch(String code, ChatFormatting fmt) {}
 
@@ -275,7 +274,7 @@ public final class MotdTasksScreen extends MenuSubScreen {
                 cx = x + 16;
             }
             String num = String.valueOf(i + 1);
-            c.text(font, num, cx, ry + 6, i < SHOWN_IN_BANNER ? AMBER : Theme428.TEXT_MUTED, false);
+            c.text(font, num, cx, ry + 6, i < SHOWN_IN_BANNER ? Theme428.BRAND : Theme428.TEXT_MUTED, false);
             int tx = cx + 16;
             int right = x + rw - 6;
             if (canEdit && (hover || edit)) {
@@ -302,7 +301,7 @@ public final class MotdTasksScreen extends MenuSubScreen {
         }
         if (dragFrom >= 0 && dragTo >= 0) {
             int ly = listTop + dragTo * ROW_H - scroll - 2;
-            c.fill(x, ly, x + rw, ly + 2, AMBER);
+            c.fill(x, ly, x + rw, ly + 2, Theme428.BRAND);
         }
         c.disableScissor();
         if (bar) Theme428.drawScrollbar(c, x + w - 4, listTop, listBottom, contentH, view, scroll, false);

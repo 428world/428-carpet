@@ -37,7 +37,6 @@ public final class BlockPalettePickerScreen extends MenuSubScreen {
     private static final int CELL = 22, GAP = 3, STRIDE = CELL + GAP;
     private static final int SMALL = 18;
     private static final int GREEN = 0xFF5FD38A, GREEN_BG = 0xFF1F3A2A, GREEN_TEXT = 0xFFC8F5D8;
-    private static final int AMBER = 0xFFF0B44C;
     private static final int MAX_RECENT = 16;
 
     /** Últimos bloques que has tocado en cualquier perímetro durante la sesión (el más nuevo primero). */
@@ -218,7 +217,7 @@ public final class BlockPalettePickerScreen extends MenuSubScreen {
             List<Component> tip = new ArrayList<>();
             tip.add(Component.literal(e != null ? e.label() : PerimeterHudOverlay.shortName(id)));
             tip.add(Component.literal(id).withColor(Theme428.TEXT_MUTED));
-            tip.add(Component.literal(in ? "Clic: quitar de la paleta" : "Clic: añadir a la paleta").withColor(in ? AMBER : GREEN));
+            tip.add(Component.literal(in ? "Clic: quitar de la paleta" : "Clic: añadir a la paleta").withColor(in ? Theme428.BRAND : GREEN));
             c.setComponentTooltipForNextFrame(font, tip, mx, my);
         }
     }
@@ -240,7 +239,7 @@ public final class BlockPalettePickerScreen extends MenuSubScreen {
             Theme428.drawCard(c, cx, y, SMALL, SMALL, h ? Theme428.CARD_HOVER : in ? Theme428.CARD_SELECTED : Theme428.CARD_BG,
                 in ? GREEN : h ? Theme428.BORDER_BRIGHT : Theme428.BORDER_SUBTLE);
             c.item(PerimeterHudOverlay.iconForEntry(id), cx + 1, y + 1);
-            if (id.startsWith("#")) c.text(font, "#", cx + 1, y + 1, AMBER, false);
+            if (id.startsWith("#")) c.text(font, "#", cx + 1, y + 1, Theme428.BRAND, false);
             hits.add(new Hit(cx, y, SMALL, SMALL, () -> toggle(id)));
         }
         if (count < ids.size()) {
@@ -272,9 +271,9 @@ public final class BlockPalettePickerScreen extends MenuSubScreen {
             boolean h = inGrid && over(cx, cy, CELL, CELL, mx, my);
             if (h) hovered = e;
             Theme428.drawCard(c, cx, cy, CELL, CELL, in ? Theme428.CARD_SELECTED : h ? Theme428.CARD_HOVER : Theme428.CARD_BG,
-                in ? GREEN : h ? Theme428.BORDER_BRIGHT : e.isTag() ? 0xFF4A3F2A : Theme428.BORDER_SUBTLE);
+                in ? GREEN : h ? Theme428.BORDER_BRIGHT : e.isTag() ? Theme428.BRAND_BORDER : Theme428.BORDER_SUBTLE);
             c.item(PerimeterHudOverlay.iconForEntry(e.id()), cx + 3, cy + 3);
-            if (e.isTag()) c.text(font, "#", cx + 2, cy + 2, AMBER, false);
+            if (e.isTag()) c.text(font, "#", cx + 2, cy + 2, Theme428.BRAND, false);
             if (in) c.fill(cx + CELL - 5, cy + 2, cx + CELL - 2, cy + 5, GREEN);
             if (inGrid) hits.add(new Hit(cx, cy, CELL, CELL, () -> toggle(e.id())));
         }
