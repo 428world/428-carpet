@@ -2,6 +2,7 @@
 # submitted pull request. This can help catch issues that only occur on
 # certain platforms or Java versions, and provides a first line of defence
 # against bad commits.
+# Changes under .github/ need an approval from a code owner (see CODEOWNERS).
 
 name: build
 on: [pull_request]
