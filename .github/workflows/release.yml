@@ -51,8 +51,10 @@ jobs:
             echo "::error::gradle.properties has no valid version: $mod+$minecraft"
             exit 1
           fi
-          if [[ "$GITHUB_REF" != "refs/heads/$minecraft" ]]; then
-            echo "::error::Run this workflow on $minecraft, not on $GITHUB_REF_NAME."
+          # A patch such as 26.4.1 stays on the branch of its series, 26.4.
+          series=$(cut -d . -f 1,2 <<< "$minecraft")
+          if [[ "$GITHUB_REF" != "refs/heads/$series" ]]; then
+            echo "::error::Run this workflow on $series, not on $GITHUB_REF_NAME."
             exit 1
           fi
           version="$mod+$minecraft"
