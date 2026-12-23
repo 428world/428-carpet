@@ -63,7 +63,7 @@ Las notas salen de los títulos de las PR desde la última release publicada: `f
 
 **Si sale mal una versión ya publicada**, publicar otra con un número mayor. El jar no se puede cambiar. Si es peligrosa, borrar la release entera; su tag no se puede volver a usar.
 
-Ramas con las mismas funciones comparten número de mod; solo cambia lo que va tras el `+`.
+Ramas con las mismas funciones comparten número de mod; solo cambia lo que va tras el `+`. Por eso, **Release** no repite un número ya publicado para otro Minecraft si desde entonces hay cambios que salgan en las notas: antes hay que pasar por **Bump the version**.
 
 ### Configuración inicial
 
