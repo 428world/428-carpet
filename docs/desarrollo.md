@@ -2,7 +2,7 @@
 
 ## Ramas
 
-- Rama principal: la de la versión de Minecraft del servidor (ahora `26.4`). Es la rama por defecto y donde se desarrolla.
+- Rama principal: la de la versión de Minecraft del servidor (ahora `26.4.1`). Es la rama por defecto y donde se desarrolla.
 - `feature/…` y `fix/…`: salen de la principal, vuelven por PR y se borran al fusionar.
 
 Las ramas de versión no se pueden borrar ni recibir push forzado (ruleset «Proteger rama principal», que cubre de `26*` a `30*`).
@@ -11,7 +11,7 @@ Cuando el servidor cambie de versión, se crea la rama nueva desde la principal 
 
 ## Versión nueva de Minecraft
 
-1. `git switch -c 26.5 26.4`
+1. `git switch -c 26.5 26.4.1`
 2. En `gradle.properties`: `minecraft_version`, `loader_version`, `loom_version`, `fabric_api_version`, `carpet_core_version`.
 3. Arreglar lo que no compile y pasar `./gradlew test` antes de probar en el juego.
 4. Un admin añade la rama nueva al entorno `release`, con su nombre exacto.
@@ -43,14 +43,14 @@ Nombres de Mojang (sin mappings), Java 25, Loom sin remapeo. Trampas que convien
 
 Las publican los admins y quien tenga rol `maintain`. Nadie crea tags `v*` ni sube jars a mano: lo hace el workflow **Release**.
 
-Todo se hace desde GitHub, con la rama de la versión (`26.4`):
+Todo se hace desde GitHub, con la rama de la versión (`26.4.1`):
 
 1. **Actions > Bump the version > Run workflow:** elegir `patch` (arreglos), `minor` (novedades) o `major` (cambios incompatibles). Abre una PR que sube `mod_version`.
 2. En esa PR, pulsar **Approve workflows to run**, porque GitHub no lanza solo el CI en las PR de su bot. Fusionarla cuando pase.
 3. **Actions > Release > Run workflow.** No pide aprobación.
 4. Subir a Modrinth el jar de la release.
 
-**Release** comprueba la versión, compila, pasa los tests, crea la tag (`v1.3.0+26.4`) y publica la release con el jar (`carpet428-<mod>+<minecraft>.jar`).
+**Release** comprueba la versión, compila, pasa los tests, crea la tag (`v1.3.0+26.4.1`) y publica la release con el jar (`carpet428-<mod>+<minecraft>.jar`).
 
 Las notas salen de los títulos de las PR desde la última release publicada: `feat:` va a Novedades y `fix:` a Arreglos. `docs:`, `chore:`, `refactor:`, `test:`, `ci:`, `build:` y `style:` no salen. Esos títulos los leen los jugadores.
 
@@ -71,7 +71,7 @@ La hace una vez un admin de la organización y del repo:
 2. **Settings > General > Releases:** activar **Enable release immutability**.
 3. Ruleset `default`: activar **Require review from Code Owners**, con 0 aprobaciones. `.github/CODEOWNERS` tiene que estar en cada rama protegida.
 4. GitHub App solo para este repo, sin webhook y con un único permiso, **Contents: Read and write**. No compartirla con `428-pack`.
-5. Entorno `release`, sin revisores y limitado a la rama exacta `26.4`. Lleva la variable `RELEASE_APP_ID` y el secreto `RELEASE_APP_PRIVATE_KEY`. Nunca usar un patrón como `26.*`: alguien podría crear una rama con el workflow cambiado y usar la clave.
+5. Entorno `release`, sin revisores y limitado a la rama exacta `26.4.1`. Lleva la variable `RELEASE_APP_ID` y el secreto `RELEASE_APP_PRIVATE_KEY`. Nunca usar un patrón como `26.*`: alguien podría crear una rama con el workflow cambiado y usar la clave.
 6. Ruleset `Protect release tags`, que cubre todas las tags: añadir la App a las excepciones. Cuando funcione la primera release, quitar **Repository admin**.
 
 ## Compilar y probar
