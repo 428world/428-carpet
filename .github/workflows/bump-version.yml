@@ -46,8 +46,8 @@ jobs:
             exit 1
           fi
           major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
-          tag="v$current+$minecraft"
-          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/${tag/+/%2B}" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")
+          # Any Minecraft version counts: 1.2.0+26.4 already uses up 1.2.0, even when the branch moves on to 26.4.1.
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$current%2B" --jq '.[].ref')
           if [[ -z "$tagged" ]]; then
             echo "::error::$current is not released yet, so it needs no bump. Run Release."
             exit 1
