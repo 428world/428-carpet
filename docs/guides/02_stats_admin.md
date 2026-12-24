@@ -66,7 +66,7 @@ Haz clic en cualquier tarjeta para abrir su vista detallada:
     - `Custom`: delimitado por contorno cerrado (hasta **1,000,000 de bloques**), evaluado por la posición del bloque.
 - **Filtros de tabla:** `Todos`, `Humans`, `Bots`, `Ambos`, `Unknown`.
 - **Ordenamiento:** `Score ↓`, `Score ↑`, `Nombre`, `Tipo`.
-- **Edición y visualización:** Puedes editar puntajes inline, asignar múltiples display slots a la vez (`SIDEBAR`, `LIST`, `BELOW_NAME`), configurar `Cálculo de Total` (`Total: ON/OFF` + `Incluir: Humans / Bots / Unknown`), asignar alias de chat y filtrar objetivos `ae-*` (`ae-*: OFF/ON`).
+- **Edición y visualización:** Puedes editar puntajes inline, asignar múltiples display slots a la vez (`SIDEBAR`, `LIST`, `BELOW_NAME`), configurar `Cálculo de Total` (`Total: ON/OFF` + `Incluir: Humans / Bots / Unknown`), asignar alias de chat y filtrar objetivos `428-*` (`428-*: OFF/ON`).
 - **Sidebar vanilla en vivo:** La sidebar de Minecraft filtra automáticamente las entradas excluidas según `Humans / Bots / Unknown` (sin borrar sus puntajes reales de `scoreboard.dat`) y muestra la fila virtual `Total` actualizada en tiempo real cuando `Total: ON` está activo.
 
 ---
@@ -88,16 +88,18 @@ Buscador por nick para identificar entradas antiguas sin nombre en el registro:
 /stats scoreboard hide
 ```
 - **Categorías válidas:** `mined`, `used`, `crafted`, `broken`, `picked_up`, `dropped`, `killed`, `killed_by`, `custom`.
-- Crea o sincroniza scoreboards con prefijo `ae-*` filtrando únicamente a jugadores clasificados como `HUMAN`, y los muestra en el sidebar.
+- Crea o sincroniza scoreboards con prefijo `428-*` filtrando únicamente a jugadores clasificados como `HUMAN`, y los muestra en el sidebar.
+- El prefijo `428-` está reservado para estos objetivos. Los que crearon versiones anteriores con otro prefijo se convierten solos al arrancar el servidor, con sus puntuaciones y su configuración.
 
 ### API JSON por RCON (OP nivel 2)
 ```text
-/stats api list [include_ae]
+/stats api list [include_generated]
 /stats api get <objective> [page] [page_size]
 /stats api stat <categoría> <stat> [page] [page_size]
 ```
 - `page`: entero `>= 1` (default `1`).
 - `page_size`: entero entre `1` y `25` (default `15`).
+- `include_generated`: `true` para incluir los objetivos automáticos `428-*` (default `false`). En la respuesta llevan `"generated": true`.
 - Devuelve JSON estructurado para integraciones externas.
 
 ---
@@ -107,4 +109,4 @@ Buscador por nick para identificar entradas antiguas sin nombre en el registro:
 La clasificación de jugadores y la API `/stats api` están diseñadas para trabajar junto con **AeternumBot** (`Commands/scoreboard.py`):
 
 - **Rankings en Discord por RCON:** `AeternumBot` ejecuta `stats api list true`, `stats api get` y `stats api stat` sobre RCON para publicar tablas paginadas (15 entradas por página) directamente en Discord.
-- **Filtrado de Bots:** Clasificar correctamente cada UUID como `HUMAN`, `BOT` o `UNKNOWN` en `/stats` evita que los *fake players* de Carpet ensucien los rankings de Discord y los scoreboards `ae-*`.
+- **Filtrado de Bots:** Clasificar correctamente cada UUID como `HUMAN`, `BOT` o `UNKNOWN` en `/stats` evita que los *fake players* de Carpet ensucien los rankings de Discord y los scoreboards `428-*`.

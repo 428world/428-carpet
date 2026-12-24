@@ -42,6 +42,7 @@ import smp.carpet428.network.StatsNetworking;
 import smp.carpet428.network.StatsNetworking.SetScoreRequest;
 import smp.carpet428.network.StatsNetworking.StatsSnapshot;
 import smp.carpet428.network.StatsRegistryActionPayload;
+import smp.carpet428.stats.GeneratedObjectives;
 
 /**
  * Stats · Scoreboards: lista de objetivos a la izquierda (fijados arriba), entradas del objetivo elegido
@@ -138,7 +139,7 @@ public final class StatsScreen extends UiScreen {
     private boolean draggingSbSidebarScrollbar;
     private double listScroll, targetListScroll;
     private boolean draggingScrollbar;
-    private boolean showAeObjectives;
+    private boolean showGeneratedObjectives;
     private String editingScoreOwner;
     private UiTextField inlineScoreField;
     private int inlineBoxX = -1, inlineBoxY = -1;
@@ -267,7 +268,7 @@ public final class StatsScreen extends UiScreen {
     }
 
     private int sideBottom() {
-        return footerY() - (!playerMode && aeCount() > 0 ? 22 : 4);
+        return footerY() - (!playerMode && generatedCount() > 0 ? 22 : 4);
     }
 
     private int listTop() {
@@ -304,10 +305,10 @@ public final class StatsScreen extends UiScreen {
         return contentX() + rowW() - 22;
     }
 
-    private int aeCount() {
+    private int generatedCount() {
         int n = 0;
         for (ScoreboardObjectiveSnapshot o : scoreboards) {
-            if (o != null && o.name != null && o.name.toLowerCase(Locale.ROOT).startsWith("ae-")) n++;
+            if (o != null && GeneratedObjectives.isGenerated(o.name)) n++;
         }
         return n;
     }
@@ -604,7 +605,7 @@ public final class StatsScreen extends UiScreen {
         ScoreboardObjectiveSnapshot sel = playerMode ? null : selectedObjectiveSnapshot();
         boolean view = sbPanelMode == SbPanelMode.VIEW;
         boolean edit = canEdit();
-        if (moreButton != null) moreButton.setVisible(edit && view && !playerMode && aeCount() > 0);
+        if (moreButton != null) moreButton.setVisible(edit && view && !playerMode && generatedCount() > 0);
         if (sbCreateButton != null) sbCreateButton.setVisible(!playerMode);
         if (editButton != null) {
             editButton.setVisible(edit && view && sel != null);
@@ -702,16 +703,16 @@ public final class StatsScreen extends UiScreen {
 
     private void openMorePopup(boolean confirm) {
         if (moreButton == null) return;
-        int n = aeCount();
+        int n = generatedCount();
         List<PopupItem> items = new ArrayList<>();
         if (confirm) {
-            items.add(new PopupItem("Confirmar: borrar " + n + " scoreboards ae-*", DANGER, () -> {
-                statusMessage = "Limpiando scoreboards ae-*…";
+            items.add(new PopupItem("Confirmar: borrar " + n + " scoreboards " + GeneratedObjectives.PREFIX + "*", DANGER, () -> {
+                statusMessage = "Limpiando scoreboards " + GeneratedObjectives.PREFIX + "*…";
                 statusError = false;
-                ClientPlayNetworking.send(new StatsRegistryActionPayload("clear_ae_objectives", "", ""));
+                ClientPlayNetworking.send(new StatsRegistryActionPayload("clear_generated_objectives", "", ""));
             }));
         } else {
-            items.add(new PopupItem("Limpiar ae-* (" + n + ")", DANGER, () -> openMorePopup(true)));
+            items.add(new PopupItem("Limpiar " + GeneratedObjectives.PREFIX + "* (" + n + ")", DANGER, () -> openMorePopup(true)));
         }
         int w = 120;
         for (PopupItem it : items) w = Math.max(w, font.width(it.label()) + 20);
@@ -852,17 +853,17 @@ public final class StatsScreen extends UiScreen {
             }
         }
 
-        int ae = aeCount();
-        if (ae > 0) {
+        int generated = generatedCount();
+        if (generated > 0) {
             int ay = fy - 20;
             boolean hover = mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= ay && my < ay + 18;
             if (hover) c.fill(panelX + 4, ay, panelX + SIDEBAR_W - 4, ay + 18, Theme428.CARD_HOVER);
             c.fill(panelX + 4, ay - 2, panelX + SIDEBAR_W - 4, ay - 1, Theme428.BORDER_SUBTLE);
-            String dot = showAeObjectives ? "●" : "○";
-            c.text(font, dot, panelX + 10, ay + 5, showAeObjectives ? Theme428.BRAND : Theme428.TEXT_MUTED, false);
-            c.text(font, "ae-* " + (showAeObjectives ? "visibles" : "ocultos") + " (" + ae + ")",
+            String dot = showGeneratedObjectives ? "●" : "○";
+            c.text(font, dot, panelX + 10, ay + 5, showGeneratedObjectives ? Theme428.BRAND : Theme428.TEXT_MUTED, false);
+            c.text(font, GeneratedObjectives.PREFIX + "* " + (showGeneratedObjectives ? "visibles" : "ocultos") + " (" + generated + ")",
                 panelX + 10 + font.width("● "), ay + 5, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
-            if (hover) tip = showAeObjectives ? "Ocultar los objetivos ae-* de la lista" : "Mostrar los objetivos ae-* en la lista";
+            if (hover) tip = (showGeneratedObjectives ? "Ocultar de" : "Mostrar en") + " la lista los objetivos " + GeneratedObjectives.PREFIX + "*";
         }
         return tip != null ? tip : toggleTip;
     }
@@ -1532,8 +1533,8 @@ public final class StatsScreen extends UiScreen {
             return true;
         }
         int fy = footerY();
-        if (button == 0 && !playerMode && aeCount() > 0 && mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= fy - 20 && my < fy - 2) {
-            showAeObjectives = !showAeObjectives;
+        if (button == 0 && !playerMode && generatedCount() > 0 && mx >= panelX + 4 && mx < panelX + SIDEBAR_W - 4 && my >= fy - 20 && my < fy - 2) {
+            showGeneratedObjectives = !showGeneratedObjectives;
             targetSbSidebarScroll = sbSidebarScroll = 0;
             applySnapshot(lastJson);
             if (selectedObjectiveName != null && !selectedObjectiveName.equals(loadedObjectiveName)) requestSelectedObjectiveDetail();
@@ -1921,7 +1922,7 @@ public final class StatsScreen extends UiScreen {
         List<ScoreboardObjectiveSnapshot> out = new ArrayList<>();
         for (ScoreboardObjectiveSnapshot obj : scoreboards) {
             if (obj == null || obj.name == null) continue;
-            if (!showAeObjectives && obj.name.toLowerCase(Locale.ROOT).startsWith("ae-")) {
+            if (!showGeneratedObjectives && GeneratedObjectives.isGenerated(obj.name)) {
                 continue;
             }
             if (!q.isEmpty() && !obj.name.toLowerCase(Locale.ROOT).contains(q)) {
@@ -2013,11 +2014,11 @@ public final class StatsScreen extends UiScreen {
         if (id.contains(" ")) {
             return "El ID interno no puede tener espacios.";
         }
-        boolean isSameExistingAe = sbPanelMode == SbPanelMode.EDIT
+        boolean isSameExistingGenerated = sbPanelMode == SbPanelMode.EDIT
             && editingObjectiveName != null
             && editingObjectiveName.equalsIgnoreCase(id);
-        if (!isSameExistingAe && id.toLowerCase(Locale.ROOT).startsWith("ae-")) {
-            return "El prefijo 'ae-' está reservado.";
+        if (!isSameExistingGenerated && GeneratedObjectives.isGenerated(id)) {
+            return "El prefijo '" + GeneratedObjectives.PREFIX + "' está reservado.";
         }
         if (scoreboards != null) {
             for (ScoreboardObjectiveSnapshot obj : scoreboards) {

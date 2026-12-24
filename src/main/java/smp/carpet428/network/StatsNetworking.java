@@ -73,6 +73,7 @@ import smp.carpet428.bot.OfflinePlayerSession;
 import smp.carpet428.motd.MotdMarkup;
 import smp.carpet428.stats.AreaRegion;
 import smp.carpet428.stats.AreaScanner;
+import smp.carpet428.stats.GeneratedObjectives;
 import smp.carpet428.stats.PlayerRegistryStore;
 import smp.carpet428.stats.PlayerRegistryStore.Entry;
 import smp.carpet428.stats.PlayerRegistryStore.EntryType;
@@ -346,11 +347,11 @@ public final class StatsNetworking {
             case "lookup_all_online" -> startBatchLookup(server, player);
             case "cancel_lookup_all" -> cancelBatchLookup(server, player);
             case "refresh_scoreboards" -> sendSnapshot(player, false, "Scoreboards actualizadas.", false);
-            case "clear_ae_objectives" -> {
+            case "clear_generated_objectives" -> {
                 Scoreboard sb = server.getScoreboard();
                 List<Objective> toRemove = new ArrayList<>();
                 for (Objective obj : sb.getObjectives()) {
-                    if (obj.getName().toLowerCase(Locale.ROOT).startsWith("ae-")) {
+                    if (GeneratedObjectives.isGenerated(obj.getName())) {
                         toRemove.add(obj);
                     }
                 }
@@ -359,7 +360,7 @@ public final class StatsNetworking {
                     ScoreboardConfigStore.remove(obj.getName());
                 }
                 sendSnapshot(player, false,
-                    toRemove.isEmpty() ? "No hay scoreboards ae-* que limpiar." : ("Limpiadas " + toRemove.size() + " scoreboards ae-*."),
+                    toRemove.isEmpty() ? ("No hay scoreboards " + GeneratedObjectives.PREFIX + "* que limpiar.") : ("Limpiadas " + toRemove.size() + " scoreboards " + GeneratedObjectives.PREFIX + "*."),
                     false);
             }
             case "select_objective" -> sendObjectiveDetail(player, server, payload.value());
@@ -404,7 +405,7 @@ public final class StatsNetworking {
                     return;
                 }
                 if (PlayerRegistryStore.setType(payload.uuid(), nextType)) {
-                    syncPlayerAcrossAeObjectives(server, payload.uuid(), nextType);
+                    syncPlayerAcrossGeneratedObjectives(server, payload.uuid(), nextType);
                     ScoreboardConfigStore.resyncSidebarObjective(
                         server,
                         server.getScoreboard().getDisplayObjective(DisplaySlot.SIDEBAR)
@@ -637,8 +638,8 @@ public final class StatsNetworking {
             sendSnapshot(player, false, "El ID interno no puede tener espacios.", true);
             return;
         }
-        if (objName.toLowerCase(Locale.ROOT).startsWith("ae-")) {
-            sendSnapshot(player, false, "El prefijo 'ae-' está reservado para /stats scoreboard.", true);
+        if (GeneratedObjectives.isGenerated(objName)) {
+            sendSnapshot(player, false, "El prefijo '" + GeneratedObjectives.PREFIX + "' está reservado para /stats scoreboard.", true);
             return;
         }
         Scoreboard sb = server.getScoreboard();
@@ -850,7 +851,7 @@ public final class StatsNetworking {
         };
     }
 
-    public static void syncAeObjective(MinecraftServer server, Scoreboard sb, Objective target, String criterionRaw) {
+    public static void syncGeneratedObjective(MinecraftServer server, Scoreboard sb, Objective target, String criterionRaw) {
         if (server == null || sb == null || target == null) {
             return;
         }
@@ -877,7 +878,7 @@ public final class StatsNetworking {
         }
     }
 
-    private static void syncPlayerAcrossAeObjectives(MinecraftServer server, String uuidStr, EntryType nextType) {
+    private static void syncPlayerAcrossGeneratedObjectives(MinecraftServer server, String uuidStr, EntryType nextType) {
         if (server == null || uuidStr == null) {
             return;
         }
@@ -897,7 +898,7 @@ public final class StatsNetworking {
         ScoreHolder holder = safeScoreHolder(entry.name);
 
         for (Objective obj : sb.getObjectives()) {
-            if (!obj.getName().toLowerCase(Locale.ROOT).startsWith("ae-")) {
+            if (!GeneratedObjectives.isGenerated(obj.getName())) {
                 continue;
             }
             if (nextType != EntryType.HUMAN) {
@@ -990,8 +991,8 @@ public final class StatsNetworking {
             sendSnapshot(player, false, "El ID interno no puede tener espacios.", true);
             return;
         }
-        if (!nextName.equalsIgnoreCase(target.getName()) && nextName.toLowerCase(Locale.ROOT).startsWith("ae-")) {
-            sendSnapshot(player, false, "El prefijo 'ae-' está reservado para /stats scoreboard.", true);
+        if (!nextName.equalsIgnoreCase(target.getName()) && GeneratedObjectives.isGenerated(nextName)) {
+            sendSnapshot(player, false, "El prefijo '" + GeneratedObjectives.PREFIX + "' está reservado para /stats scoreboard.", true);
             return;
         }
         if (!nextName.equals(target.getName())) {
@@ -2094,7 +2095,7 @@ public final class StatsNetworking {
             }
             Entry finalDst = PlayerRegistryStore.getEntriesSnapshot().get(dstUuidStr);
             if (finalDst != null && finalDst.type != null) {
-                syncPlayerAcrossAeObjectives(server, dstUuidStr, finalDst.type);
+                syncPlayerAcrossGeneratedObjectives(server, dstUuidStr, finalDst.type);
             }
             sendSnapshot(requester, false, "Migración completada hacia " + req.targetName + " (respaldo en migrationbackup/" + stamp + ").", false);
             PlayerRegistryStore.refreshSummariesAsync(server, () -> server.execute(() -> {

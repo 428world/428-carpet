@@ -155,6 +155,15 @@ public final class ScoreboardConfigStore {
         }
     }
 
+    /** Pasa la configuración de un objetivo a otro nombre. Sin configuración que pasar, no toca la del destino. */
+    static synchronized void rename(String from, String to) {
+        ObjectiveConfig config = objectives.remove(from);
+        if (config != null) {
+            objectives.put(to, config);
+            save();
+        }
+    }
+
     public static boolean hasAnyTracker() {
         return anyTrackerConfigured;
     }
