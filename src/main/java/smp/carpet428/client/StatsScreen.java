@@ -706,13 +706,13 @@ public final class StatsScreen extends UiScreen {
         int n = generatedCount();
         List<PopupItem> items = new ArrayList<>();
         if (confirm) {
-            items.add(new PopupItem("Confirmar: borrar " + n + " scoreboards " + GeneratedObjectives.PREFIX + "*", DANGER, () -> {
-                statusMessage = "Limpiando scoreboards " + GeneratedObjectives.PREFIX + "*…";
+            items.add(new PopupItem("Confirmar: borrar " + n + " scoreboards " + GeneratedObjectives.PATTERN, DANGER, () -> {
+                statusMessage = "Limpiando scoreboards " + GeneratedObjectives.PATTERN + "…";
                 statusError = false;
                 ClientPlayNetworking.send(new StatsRegistryActionPayload("clear_generated_objectives", "", ""));
             }));
         } else {
-            items.add(new PopupItem("Limpiar " + GeneratedObjectives.PREFIX + "* (" + n + ")", DANGER, () -> openMorePopup(true)));
+            items.add(new PopupItem("Limpiar " + GeneratedObjectives.PATTERN + " (" + n + ")", DANGER, () -> openMorePopup(true)));
         }
         int w = 120;
         for (PopupItem it : items) w = Math.max(w, font.width(it.label()) + 20);
@@ -861,9 +861,9 @@ public final class StatsScreen extends UiScreen {
             c.fill(panelX + 4, ay - 2, panelX + SIDEBAR_W - 4, ay - 1, Theme428.BORDER_SUBTLE);
             String dot = showGeneratedObjectives ? "●" : "○";
             c.text(font, dot, panelX + 10, ay + 5, showGeneratedObjectives ? Theme428.BRAND : Theme428.TEXT_MUTED, false);
-            c.text(font, GeneratedObjectives.PREFIX + "* " + (showGeneratedObjectives ? "visibles" : "ocultos") + " (" + generated + ")",
+            c.text(font, GeneratedObjectives.PATTERN + " " + (showGeneratedObjectives ? "visibles" : "ocultos") + " (" + generated + ")",
                 panelX + 10 + font.width("● "), ay + 5, hover ? Theme428.TEXT_PRIMARY : Theme428.TEXT_SECONDARY, false);
-            if (hover) tip = (showGeneratedObjectives ? "Ocultar de" : "Mostrar en") + " la lista los objetivos " + GeneratedObjectives.PREFIX + "*";
+            if (hover) tip = (showGeneratedObjectives ? "Ocultar de" : "Mostrar en") + " la lista los objetivos " + GeneratedObjectives.PATTERN;
         }
         return tip != null ? tip : toggleTip;
     }

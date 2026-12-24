@@ -10,7 +10,6 @@ import net.minecraft.world.scores.ScoreAccess;
 import net.minecraft.world.scores.ScoreHolder;
 import net.minecraft.world.scores.Scoreboard;
 import smp.carpet428.Carpet428;
-import smp.carpet428.network.StatsNetworking;
 
 /** Pasa a {@link GeneratedObjectives#PREFIX} los objetivos automáticos que versiones anteriores creaban con {@code ae-}. */
 public final class LegacyObjectiveConversion {
@@ -56,7 +55,7 @@ public final class LegacyObjectiveConversion {
 
     private static void copyScores(Scoreboard scoreboard, Objective from, Objective to) {
         for (PlayerScoreEntry entry : scoreboard.listPlayerScores(from)) {
-            ScoreHolder holder = StatsNetworking.safeScoreHolder(entry.owner());
+            ScoreHolder holder = ScoreHolders.safeScoreHolder(entry.owner());
             // true: también en los criterios de solo lectura, como la vida o la experiencia.
             ScoreAccess score = scoreboard.getOrCreatePlayerScore(holder, to, true);
             score.set(entry.value());

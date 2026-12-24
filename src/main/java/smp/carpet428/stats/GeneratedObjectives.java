@@ -3,6 +3,8 @@ package smp.carpet428.stats;
 /** Objetivos que crea el mod con {@code /stats scoreboard} y la API: los distingue el prefijo de su nombre. */
 public final class GeneratedObjectives {
     public static final String PREFIX = "428-";
+    /** Cómo se nombra el conjunto en los textos. */
+    public static final String PATTERN = PREFIX + "*";
 
     private GeneratedObjectives() {}
 

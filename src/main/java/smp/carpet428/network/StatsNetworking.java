@@ -77,6 +77,7 @@ import smp.carpet428.stats.GeneratedObjectives;
 import smp.carpet428.stats.PlayerRegistryStore;
 import smp.carpet428.stats.PlayerRegistryStore.Entry;
 import smp.carpet428.stats.PlayerRegistryStore.EntryType;
+import smp.carpet428.stats.ScoreHolders;
 import smp.carpet428.stats.ScoreboardConfigStore;
 import smp.carpet428.stats.ScoreboardConfigStore.ObjectiveConfig;
 
@@ -360,7 +361,7 @@ public final class StatsNetworking {
                     ScoreboardConfigStore.remove(obj.getName());
                 }
                 sendSnapshot(player, false,
-                    toRemove.isEmpty() ? ("No hay scoreboards " + GeneratedObjectives.PREFIX + "* que limpiar.") : ("Limpiadas " + toRemove.size() + " scoreboards " + GeneratedObjectives.PREFIX + "*."),
+                    toRemove.isEmpty() ? ("No hay scoreboards " + GeneratedObjectives.PATTERN + " que limpiar.") : ("Limpiadas " + toRemove.size() + " scoreboards " + GeneratedObjectives.PATTERN + "."),
                     false);
             }
             case "select_objective" -> sendObjectiveDetail(player, server, payload.value());
@@ -758,7 +759,7 @@ public final class StatsNetworking {
 
             if (total > 0) {
                 int clamped = (int) Math.min(Integer.MAX_VALUE, total);
-                sb.getOrCreatePlayerScore(safeScoreHolder(entry.name), objective).set(clamped);
+                sb.getOrCreatePlayerScore(ScoreHolders.safeScoreHolder(entry.name), objective).set(clamped);
                 count++;
             }
         }
@@ -829,26 +830,11 @@ public final class StatsNetworking {
             }
 
             if (val > 0) {
-                sb.getOrCreatePlayerScore(safeScoreHolder(entry.name), objective).set(val);
+                sb.getOrCreatePlayerScore(ScoreHolders.safeScoreHolder(entry.name), objective).set(val);
                 count++;
             }
         }
         return count;
-    }
-
-    /** Returns a ScoreHolder whose getDisplayName() is non-null for mods like chronos-carpet-addons. */
-    public static ScoreHolder safeScoreHolder(String name) {
-        return new ScoreHolder() {
-            @Override
-            public String getScoreboardName() {
-                return name;
-            }
-
-            @Override
-            public Component getDisplayName() {
-                return Component.literal(name);
-            }
-        };
     }
 
     public static void syncGeneratedObjective(MinecraftServer server, Scoreboard sb, Objective target, String criterionRaw) {
@@ -868,7 +854,7 @@ public final class StatsNetworking {
             }
         }
         for (String owner : staleOwners) {
-            sb.resetSinglePlayerScore(safeScoreHolder(owner), target);
+            sb.resetSinglePlayerScore(ScoreHolders.safeScoreHolder(owner), target);
         }
         if (target.getCriteria() instanceof Stat<?> stat) {
             String crit = (criterionRaw != null && !criterionRaw.isBlank())
@@ -895,7 +881,7 @@ public final class StatsNetworking {
         Scoreboard sb = server.getScoreboard();
         ServerPlayer online = server.getPlayerList().getPlayer(uuid);
         Path statsDir = server.getWorldPath(LevelResource.PLAYER_STATS_DIR);
-        ScoreHolder holder = safeScoreHolder(entry.name);
+        ScoreHolder holder = ScoreHolders.safeScoreHolder(entry.name);
 
         for (Objective obj : sb.getObjectives()) {
             if (!GeneratedObjectives.isGenerated(obj.getName())) {
@@ -1062,7 +1048,7 @@ public final class StatsNetworking {
                 null
             );
             for (PlayerScoreEntry entry : oldEntries) {
-                sb.getOrCreatePlayerScore(safeScoreHolder(entry.owner()), finalObj).set(entry.value());
+                sb.getOrCreatePlayerScore(ScoreHolders.safeScoreHolder(entry.owner()), finalObj).set(entry.value());
             }
         } else {
             finalObj.setDisplayName(MotdMarkup.parse(disp));
@@ -1308,7 +1294,7 @@ public final class StatsNetworking {
             sendSnapshot(player, false, "Scoreboard no encontrada: " + req.objective, true);
             return;
         }
-        sb.getOrCreatePlayerScore(safeScoreHolder(req.owner), target).set(req.score);
+        sb.getOrCreatePlayerScore(ScoreHolders.safeScoreHolder(req.owner), target).set(req.score);
         sendObjectiveDetail(player, server, target.getName());
         sendSnapshot(player, false, "Score de " + req.owner + " actualizado a " + String.format(Locale.US, "%,d", req.score) + ".", false);
     }
@@ -1337,7 +1323,7 @@ public final class StatsNetworking {
             sendSnapshot(player, false, "Scoreboard no encontrada: " + req.objective, true);
             return;
         }
-        sb.resetSinglePlayerScore(safeScoreHolder(req.owner), target);
+        sb.resetSinglePlayerScore(ScoreHolders.safeScoreHolder(req.owner), target);
         sendObjectiveDetail(player, server, target.getName());
         sendSnapshot(player, false, "Registro eliminado de " + target.getName() + ": " + req.owner, false);
     }
