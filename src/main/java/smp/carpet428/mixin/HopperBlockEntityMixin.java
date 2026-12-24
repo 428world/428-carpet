@@ -15,14 +15,14 @@ import smp.carpet428.shulker.ShulkerStackHelper;
 public class HopperBlockEntityMixin {
     @Inject(method = "canMergeItems", at = @At("HEAD"), cancellable = true)
     private static void carpet428$neverStackShulkersInHopper(ItemStack first, ItemStack second, CallbackInfoReturnable<Boolean> cir) {
-        if (Carpet428Settings.aeStackableShulkersFixes && ShulkerStackHelper.isShulkerBox(first)) {
+        if (Carpet428Settings.stackableShulkersFixes && ShulkerStackHelper.isShulkerBox(first)) {
             cir.setReturnValue(false);
         }
     }
 
     @Inject(method = "addItem(Lnet/minecraft/world/Container;Lnet/minecraft/world/entity/item/ItemEntity;)Z", at = @At("HEAD"), cancellable = true)
     private static void carpet428$extractSingleShulkerFromGround(Container to, ItemEntity itemEntity, CallbackInfoReturnable<Boolean> cir) {
-        if (!Carpet428Settings.aeStackableShulkersFixes || itemEntity == null) return;
+        if (!Carpet428Settings.stackableShulkersFixes || itemEntity == null) return;
         ItemStack stack = itemEntity.getItem();
         if (stack.getCount() <= 1 || !ShulkerStackHelper.isShulkerBox(stack)) return;
 

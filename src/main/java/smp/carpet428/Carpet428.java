@@ -67,6 +67,7 @@ import smp.carpet428.command.StatsCommand;
 import smp.carpet428.command.WaypointsCommand;
 import smp.carpet428.camera.CameraModeStore;
 import smp.carpet428.carefulbreak.CarefulBreakStore;
+import smp.carpet428.stats.LegacyObjectiveConversion;
 import smp.carpet428.stats.PlayerRegistryStore;
 import smp.carpet428.stats.ScoreboardConfigStore;
 import smp.carpet428.util.RecipeUnlocker;
@@ -123,6 +124,8 @@ public class Carpet428 implements ModInitializer {
 			WaypointStore.load(server);
 			CommandAvailabilityRefresher.initialize();
 		});
+		// En SERVER_STARTING el scoreboard aún no está cargado; aquí todavía no ha podido entrar nadie.
+		ServerLifecycleEvents.SERVER_STARTED.register(server -> LegacyObjectiveConversion.convert(server.getScoreboard()));
 		ServerLifecycleEvents.SERVER_STARTED.register(SyncmaticaCompat::onServerStarted);
 		ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resourceManager, success) -> {
 			if (success) RecipeUnlocker.unlockAll(server);

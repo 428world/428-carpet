@@ -29,7 +29,7 @@ public class LithiumHopperHelperMixin {
         Direction fromDirection,
         CallbackInfoReturnable<Boolean> cir
     ) {
-        if (!Carpet428Settings.aeStackableShulkersFixes) {
+        if (!Carpet428Settings.stackableShulkersFixes) {
             return;
         }
         if (ShulkerStackHelper.isShulkerBox(transferStack) && !to.getItem(targetSlot).isEmpty()) {

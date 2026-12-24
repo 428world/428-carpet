@@ -17,7 +17,7 @@ Guía de referencia de todas las reglas técnicas de servidor, persistencia de b
 
 | Regla | Default | Opciones | Comportamiento |
 | --- | --- | --- | --- |
-| `aeStackableShulkersFixes` | `false` | `true`, `false` | Fixes complementarios para `stackableShulkerBoxes` de Carpet: los hoppers mueven shulkers de **1 en 1** sin apilarlas y los comparadores mantienen señal no-apilable cuando ningún slot tiene `count > 1`. |
+| `stackableShulkersFixes` | `false` | `true`, `false` | Fixes complementarios para `stackableShulkerBoxes` de Carpet: los hoppers mueven shulkers de **1 en 1** sin apilarlas y los comparadores mantienen señal no-apilable cuando ningún slot tiene `count > 1`. |
 
 ---
 

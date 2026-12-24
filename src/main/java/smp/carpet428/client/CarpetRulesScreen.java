@@ -48,7 +48,7 @@ public final class CarpetRulesScreen extends UiScreen {
     /** Se mantiene entre aperturas de la pantalla durante la sesión. */
     private static boolean saveDefault = true;
 
-    private static final Map<String, String> CARPET428_FOLDERS = Map.ofEntries(
+    private static final Map<String, String> FOLDERS_428 = Map.ofEntries(
         Map.entry("syncmaticaSync", "Syncmatica"),
         Map.entry("reloadFakePlayers", "Bots"),
         Map.entry("editBotInventory", "Bots"),
@@ -71,8 +71,11 @@ public final class CarpetRulesScreen extends UiScreen {
         Map.entry("commandViewInventory", "Comandos"),
         Map.entry("commandStats", "Comandos"),
         Map.entry("commandWaypoints", "Comandos"),
+        Map.entry("instamineDeepslate", "Mundo y mecánicas"),
+        Map.entry("allowUnlimitedPlayerSpeed", "Mundo y mecánicas"),
+        Map.entry("naturalIceFormation", "Mundo y mecánicas"),
         Map.entry("phantomSpawning", "Mundo y mecánicas"),
-        Map.entry("aeStackableShulkersFixes", "Mundo y mecánicas"),
+        Map.entry("stackableShulkersFixes", "Mundo y mecánicas"),
         Map.entry("endermanGriefing", "Mundo y mecánicas"),
         Map.entry("cameraMode", "Mundo y mecánicas"),
         Map.entry("carefulBreak", "Mundo y mecánicas"),
@@ -196,7 +199,7 @@ public final class CarpetRulesScreen extends UiScreen {
     }
 
     private static String folder428(RuleSnapshot r) {
-        return CARPET428_FOLDERS.getOrDefault(r.name, "Otras");
+        return FOLDERS_428.getOrDefault(r.name, "Otras");
     }
 
     private static Kind kind(RuleSnapshot r) {
@@ -248,10 +251,6 @@ public final class CarpetRulesScreen extends UiScreen {
 
     /** Categoría de una regla dentro de su mod (la primera que no sea el propio mod ni genérica). */
     private static String modCategory(RuleSnapshot r) {
-        if (("Aeternum".equalsIgnoreCase(r.sourceMod) || "428".equalsIgnoreCase(r.sourceMod)) && r.name != null) {
-            String mapped = CARPET428_FOLDERS.get(r.name);
-            if (mapped != null) return mapped;
-        }
         if (r.categories == null || r.categories.isEmpty()) return "General";
         String source = modLabel(r);
         String fallback = null;

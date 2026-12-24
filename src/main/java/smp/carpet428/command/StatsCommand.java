@@ -31,6 +31,7 @@ import net.minecraft.world.scores.criteria.ObjectiveCriteria;
 import smp.carpet428.Carpet428;
 import smp.carpet428.Settings428;
 import smp.carpet428.network.StatsNetworking;
+import smp.carpet428.stats.GeneratedObjectives;
 import smp.carpet428.stats.PlayerRegistryStore;
 import smp.carpet428.stats.PlayerRegistryStore.Entry;
 import smp.carpet428.stats.PlayerRegistryStore.EntryType;
@@ -73,8 +74,8 @@ public final class StatsCommand {
             .requires(net.minecraft.commands.Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
             .then(literal("list")
                 .executes(ctx -> executeApiList(ctx.getSource(), false))
-                .then(argument("include_ae", net.minecraft.commands.arguments.BooleanArgument.bool())
-                    .executes(ctx -> executeApiList(ctx.getSource(), BoolArgumentType.getBool(ctx, "include_ae")))))
+                .then(argument("include_generated", net.minecraft.commands.arguments.BooleanArgument.bool())
+                    .executes(ctx -> executeApiList(ctx.getSource(), BoolArgumentType.getBool(ctx, "include_generated")))))
             .then(literal("get")
                 .then(argument("objective", net.minecraft.commands.arguments.StringArgument.word())
                     .executes(ctx -> executeApiGet(ctx.getSource(), StringArgumentType.getString(ctx, "objective"), 1, 15))
@@ -159,7 +160,7 @@ public final class StatsCommand {
 
             MinecraftServer server = source.getServer();
             Scoreboard sb = server.getScoreboard();
-            String objName = "ae-" + cat + "." + statPath;
+            String objName = GeneratedObjectives.nameFor(cat, statPath);
             Objective existing = null;
             for (Objective obj : sb.getObjectives()) {
                 if (obj.getName().equals(objName)) {
@@ -190,7 +191,7 @@ public final class StatsCommand {
                 createdNew = true;
             }
 
-            StatsNetworking.syncAeObjective(server, sb, target, criterionRaw);
+            StatsNetworking.syncGeneratedObjective(server, sb, target, criterionRaw);
 
             sb.setDisplayObjective(DisplaySlot.SIDEBAR, target);
             String msg = (createdNew ? "Creada y mostrando en sidebar: " : "Mostrando en sidebar: ")
@@ -230,13 +231,13 @@ public final class StatsCommand {
         return out.toString();
     }
 
-    private static int executeApiList(CommandSourceStack source, boolean includeAe) {
+    private static int executeApiList(CommandSourceStack source, boolean includeGenerated) {
         MinecraftServer server = source.getServer();
         Scoreboard sb = server.getScoreboard();
         List<ApiObjectiveSummary> items = new ArrayList<>();
         for (Objective obj : sb.getObjectives()) {
-            boolean isAe = obj.getName().toLowerCase(Locale.ROOT).startsWith("ae-");
-            if (!includeAe && isAe) {
+            boolean generated = GeneratedObjectives.isGenerated(obj.getName());
+            if (!includeGenerated && generated) {
                 continue;
             }
             ObjectiveConfig cfg = ScoreboardConfigStore.getOrDefault(obj.getName());
@@ -248,7 +249,7 @@ public final class StatsCommand {
                 : (obj.getCriteria() != null ? obj.getCriteria().getName() : "dummy");
             s.totalEnabled = cfg.totalEnabled;
             s.entryCount = sb.listPlayerScores(obj).size();
-            s.isAe = isAe;
+            s.generated = generated;
             items.add(s);
         }
         items.sort(Comparator.comparing(a -> a.id, String.CASE_INSENSITIVE_ORDER));
@@ -303,7 +304,7 @@ public final class StatsCommand {
 
         MinecraftServer server = source.getServer();
         Scoreboard sb = server.getScoreboard();
-        String objName = "ae-" + cat + "." + statPath;
+        String objName = GeneratedObjectives.nameFor(cat, statPath);
         Objective target = null;
         for (Objective obj : sb.getObjectives()) {
             if (obj.getName().equals(objName)) {
@@ -329,7 +330,7 @@ public final class StatsCommand {
             cfg.displayNameMarkup = displayTitle;
             ScoreboardConfigStore.put(objName, cfg);
         }
-        StatsNetworking.syncAeObjective(server, sb, target, criterionRaw);
+        StatsNetworking.syncGeneratedObjective(server, sb, target, criterionRaw);
         return sendApiScoreboardPage(source, server, sb, target, page, pageSize);
     }
 
@@ -417,7 +418,7 @@ public final class StatsCommand {
         String criterion;
         boolean totalEnabled;
         int entryCount;
-        boolean isAe;
+        boolean generated;
     }
 
     private static final class ApiListResponse {

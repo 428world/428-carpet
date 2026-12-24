@@ -15,7 +15,7 @@ import smp.carpet428.shulker.ShulkerStackHelper;
 public class ScreenHandlerMixin {
     @Inject(method = "getRedstoneSignalFromContainer(Lnet/minecraft/world/Container;)I", at = @At("HEAD"), cancellable = true)
     private static void carpet428$shulkerComparatorOutput(Container inventory, CallbackInfoReturnable<Integer> cir) {
-        if (!Carpet428Settings.aeStackableShulkersFixes || inventory == null) {
+        if (!Carpet428Settings.stackableShulkersFixes || inventory == null) {
             return;
         }
 
