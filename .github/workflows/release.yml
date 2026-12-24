@@ -234,3 +234,139 @@ jobs:
             exit 1
           fi
           gh release edit "$TAG" --verify-tag --draft=false --latest="$IS_DEFAULT_BRANCH"
+
+  # A separate job, so that it never gets the key and can run again without touching the release.
+  announce:
+    needs: [check, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: discord
+    permissions:
+      contents: read
+    steps:
+      - name: Stop unless a maintainer started this
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Like in the publish job, somebody else can re-run this one, and announce the release twice.
+          role=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_TRIGGERING_ACTOR/permission" --jq .role_name)
+          if [[ "$role" != admin && "$role" != maintain ]]; then
+            echo "::error::Only maintainers and admins can release."
+            exit 1
+          fi
+      - name: Announce the release on Discord
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if [[ -z "$WEBHOOK_URL" ]]; then
+            echo "::error::The discord environment has no DISCORD_WEBHOOK_URL secret."
+            exit 1
+          fi
+          # The URL goes into a curl config, where a stray newline or quote would mean something else.
+          if [[ ! "$WEBHOOK_URL" =~ ^https?://[A-Za-z0-9._:/-]+$ ]]; then
+            echo "::error::DISCORD_WEBHOOK_URL is not a valid webhook URL."
+            exit 1
+          fi
+
+          if ! release=$(gh release view "$TAG" --json tagName,isDraft,url,body,assets); then
+            echo "::error::Could not read the release $TAG."
+            exit 1
+          fi
+          if [[ $(jq .isDraft <<< "$release") != false ]]; then
+            echo "::error::$TAG is still a draft."
+            exit 1
+          fi
+          if [[ $(jq '[.assets[] | select(.name | endswith(".jar"))] | length' <<< "$release") == 0 ]]; then
+            echo "::error::The release $TAG has no JAR."
+            exit 1
+          fi
+
+          # One JSON message per line. Flag 4 is SUPPRESS_EMBEDS.
+          messages=$(jq -c '
+            # Discord does not document how it counts emojis, so count them as two characters, like UTF-16.
+            def units: [explode[] | if . > 65535 then 2 else 1 end] | add // 0;
+            # Only for a line that is too long by itself. Prefers to cut at a space.
+            def cut:
+              if units <= 2000 then .
+              else
+                .[:2000] as $start
+                | $start[:[foreach ($start | explode[]) as $c (0; . + if $c > 65535 then 2 else 1 end; select(. <= 2000))] | length] as $fits
+                | ($fits | sub(" [^ ]*$"; "")) as $piece
+                | $piece, (.[($piece | length):] | ltrimstr(" ") | cut)
+              end;
+            ((.body // "") | gsub("\r\n"; "\n") | rtrimstr("\n")) as $notes
+            | [.assets[] | select(.name | endswith(".jar")) | "[\(.name)](\(.url))"] as $jars
+            | "# [428 Carpet \(.tagName)](\(.url))\n\($notes)\n\n**Descargas:** \($jars | join(" · "))"
+            | reduce (split("\n")[] | cut) as $line ([];
+                if length > 0 and ("\(.[-1])\n\($line)" | units) <= 2000 then .[-1] += "\n\($line)" else . + [$line] end)
+            # Discord rejects a blank message.
+            | .[] | select(test("\\S")) | {content: ., allowed_mentions: {parse: []}, flags: 4}' <<< "$release")
+          mapfile -t messages <<< "$messages"
+
+          # discord LAST_SECOND METHOD PATH [JSON]: calls the webhook and retries short failures.
+          # On failure, $problem says why. Never print the URL, the answer or an error of curl: they can have the token.
+          answer="$RUNNER_TEMP/answer"
+          discord() {
+            local last_second=$1 method=$2 path=$3 attempt result status retry_after wait
+            local options=(--silent --request "$method" --connect-timeout 10 --max-time 20 --output "$answer")
+            options+=(--user-agent "DiscordBot ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY, 1.0)")
+            options+=(--write-out '%{http_code} %header{retry-after}')
+            if [[ -n "${4:-}" ]]; then
+              options+=(--json "$4")
+            fi
+            for attempt in 1 2 3 4 5; do
+              : > "$answer"
+              # Not an argument, because any process can read those.
+              if result=$(curl "${options[@]}" --config <(printf 'url = "%s"\n' "$WEBHOOK_URL$path")); then
+                read -r status retry_after <<< "$result"
+                code=$(jq -r '.code | numbers' "$answer" 2> /dev/null) || code=
+                problem="HTTP $status${code:+, Discord code $code}"
+              else
+                problem="network error, curl code $?"
+                status=network retry_after='' code=
+              fi
+              case "$status" in
+                2??) return 0 ;;
+                network | 429 | 5??) ;;
+                *) return 1 ;;
+              esac
+              if [[ "$attempt" == 5 ]]; then
+                return 1
+              fi
+              # The body can ask for a fraction of a second. Cloudflare only sends the header.
+              wait=$(jq -r '.retry_after | numbers | [ceil, 86400] | min' "$answer" 2> /dev/null) || wait=
+              [[ "$wait" =~ ^[1-9][0-9]*$ ]] || wait=$retry_after
+              [[ "$wait" =~ ^[1-9][0-9]{0,8}$ ]] || wait=$((2 ** attempt))
+              if ((SECONDS + wait > last_second)); then
+                problem+=", and the next attempt would be in $wait s"
+                return 1
+              fi
+              echo "$problem. Trying again in $wait s."
+              sleep "$wait"
+            done
+          }
+
+          # Stop sending after 5 minutes, to have time to delete before the job times out.
+          sent=()
+          for message in "${messages[@]}"; do
+            if discord 300 POST '?wait=true' "$message" && id=$(jq -er '.id | select(test("^[0-9]+$"))' "$answer" 2> /dev/null); then
+              sent+=("$id")
+              continue
+            fi
+            echo "::error::Discord did not accept message $((${#sent[@]} + 1)) of ${#messages[@]}: $problem. The release is published. Re-run failed jobs to announce it again."
+
+            # Otherwise, the next attempt would leave duplicates.
+            left=()
+            for id in "${sent[@]}"; do
+              # 10008 means that the message no longer exists.
+              discord 540 DELETE "/messages/$id" || [[ "$code" == 10008 ]] || left+=("$id")
+            done
+            if ((${#left[@]} > 0)); then
+              echo "::error::These messages are still on Discord. Delete them by hand before trying again: ${left[*]}"
+            fi
+            exit 1
+          done
+          echo "Announced $TAG in ${#sent[@]} message(s)."
