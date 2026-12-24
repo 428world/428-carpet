@@ -35,8 +35,10 @@ jobs:
           property() { sed -n "s/^$1=//p" gradle.properties | tr -d '\r'; }
           current=$(property mod_version)
           minecraft=$(property minecraft_version)
-          if [[ "$GITHUB_REF" != "refs/heads/$minecraft" ]]; then
-            echo "::error::Run this workflow on $minecraft, not on $GITHUB_REF_NAME."
+          # A patch such as 26.4.1 stays on the branch of its series, 26.4.
+          series=$(cut -d . -f 1,2 <<< "$minecraft")
+          if [[ "$GITHUB_REF" != "refs/heads/$series" ]]; then
+            echo "::error::Run this workflow on $series, not on $GITHUB_REF_NAME."
             exit 1
           fi
           if [[ ! "$current" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
@@ -44,8 +46,8 @@ jobs:
             exit 1
           fi
           major=${BASH_REMATCH[1]} minor=${BASH_REMATCH[2]} patch=${BASH_REMATCH[3]}
-          tag="v$current+$minecraft"
-          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/${tag/+/%2B}" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .ref")
+          # Any Minecraft version counts: 1.2.0+26.4 already uses up 1.2.0, even when the branch moves on to 26.4.1.
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$current%2B" --jq '.[].ref')
           if [[ -z "$tagged" ]]; then
             echo "::error::$current is not released yet, so it needs no bump. Run Release."
             exit 1

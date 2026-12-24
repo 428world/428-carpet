@@ -27,7 +27,7 @@ dependencies {
 
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
-	implementation "maven.modrinth:carpet:njLz4gX0"
+	implementation "maven.modrinth:carpet:3vL3AIxh"
 
 	// Syncmatica: solo para compilar el puente Syncmatica <-> Proyectos (dependencia opcional en runtime)
 	compileOnly files("libs/syncmatica-fabric-26.4-0.3.21.jar")

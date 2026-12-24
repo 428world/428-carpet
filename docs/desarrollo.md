@@ -2,14 +2,16 @@
 
 ## Ramas
 
-- Rama principal: la de la versión de Minecraft del servidor (ahora `26.4`). Es la rama por defecto y donde se desarrolla.
+- Rama principal: la de la serie de Minecraft del servidor (ahora `26.4`, que vale para todos los parches 26.4.x). Es la rama por defecto y donde se desarrolla.
 - `feature/…` y `fix/…`: salen de la principal, vuelven por PR y se borran al fusionar.
 
 Las ramas de versión no se pueden borrar ni recibir push forzado (ruleset «Proteger rama principal», que cubre de `26*` a `30*`).
 
-Cuando el servidor cambie de versión, se crea la rama nueva desde la principal y pasa a ser la principal.
+Cuando el servidor cambie de serie (de 26.4 a 26.5), se crea la rama nueva desde la principal y pasa a ser la principal.
 
 ## Versión nueva de Minecraft
+
+Para un parche (26.4.1) no se crea rama: una PR a `26.4` con los pasos 2 y 3, cambiando también el id de Carpet en `build.gradle`. El jar y la tag llevan la versión completa (`+26.4.1`). Para una serie nueva:
 
 1. `git switch -c 26.5 26.4`
 2. En `gradle.properties`: `minecraft_version`, `loader_version`, `loom_version`, `fabric_api_version`, `carpet_core_version`.
@@ -43,14 +45,14 @@ Nombres de Mojang (sin mappings), Java 25, Loom sin remapeo. Trampas que convien
 
 Las publican los admins y quien tenga rol `maintain`. Nadie crea tags `v*` ni sube jars a mano: lo hace el workflow **Release**.
 
-Todo se hace desde GitHub, con la rama de la versión (`26.4`):
+Todo se hace desde GitHub, con la rama de la serie (`26.4`):
 
 1. **Actions > Bump the version > Run workflow:** elegir `patch` (arreglos), `minor` (novedades) o `major` (cambios incompatibles). Abre una PR que sube `mod_version`.
 2. En esa PR, pulsar **Approve workflows to run**, porque GitHub no lanza solo el CI en las PR de su bot. Fusionarla cuando pase.
 3. **Actions > Release > Run workflow.** No pide aprobación.
 4. Subir a Modrinth el jar de la release.
 
-**Release** comprueba la versión, compila, pasa los tests, crea la tag (`v1.3.0+26.4`) y publica la release con el jar (`carpet428-<mod>+<minecraft>.jar`).
+**Release** comprueba la versión, compila, pasa los tests, crea la tag (`v1.3.0+26.4.1`) y publica la release con el jar (`carpet428-<mod>+<minecraft>.jar`).
 
 Las notas salen de los títulos de las PR desde la última release publicada: `feat:` va a Novedades y `fix:` a Arreglos. `docs:`, `chore:`, `refactor:`, `test:`, `ci:`, `build:` y `style:` no salen. Esos títulos los leen los jugadores.
 
@@ -61,7 +63,7 @@ Las notas salen de los títulos de las PR desde la última release publicada: `f
 
 **Si sale mal una versión ya publicada**, publicar otra con un número mayor. El jar no se puede cambiar. Si es peligrosa, borrar la release entera; su tag no se puede volver a usar.
 
-Ramas con las mismas funciones comparten número de mod; solo cambia lo que va tras el `+`.
+Ramas con las mismas funciones comparten número de mod; solo cambia lo que va tras el `+`. Por eso, **Release** no repite el número de la última release de la rama si desde entonces hay cambios que salgan en las notas: antes hay que pasar por **Bump the version**.
 
 ### Configuración inicial
 

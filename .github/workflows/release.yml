@@ -51,8 +51,10 @@ jobs:
             echo "::error::gradle.properties has no valid version: $mod+$minecraft"
             exit 1
           fi
-          if [[ "$GITHUB_REF" != "refs/heads/$minecraft" ]]; then
-            echo "::error::Run this workflow on $minecraft, not on $GITHUB_REF_NAME."
+          # A patch such as 26.4.1 stays on the branch of its series, 26.4.
+          series=$(cut -d . -f 1,2 <<< "$minecraft")
+          if [[ "$GITHUB_REF" != "refs/heads/$series" ]]; then
+            echo "::error::Run this workflow on $series, not on $GITHUB_REF_NAME."
             exit 1
           fi
           version="$mod+$minecraft"
@@ -92,10 +94,19 @@ jobs:
             echo
           }
           titles() { grep -E "$@" "$RUNNER_TEMP/titles" || true; }
+          other=$(titles -v '^(feat|fix|docs|chore|refactor|test|ci|build|style)(\([^)]*\))?!?:')
+          features=$(titles '^feat(\([^)]*\))?!?:')
+          fixes=$(titles '^fix(\([^)]*\))?!?:')
+
+          # The same number may come out again for another Minecraft version, but only without changes for players.
+          if [[ "${previous%%+*}" == "${TAG%%+*}" && -n "$features$fixes$other" ]]; then
+            echo "::error::$previous already uses ${TAG%%+*}, and there are new changes since then. Run Bump the version first."
+            exit 1
+          fi
           {
-            section Novedades "$(titles '^feat(\([^)]*\))?!?:')"
-            section Arreglos "$(titles '^fix(\([^)]*\))?!?:')"
-            section "Otros cambios" "$(titles -v '^(feat|fix|docs|chore|refactor|test|ci|build|style)(\([^)]*\))?!?:')"
+            section Novedades "$features"
+            section Arreglos "$fixes"
+            section "Otros cambios" "$other"
             printf '### Requisitos\n\n'
             echo "- Minecraft $(property minecraft_version)"
             echo "- Fabric Loader $(property loader_version) o superior"
