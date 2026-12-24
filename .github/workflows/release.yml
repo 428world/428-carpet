@@ -266,8 +266,8 @@ jobs:
             exit 1
           fi
           # The URL goes into a curl config, where a stray newline or quote would mean something else.
-          if [[ ! "$WEBHOOK_URL" =~ ^https?://[A-Za-z0-9._:/-]+$ ]]; then
-            echo "::error::DISCORD_WEBHOOK_URL is not a valid webhook URL."
+          if [[ ! "$WEBHOOK_URL" =~ ^https://[A-Za-z0-9._:/-]+$ ]]; then
+            echo "::error::DISCORD_WEBHOOK_URL is not a valid https webhook URL."
             exit 1
           fi
 
@@ -279,37 +279,45 @@ jobs:
             echo "::error::$TAG is still a draft."
             exit 1
           fi
-          if [[ $(jq '[.assets[] | select(.name | endswith(".jar"))] | length' <<< "$release") == 0 ]]; then
+          jars=$(jq -c '[.assets[] | select(.name | endswith(".jar"))]' <<< "$release")
+          if [[ "$jars" == '[]' ]]; then
             echo "::error::The release $TAG has no JAR."
             exit 1
           fi
 
           # One JSON message per line. Flag 4 is SUPPRESS_EMBEDS.
-          messages=$(jq -c '
+          messages=$(jq -c --argjson jars "$jars" '
+            def max_units: 2000;
             # Discord does not document how it counts emojis, so count them as two characters, like UTF-16.
-            def units: [explode[] | if . > 65535 then 2 else 1 end] | add // 0;
+            def char_units: if . > 65535 then 2 else 1 end;
+            def units: [explode[] | char_units] | add // 0;
             # Only for a line that is too long by itself. Prefers to cut at a space.
             def cut:
-              if units <= 2000 then .
+              if units <= max_units then .
               else
-                .[:2000] as $start
-                | $start[:[foreach ($start | explode[]) as $c (0; . + if $c > 65535 then 2 else 1 end; select(. <= 2000))] | length] as $fits
+                .[:max_units] as $start
+                | $start[:[foreach ($start | explode[]) as $c (0; . + ($c | char_units); select(. <= max_units))] | length] as $fits
                 | ($fits | sub(" [^ ]*$"; "")) as $piece
                 | $piece, (.[($piece | length):] | ltrimstr(" ") | cut)
               end;
             ((.body // "") | gsub("\r\n"; "\n") | rtrimstr("\n")) as $notes
-            | [.assets[] | select(.name | endswith(".jar")) | "[\(.name)](\(.url))"] as $jars
-            | "# [428 Carpet \(.tagName)](\(.url))\n\($notes)\n\n**Descargas:** \($jars | join(" · "))"
+            | "# [428 Carpet \(.tagName)](\(.url))\n\($notes)\n\n**Descargas:** \($jars | map("[\(.name)](\(.url))") | join(" · "))"
             | reduce (split("\n")[] | cut) as $line ([];
-                if length > 0 and ("\(.[-1])\n\($line)" | units) <= 2000 then .[-1] += "\n\($line)" else . + [$line] end)
+                if length > 0 and ("\(.[-1])\n\($line)" | units) <= max_units then .[-1] += "\n\($line)" else . + [$line] end)
             # Discord rejects a blank message.
             | .[] | select(test("\\S")) | {content: ., allowed_mentions: {parse: []}, flags: 4}' <<< "$release")
           mapfile -t messages <<< "$messages"
 
-          # discord LAST_SECOND METHOD PATH [JSON]: calls the webhook and retries short failures.
-          # On failure, $problem says why. Never print the URL, the answer or an error of curl: they can have the token.
+          # Seconds since this step started. No request starts later than this, and each one takes up to 20 s.
+          # So the step ends around second 560 at most, inside the 600 of timeout-minutes, and can always say what is left.
+          send_until=300
+          delete_until=540
+
+          # call_webhook LAST_SECOND METHOD PATH [JSON]: retries short failures.
+          # On failure, $problem says why, and $code has the error code of Discord, if it gave one.
+          # Never print the URL, the answer or an error of curl: they can have the token.
           answer="$RUNNER_TEMP/answer"
-          discord() {
+          call_webhook() {
             local last_second=$1 method=$2 path=$3 attempt result status retry_after wait
             local options=(--silent --request "$method" --connect-timeout 10 --max-time 20 --output "$answer")
             options+=(--user-agent "DiscordBot ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY, 1.0)")
@@ -318,6 +326,10 @@ jobs:
               options+=(--json "$4")
             fi
             for attempt in 1 2 3 4 5; do
+              if ((SECONDS > last_second)); then
+                problem="no time left" code=
+                return 1
+              fi
               : > "$answer"
               # Not an argument, because any process can read those.
               if result=$(curl "${options[@]}" --config <(printf 'url = "%s"\n' "$WEBHOOK_URL$path")); then
@@ -349,20 +361,22 @@ jobs:
             done
           }
 
-          # Stop sending after 5 minutes, to have time to delete before the job times out.
           sent=()
           for message in "${messages[@]}"; do
-            if discord 300 POST '?wait=true' "$message" && id=$(jq -er '.id | select(test("^[0-9]+$"))' "$answer" 2> /dev/null); then
-              sent+=("$id")
-              continue
+            if call_webhook "$send_until" POST '?wait=true' "$message"; then
+              if id=$(jq -er '.id | select(test("^[0-9]+$"))' "$answer" 2> /dev/null); then
+                sent+=("$id")
+                continue
+              fi
+              problem+=" without a message ID, so it may still be on Discord. Look for it and delete it by hand before trying again"
             fi
-            echo "::error::Discord did not accept message $((${#sent[@]} + 1)) of ${#messages[@]}: $problem. The release is published. Re-run failed jobs to announce it again."
+            echo "::error::Discord did not confirm message $((${#sent[@]} + 1)) of ${#messages[@]}: $problem. The release is published. Re-run failed jobs to announce it again."
 
             # Otherwise, the next attempt would leave duplicates.
             left=()
             for id in "${sent[@]}"; do
               # 10008 means that the message no longer exists.
-              discord 540 DELETE "/messages/$id" || [[ "$code" == 10008 ]] || left+=("$id")
+              call_webhook "$delete_until" DELETE "/messages/$id" || [[ "$code" == 10008 ]] || left+=("$id")
             done
             if ((${#left[@]} > 0)); then
               echo "::error::These messages are still on Discord. Delete them by hand before trying again: ${left[*]}"
