@@ -22,16 +22,12 @@ Interfaz visual para buscar, filtrar y modificar en vivo todas las reglas de **F
 - **Todas:** Lista completa de reglas cargadas en el servidor.
 - **Modificadas:** Muestra únicamente las reglas cuyo valor actual difiere del default.
 - **Por Manager / Mod:** Agrupa por `428`, `Carpet`, `Carpet Extra`, `Carpet Org`, `Chronos`, `TIS Addition`, etc.
-- **Subcarpetas de 428** (reglas que activan piezas del propio mod):
+- **Subcarpetas de 428** (todas las reglas del mod, categoría `428`; en la consola, `/carpet list 428`):
   - `Syncmatica` (`syncmaticaSync`)
-  - `HUD y menú` (`quickDock`, `todoList`, `joinMotd`, `explorationManager`, `mapShowAllPlayers`, `mapSource`)
-  - `Comandos` (`commandStats`, `commandPerimeters`, `commandProjects`, `commandFinder`, `commandActions`, `commandGuide`, `commandViewInventory`, `commandWaypoints`)
-- **Subcarpetas de Aeternum** (AECarpet: reglas que cambian el comportamiento de Minecraft):
   - `Bots` (`reloadFakePlayers`, `editBotInventory`)
-  - `HUD y menú` (`allowPlayerExploration`)
-  - `Comandos` (`commandDimension`, `commandHat`)
-  - `Mundo y mecánicas` (`cameraMode`, `carefulBreak`, `updateSuppressionCrashFix`, `phantomSpawning`, `endermanGriefing`, `aeStackableShulkersFixes`, `unlockAllRecipes`)
-  - `Feature` (`instamineDeepslate`, `allowUnlimitedPlayerSpeed`, `naturalIceFormation`)
+  - `HUD y menú` (`quickDock`, `todoList`, `joinMotd`, `tablero`, `explorationManager`, `allowPlayerExploration`, `mapShowAllPlayers`, `mapSource`)
+  - `Comandos` (`commandStats`, `commandPerimeters`, `commandProjects`, `commandFinder`, `commandActions`, `commandGuide`, `commandViewInventory`, `commandWaypoints`, `commandDimension`, `commandHat`, `commandHere`)
+  - `Mundo y mecánicas` (`instamineDeepslate`, `allowUnlimitedPlayerSpeed`, `naturalIceFormation`, `cameraMode`, `carefulBreak`, `updateSuppressionCrashFix`, `phantomSpawning`, `endermanGriefing`, `stackableShulkersFixes`, `unlockAllRecipes`)
 
 ### Buscador Superior
 Filtra instantáneamente por **nombre de regla** o **descripción**.

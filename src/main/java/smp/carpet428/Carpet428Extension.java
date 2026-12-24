@@ -20,7 +20,6 @@ public class Carpet428Extension implements CarpetExtension {
     @Override
     public Map<String, String> canHasTranslations(String lang) {
         return Map.ofEntries(
-            Map.entry("carpet.category.CARPET428", "Aeternum"),
             Map.entry("carpet.category.428", "428"),
             Map.entry("carpet.rule.syncmaticaSync.name", "Syncmatica Sync"),
             Map.entry("carpet.rule.syncmaticaSync.desc", "Two-way sync between Syncmatica placements and /projects: off, op (only operators' shares, moves and removals in Syncmatica reach Projects) or all."),
@@ -80,8 +79,8 @@ public class Carpet428Extension implements CarpetExtension {
             Map.entry("carpet.rule.commandViewInventory.desc", "Enables /viewinv <player> for OPs to inspect and edit inventories, ender chests, and gamemodes of online, bot, and offline players."),
             Map.entry("carpet.rule.commandStats.name", "Command Stats"),
             Map.entry("carpet.rule.commandStats.desc", "Enables /stats and the Quick Dock Stats button for OPs to manage the player/bot registry and statistics."),
-            Map.entry("carpet.rule.aeStackableShulkersFixes.name", "AE Stackable Shulkers Fixes"),
-            Map.entry("carpet.rule.aeStackableShulkersFixes.desc", "Companion fixes for Carpet's stackableShulkerBoxes: keeps hoppers transferring shulkers 1 by 1 and preserves non-stackable comparator signal when no slot has count > 1."),
+            Map.entry("carpet.rule.stackableShulkersFixes.name", "Stackable Shulkers Fixes"),
+            Map.entry("carpet.rule.stackableShulkersFixes.desc", "Companion fixes for Carpet's stackableShulkerBoxes: keeps hoppers transferring shulkers 1 by 1 and preserves non-stackable comparator signal when no slot has count > 1."),
             Map.entry("carpet.rule.unlockAllRecipes.name", "Unlock All Recipes"),
             Map.entry("carpet.rule.unlockAllRecipes.desc", "Gives every recipe to all players: those online when it is enabled, each player on join, and everyone after /reload. Carpet fake players are excluded. Disabling it does not take recipes away."),
             Map.entry("carpet.rule.commandWaypoints.name", "Command Waypoints"),
