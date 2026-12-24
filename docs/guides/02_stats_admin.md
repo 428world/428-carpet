@@ -104,9 +104,9 @@ Buscador por nick para identificar entradas antiguas sin nombre en el registro:
 
 ---
 
-## 6. Integración con AeternumBot (Discord)
+## 6. Integración con el bot de Discord
 
-La clasificación de jugadores y la API `/stats api` están diseñadas para trabajar junto con **AeternumBot** (`Commands/scoreboard.py`):
+La clasificación de jugadores y la API `/stats api` están diseñadas para trabajar junto con **el bot de Discord** (`Commands/scoreboard.py`):
 
-- **Rankings en Discord por RCON:** `AeternumBot` ejecuta `stats api list true`, `stats api get` y `stats api stat` sobre RCON para publicar tablas paginadas (15 entradas por página) directamente en Discord.
+- **Rankings en Discord por RCON:** el bot de Discord ejecuta `stats api list true`, `stats api get` y `stats api stat` sobre RCON para publicar tablas paginadas (15 entradas por página) directamente en Discord.
 - **Filtrado de Bots:** Clasificar correctamente cada UUID como `HUMAN`, `BOT` o `UNKNOWN` en `/stats` evita que los *fake players* de Carpet ensucien los rankings de Discord y los scoreboards `428-*`.

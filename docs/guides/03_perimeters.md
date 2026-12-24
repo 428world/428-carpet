@@ -45,14 +45,14 @@ Herramienta para definir regiones de perímetros, escanear bloques problemático
 
 ---
 
-## 4. Pestaña: Vigilancia (World Eater) y AeternumBot
+## 4. Pestaña: Vigilancia (World Eater) y bot de Discord
 
 - Configura la **Y objetivo** (altura mínima que debe alcanzar la excavación) y el **tiempo de estancamiento (segundos)** sin progreso antes de disparar una alerta de atasco.
 - Gestiona la **grilla de bots espectadores** (posicionados en `Y=128`) para mantener cargada el área del perímetro mientras trabaja el World Eater.
 
-### Integración con AeternumBot (Alertas en Discord)
-Las alertas de vigilancia están pensadas para conectarse con el plugin `Plugins/world-eater.py` de **AeternumBot**:
+### Integración con el bot de Discord (alertas)
+Las alertas de vigilancia están pensadas para conectarse con el plugin `Plugins/world-eater.py` del **bot de Discord**:
 
 1. `Carpet428` emite los eventos de progreso/estancamiento/finalización en el log del servidor con el marcador `[Carpet428] [WE] `.
-2. `AeternumBot` captura esos eventos y publica embeds de alerta en el canal configurado en `WorldEater.Channel ID` (desde `/config` en el bot).
+2. El bot de Discord captura esos eventos y publica embeds de alerta en el canal configurado en `WorldEater.Channel ID` (desde `/config` en el bot).
 3. Cada embed incluye botones persistentes para que los jugadores se suscriban por **Ping** en el canal o por **DM** (si `WorldEater.Allow DM` está habilitado).
