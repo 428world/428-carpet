@@ -238,4 +238,13 @@ class LegacyObjectiveConversionTest {
         return scoreboard.listPlayerScores(objetivo).stream()
             .collect(Collectors.toMap(PlayerScoreEntry::owner, Function.identity()));
     }
+
+    @Test
+    void reconoceLosNombresQueSeConvertirianAlArrancar() {
+        assertTrue(LegacyObjectiveConversion.isLegacy("ae-evento"));
+        assertTrue(LegacyObjectiveConversion.isLegacy("AE-Evento"));
+        assertFalse(LegacyObjectiveConversion.isLegacy("428-evento"));
+        assertFalse(LegacyObjectiveConversion.isLegacy("mina_ae-x"));
+        assertFalse(LegacyObjectiveConversion.isLegacy("aereo"));
+    }
 }

@@ -74,6 +74,7 @@ import smp.carpet428.motd.MotdMarkup;
 import smp.carpet428.stats.AreaRegion;
 import smp.carpet428.stats.AreaScanner;
 import smp.carpet428.stats.GeneratedObjectives;
+import smp.carpet428.stats.LegacyObjectiveConversion;
 import smp.carpet428.stats.PlayerRegistryStore;
 import smp.carpet428.stats.PlayerRegistryStore.Entry;
 import smp.carpet428.stats.PlayerRegistryStore.EntryType;
@@ -643,6 +644,10 @@ public final class StatsNetworking {
             sendSnapshot(player, false, "El prefijo '" + GeneratedObjectives.PREFIX + "' está reservado para /stats scoreboard.", true);
             return;
         }
+        if (LegacyObjectiveConversion.isLegacy(objName)) {
+            sendSnapshot(player, false, LegacyObjectiveConversion.RESERVED_MESSAGE, true);
+            return;
+        }
         Scoreboard sb = server.getScoreboard();
         for (Objective existing : sb.getObjectives()) {
             if (existing.getName().equalsIgnoreCase(objName)) {
@@ -979,6 +984,10 @@ public final class StatsNetworking {
         }
         if (!nextName.equalsIgnoreCase(target.getName()) && GeneratedObjectives.isGenerated(nextName)) {
             sendSnapshot(player, false, "El prefijo '" + GeneratedObjectives.PREFIX + "' está reservado para /stats scoreboard.", true);
+            return;
+        }
+        if (!nextName.equalsIgnoreCase(target.getName()) && LegacyObjectiveConversion.isLegacy(nextName)) {
+            sendSnapshot(player, false, LegacyObjectiveConversion.RESERVED_MESSAGE, true);
             return;
         }
         if (!nextName.equals(target.getName())) {

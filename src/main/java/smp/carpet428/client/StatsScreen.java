@@ -43,6 +43,7 @@ import smp.carpet428.network.StatsNetworking.SetScoreRequest;
 import smp.carpet428.network.StatsNetworking.StatsSnapshot;
 import smp.carpet428.network.StatsRegistryActionPayload;
 import smp.carpet428.stats.GeneratedObjectives;
+import smp.carpet428.stats.LegacyObjectiveConversion;
 
 /**
  * Stats · Scoreboards: lista de objetivos a la izquierda (fijados arriba), entradas del objetivo elegido
@@ -2014,11 +2015,14 @@ public final class StatsScreen extends UiScreen {
         if (id.contains(" ")) {
             return "El ID interno no puede tener espacios.";
         }
-        boolean isSameExistingGenerated = sbPanelMode == SbPanelMode.EDIT
+        boolean isSameExisting = sbPanelMode == SbPanelMode.EDIT
             && editingObjectiveName != null
             && editingObjectiveName.equalsIgnoreCase(id);
-        if (!isSameExistingGenerated && GeneratedObjectives.isGenerated(id)) {
+        if (!isSameExisting && GeneratedObjectives.isGenerated(id)) {
             return "El prefijo '" + GeneratedObjectives.PREFIX + "' está reservado.";
+        }
+        if (!isSameExisting && LegacyObjectiveConversion.isLegacy(id)) {
+            return LegacyObjectiveConversion.RESERVED_MESSAGE;
         }
         if (scoreboards != null) {
             for (ScoreboardObjectiveSnapshot obj : scoreboards) {
