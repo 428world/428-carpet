@@ -60,7 +60,7 @@ Las notas salen de los títulos de las PR desde la última release publicada: `f
 
 - En `check` o `build`: no se ha creado nada. Arreglarlo con una PR y lanzarlo otra vez.
 - En `publish`: **Re-run failed jobs**. Reutiliza la tag y rehace el borrador.
-- En `announce`: la release ya está publicada y solo falta el anuncio. **Re-run failed jobs** repite solo ese job. Antes, si el error dice que han quedado mensajes en Discord, borrarlos a mano para que no salgan duplicados.
+- En `announce`: la release ya está publicada y solo falta el anuncio. Leer el final del log y borrar a mano en Discord los mensajes que indique, para que no salgan duplicados. Si el job se detuvo a medias, mirar también el canal. Después, **Re-run failed jobs** repite solo ese job.
 
 **Si sale mal una versión ya publicada**, publicar otra con un número mayor. El jar no se puede cambiar. Si es peligrosa, borrar la release entera; su tag no se puede volver a usar.
 

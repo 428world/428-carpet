@@ -266,10 +266,12 @@ jobs:
             exit 1
           fi
           # The URL goes into a curl config, where a stray newline or quote would mean something else.
-          if [[ ! "$WEBHOOK_URL" =~ ^https://[A-Za-z0-9._:/-]+$ ]]; then
+          if [[ ! "$WEBHOOK_URL" =~ ^(https://[A-Za-z0-9.:-]+/api)(/v[0-9]+)?(/webhooks/[0-9]+/[A-Za-z0-9_-]+)$ ]]; then
             echo "::error::DISCORD_WEBHOOK_URL is not a valid https webhook URL."
             exit 1
           fi
+          # Discord shows the URL without a version, which means v6. That one gives Retry-After in milliseconds.
+          webhook="${BASH_REMATCH[1]}/v10${BASH_REMATCH[3]}"
 
           if ! release=$(gh release view "$TAG" --json tagName,isDraft,url,body,assets); then
             echo "::error::Could not read the release $TAG."
@@ -300,9 +302,12 @@ jobs:
                 | ($fits | sub(" [^ ]*$"; "")) as $piece
                 | $piece, (.[($piece | length):] | ltrimstr(" ") | cut)
               end;
-            ((.body // "") | gsub("\r\n"; "\n") | rtrimstr("\n")) as $notes
-            | "# [428 Carpet \(.tagName)](\(.url))\n\($notes)\n\n**Descargas:** \($jars | map("[\(.name)](\(.url))") | join(" · "))"
-            | reduce (split("\n")[] | cut) as $line ([];
+            ((.body // "") | gsub("\r\n"; "\n") | sub("\\s+\\z"; "")) as $notes
+            # Discord trims blank lines at the start of a message, but not a line with a zero-width space.
+            # That line and the downloads go together, so the space above them is always the same.
+            | "\u200b\n**Descargas:** \($jars | map("[\(.name)](\(.url))") | join(" - "))" as $downloads
+            | "# [428 Carpet \(.tagName)](\(.url))\n\($notes)"
+            | reduce ((split("\n")[], $downloads) | cut) as $line ([];
                 if length > 0 and ("\(.[-1])\n\($line)" | units) <= max_units then .[-1] += "\n\($line)" else . + [$line] end)
             # Discord rejects a blank message.
             | .[] | select(test("\\S")) | {content: ., allowed_mentions: {parse: []}, flags: 4}' <<< "$release")
@@ -313,7 +318,11 @@ jobs:
           send_until=300
           delete_until=540
 
+          maybe_posted="The message may be in the channel. Look there, and delete it by hand before trying again"
+
           # call_webhook LAST_SECOND METHOD PATH [JSON]: retries short failures.
+          # A POST is only repeated if it is certain that Discord did not post the message. After a lost answer,
+          # repeating it could post the message twice.
           # On failure, $problem says why, and $code has the error code of Discord, if it gave one.
           # Never print the URL, the answer or an error of curl: they can have the token.
           answer="$RUNNER_TEMP/answer"
@@ -332,17 +341,24 @@ jobs:
               fi
               : > "$answer"
               # Not an argument, because any process can read those.
-              if result=$(curl "${options[@]}" --config <(printf 'url = "%s"\n' "$WEBHOOK_URL$path")); then
+              if result=$(curl "${options[@]}" --config <(printf 'url = "%s"\n' "$webhook$path")); then
                 read -r status retry_after <<< "$result"
                 code=$(jq -r '.code | numbers' "$answer" 2> /dev/null) || code=
                 problem="HTTP $status${code:+, Discord code $code}"
               else
-                problem="network error, curl code $?"
-                status=network retry_after='' code=
+                status="curl $?" retry_after='' code=
+                problem="network error, curl code ${status#curl }"
               fi
               case "$status" in
                 2??) return 0 ;;
-                network | 429 | 5??) ;;
+                # 6 is a DNS failure and 7 a refused connection, so nothing was sent.
+                429 | "curl 6" | "curl 7") ;;
+                5?? | curl*)
+                  if [[ "$method" == POST ]]; then
+                    problem+=". $maybe_posted"
+                    return 1
+                  fi
+                  ;;
                 *) return 1 ;;
               esac
               if [[ "$attempt" == 5 ]]; then
@@ -368,7 +384,7 @@ jobs:
                 sent+=("$id")
                 continue
               fi
-              problem+=" without a message ID, so it may still be on Discord. Look for it and delete it by hand before trying again"
+              problem+=" without a message ID. $maybe_posted"
             fi
             echo "::error::Discord did not confirm message $((${#sent[@]} + 1)) of ${#messages[@]}: $problem. The release is published. Re-run failed jobs to announce it again."
 
