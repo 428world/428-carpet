@@ -172,7 +172,7 @@ public final class Menu428Screen extends UiScreen {
             tableroReady(s) ? "Tablero de Trello del proyecto" : "Tablero de Trello  ·  falta configurarlo", "tablero", Items.ITEM_FRAME, 1);
         if (s.isOp) add(out, s, s.viewInv, "commandViewInventory", "Inventarios", "Ver y editar inventarios de jugadores y bots", "inventories", Items.ENDER_CHEST, 2);
         if (s.isOp) add(out, s, s.stats, "commandStats", "Registro", "Jugadores, bots y archivos", "registry", Items.NAME_TAG, 2);
-        if (s.isOp) out.add(new Section("Rules", "Reglas de Carpet, 428 y Aeternum", "rules", new ItemStack(Items.COMMAND_BLOCK), null, 2));
+        if (s.isOp) out.add(new Section("Rules", "Reglas de Carpet, 428 y otros mods", "rules", new ItemStack(Items.COMMAND_BLOCK), null, 2));
         return out;
     }
 

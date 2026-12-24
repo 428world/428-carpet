@@ -133,8 +133,7 @@ public final class CarpetRulesNetworking {
             className = parsed.field.getDeclaringClass().getName();
         }
         String pkg = className.toLowerCase(Locale.ROOT);
-        if (pkg.equals("smp.carpet428.settings428")) return "428";
-        if (pkg.startsWith("smp.carpet428.")) return "Aeternum";
+        if (pkg.startsWith("smp.carpet428.")) return "428";
         if (pkg.startsWith("carpetextra.")) return "Carpet Extra";
         if (pkg.startsWith("carpettisaddition.")) return "TIS Addition";
         if (pkg.startsWith("club.mcams.")) return "AMS Addition";

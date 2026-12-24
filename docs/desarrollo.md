@@ -90,5 +90,5 @@ La hace una vez un admin de la organización y del repo:
 - Commits en español: `feat:`, `fix:`, `docs:`, `chore:`, `refactor:`.
 - Lo que no se puede usar se oculta, no se pone en gris.
 - Todas las pantallas del menú usan `computeStandardPanel()` para tener el mismo tamaño.
-- Las reglas heredadas de Aeternum mantienen sus valores por defecto.
-- Reglas: las que activan o configuran piezas del mod (dock, HUD, menús, comandos de herramientas) van en `Settings428` (categoría `428`); las que cambian el comportamiento de Minecraft van en `Carpet428Settings` (AECarpet, categoría `CARPET428`). `SettingsSplitTest` comprueba el reparto. No renombres reglas: `carpet.conf` guarda los valores por nombre.
+- Las reglas heredadas del proyecto original mantienen sus valores por defecto.
+- Reglas: todas llevan la categoría `428`, pero se reparten en dos clases. Las que activan o configuran piezas del mod (dock, HUD, menús, comandos de herramientas) van en `Settings428`; las que cambian el comportamiento de Minecraft van en `Carpet428Settings`. `SettingsSplitTest` comprueba el reparto. La subcarpeta de `/rules` se elige en `FOLDERS_428` (`CarpetRulesScreen`); sin entrada, la regla cae en «Otras». No renombres reglas: `carpet.conf` guarda los valores por nombre.

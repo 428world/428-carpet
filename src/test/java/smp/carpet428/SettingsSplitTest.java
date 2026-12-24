@@ -11,7 +11,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
-/** Separacion entre reglas del mod (428) y reglas de juego (AECarpet). */
+/** Reparto de las reglas en dos clases (piezas del mod y comportamiento de Minecraft), todas en la categoria 428. */
 class SettingsSplitTest {
     private static final Set<String> DEL_MOD = Set.of(
         "syncmaticaSync", "tablero", "quickDock", "todoList", "joinMotd",
@@ -21,7 +21,7 @@ class SettingsSplitTest {
 
     private static final Set<String> DE_JUEGO = Set.of(
         "instamineDeepslate", "allowUnlimitedPlayerSpeed", "naturalIceFormation", "phantomSpawning",
-        "endermanGriefing", "updateSuppressionCrashFix", "aeStackableShulkersFixes",
+        "endermanGriefing", "updateSuppressionCrashFix", "stackableShulkersFixes",
         "reloadFakePlayers", "editBotInventory", "allowPlayerExploration",
         "commandHat", "commandHere", "commandDimension", "cameraMode", "carefulBreak", "unlockAllRecipes");
 
@@ -33,6 +33,8 @@ class SettingsSplitTest {
             assertTrue(Modifier.isStatic(f.getModifiers()), f.getName());
             assertTrue(Arrays.asList(rule.categories()).contains(category),
                 f.getName() + " deberia estar en la categoria " + category);
+            assertFalse(Arrays.asList(rule.categories()).contains("CARPET428"),
+                f.getName() + " no deberia estar en la categoria CARPET428");
             names.add(f.getName());
         }
         return names;
@@ -44,15 +46,15 @@ class SettingsSplitTest {
     }
 
     @Test
-    void reglasDeJuegoSeQuedanEnAECarpet() {
-        assertEquals(new TreeSet<>(DE_JUEGO), rules(Carpet428Settings.class, "CARPET428"));
+    void reglasDeJuegoEstanEn428() {
+        assertEquals(new TreeSet<>(DE_JUEGO), rules(Carpet428Settings.class, "428"));
     }
 
     @Test
     void todasLasReglasTienenTraduccion() {
         Map<String, String> tr = new Carpet428Extension().canHasTranslations("en_us");
         assertTrue(tr.containsKey("carpet.category.428"));
-        assertTrue(tr.containsKey("carpet.category.CARPET428"));
+        assertFalse(tr.containsKey("carpet.category.CARPET428"));
         Set<String> all = new TreeSet<>(DEL_MOD);
         all.addAll(DE_JUEGO);
         for (String name : all) {
