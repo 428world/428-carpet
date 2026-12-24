@@ -16,7 +16,7 @@ Para un parche (26.4.1) no se crea rama: una PR a `26.4` con los pasos 2 y 3, ca
 1. `git switch -c 26.5 26.4`
 2. En `gradle.properties`: `minecraft_version`, `loader_version`, `loom_version`, `fabric_api_version`, `carpet_core_version`.
 3. Arreglar lo que no compile y pasar `./gradlew test` antes de probar en el juego.
-4. Un admin añade la rama nueva al entorno `release`, con su nombre exacto.
+4. Un admin añade la rama nueva a los entornos `release` y `discord`, con su nombre exacto.
 
 ### Port a 26.3: qué cambió
 
@@ -52,7 +52,7 @@ Todo se hace desde GitHub, con la rama de la serie (`26.4`):
 3. **Actions > Release > Run workflow.** No pide aprobación.
 4. Subir a Modrinth el jar de la release.
 
-**Release** comprueba la versión, compila, pasa los tests, crea la tag (`v1.3.0+26.4.1`) y publica la release con el jar (`carpet428-<mod>+<minecraft>.jar`).
+**Release** comprueba la versión, compila, pasa los tests, crea la tag (`v1.3.0+26.4.1`) y publica la release con el jar (`carpet428-<mod>+<minecraft>.jar`). Al terminar, la anuncia en Discord con las notas completas y el enlace al jar.
 
 Las notas salen de los títulos de las PR desde la última release publicada: `feat:` va a Novedades y `fix:` a Arreglos. `docs:`, `chore:`, `refactor:`, `test:`, `ci:`, `build:` y `style:` no salen. Esos títulos los leen los jugadores.
 
@@ -60,6 +60,7 @@ Las notas salen de los títulos de las PR desde la última release publicada: `f
 
 - En `check` o `build`: no se ha creado nada. Arreglarlo con una PR y lanzarlo otra vez.
 - En `publish`: **Re-run failed jobs**. Reutiliza la tag y rehace el borrador.
+- En `announce`: la release ya está publicada y solo falta el anuncio. Leer el final del log y borrar a mano en Discord los mensajes que indique, para que no salgan duplicados. Si el job se detuvo a medias, mirar también el canal. Después, **Re-run failed jobs** repite solo ese job.
 
 **Si sale mal una versión ya publicada**, publicar otra con un número mayor. El jar no se puede cambiar. Si es peligrosa, borrar la release entera; su tag no se puede volver a usar.
 
@@ -75,6 +76,8 @@ La hace una vez un admin de la organización y del repo:
 4. GitHub App solo para este repo, sin webhook y con un único permiso, **Contents: Read and write**. No compartirla con `428-pack`.
 5. Entorno `release`, sin revisores y limitado a la rama exacta `26.4`. Lleva la variable `RELEASE_APP_ID` y el secreto `RELEASE_APP_PRIVATE_KEY`. Nunca usar un patrón como `26.*`: alguien podría crear una rama con el workflow cambiado y usar la clave.
 6. Ruleset `Protect release tags`, que cubre todas las tags: añadir la App a las excepciones. Cuando funcione la primera release, quitar **Repository admin**.
+7. Webhook en el canal de Discord de las releases, distinto del de `428-pack` (**Editar canal > Integraciones > Webhooks**). Los anuncios salen con su nombre y su imagen.
+8. Entorno `discord`, sin revisores y limitado a la rama exacta `26.4`, también sin patrones. Lleva la URL del webhook en el secreto `DISCORD_WEBHOOK_URL`. Esa URL permite publicar en el canal: no escribirla en ninguna issue, PR ni commit. Para cambiar de webhook, cambiar el secreto.
 
 ## Compilar y probar
 
