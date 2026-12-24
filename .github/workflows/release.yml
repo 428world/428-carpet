@@ -225,7 +225,7 @@ jobs:
 
           # 428-pack finds releases by their target branch, so it must not be a commit.
           gh release create "$TAG" "$jar" --draft --verify-tag --target "$GITHUB_REF_NAME" \
-            --title "carpet428 ${VERSION%%+*} para ${VERSION#*+}" --notes-file release/notes/notes.md
+            --title "$TAG" --notes-file release/notes/notes.md
 
           # An immutable release cannot be fixed later, so check the JAR before publishing.
           uploaded=$(releases '.assets[].digest')
